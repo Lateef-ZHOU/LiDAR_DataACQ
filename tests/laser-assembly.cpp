@@ -53,16 +53,23 @@ int main(int argc, char **argv)
     if (!laser || laser->isOpen() || laser->parent() != devices.at(3)) return 6;
     {
         const auto &config = Cdl5::TenK;
-        const auto ranges = Cdl5::gateRanges(config.profile, false, config.rows);
+        const int steps[] = {6, 15, 30};
+        QQmlListReference plots(devices.at(1), "mainPages");
+        if (plots.count() != 9) return 10;
         for (int channel = 0; channel < 3; ++channel) {
+            const int step = steps[channel];
+            const QString prefix = QStringLiteral("%1m·").arg(step);
+            for (int plot = 0; plot < 3; ++plot)
+                if (!plots.at(3 * channel + plot)->property("title").toString().startsWith(prefix)) return 10;
             auto *radial = devices.at(1)->findChild<QObject *>(QString("radialADC%1").arg(channel));
             if (!radial) return 16;
             for (const auto &name : {"windSpeed", "cnr"}) {
                 auto *plot = radial->findChild<NonuniformWind2DItem *>(name);
                 if (!plot) return 16;
                 for (int gate : {199, 200, 210, config.rows - 1}) {
-                    plot->applyHover(ranges[gate]);
-                    if (!plot->hover() || plot->hover()->at != ranges[gate]
+                    const double range = gate * step;
+                    plot->applyHover(range);
+                    if (!plot->hover() || plot->hover()->at != range
                         || !plot->hover()->text.contains("0.000")) return 17;
                 }
                 plot->clearHover();
@@ -72,7 +79,6 @@ int main(int argc, char **argv)
     auto *cdlPage = devices.at(1);
     auto *cdl5 = qobject_cast<Cdl5TenKDevice *>(qmlAttachedPropertiesObject<Cdl5TenKDevice>(cdlPage));
     if (!cdl5 || cdl5->parent() != cdlPage || cards.at(0) != cdl5 || cdl5->device().isOpen()) return 9;
-    if (QQmlListReference(cdlPage, "mainPages").count() != 9) return 10;
     for (int t = 0; t < tasks.count(); ++t) {
         QQmlListReference registered(tasks.at(t), "cards"), turns(tasks.at(t), "gimbals");
         if (registered.count() != cards.count() || turns.count() != gimbals.count()) return 11;
@@ -142,7 +148,7 @@ int main(int argc, char **argv)
         }
         for (const auto *state : backends)
             if (state->property("isOpen").toBool()) { app.exit(8); return; }
-        std::cout << "4 devices in 1 window, 3 tasks, 1 GMB and 1 DAQ family registered in every task, unique backends, 9 flat ADC chart pages, nonuniform chart types and data, 8 second smoke passed\n";
+        std::cout << "4 devices in 1 window, 3 tasks, 1 GMB and 1 DAQ family registered in every task, unique backends, 9 flat 6/15/30 m chart pages, nonuniform chart types and data, 8 second smoke passed\n";
         app.quit();
     });
     return app.exec();

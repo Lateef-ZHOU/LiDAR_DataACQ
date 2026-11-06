@@ -2,9 +2,13 @@ include_guard(GLOBAL)
 include(FetchContent)
 FetchContent_Declare(lidar_cdl5device
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/cdl5Device.git
-    GIT_TAG 67e68bd611676ca801878ec8a0b7aaa681cb9d4f
+    GIT_TAG 2a18dcb1d85160f4dc34ce2bce6b38108769ee88
     SOURCE_SUBDIR "${LIDAR_RESIDENCE_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/cdl5Device")
+FetchContent_Declare(lidar_tcm232device
+    GIT_REPOSITORY https://github.com/Lateef-ZHOU/TCM232Device.git
+    GIT_TAG 8f15a73ba88f71faa30797416ecb393018d3571d
+    BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/TCM232Device")
 FetchContent_Declare(lidar_rayshiningdevice
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/RayshiningDevice.git
     GIT_TAG d0b3433ef0e29789e7a06d8edc94ceff19fb66a8

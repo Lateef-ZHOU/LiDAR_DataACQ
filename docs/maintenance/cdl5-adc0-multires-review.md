@@ -102,3 +102,5 @@ SD 备份目录 `codex_adc0_multires_backup_20261105_214938` 与本机证据目�
 原谱仍是无头小端 double，按 `ADC0_6m`、`ADC0_15m`、`ADC0_30m` 标记，同目录每帧有配套 JSON。JSON 记录对应文件名、网格、有效样本数、采样率、FFT 长度，以及实际帧头的首 bin、触发周期、累积数。配置 PL 版本字段用于追溯上位机规格。径向风分别写各路 `Range`，风廓线分别写各路 `High`。
 
 交付包三份实机帧已离线回放，核对三路尺寸、末门、首 bin、触发周期和累积数。四束高度、共用标定和保存元信息另用可控测试数据验证。现场风速、径向符号和功率归一化仍见待办。
+
+2026-11-06：Windows 发布固定 cdl5Device 的公开桌面提交。板端维护入口位于 `cdl5Device` 本地 `codex/board-ps-local` 分支的 `support/ps-service/README.md`。

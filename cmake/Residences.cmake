@@ -3,9 +3,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/ResidenceDependencies.cmake")
 # 库保持可用；实际显示哪些官邸只在 Workbench.qml 声明，不提供运行期工厂。
 FetchContent_MakeAvailable(lidar_sqafdevice lidar_mcztdevice lidar_simgimbaldevice lidar_hfnldevice lidar_lidarqdevice lidar_simcarddevice lidar_fixedtask lidar_cycletask lidar_snaketask)
 FetchContent_MakeAvailable(lidar_rayshiningdevice)
-# 温控官邸目前仅本地联调，源码目录允许由构建环境覆盖。
-set(TCM232_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../TCM232Device" CACHE PATH "Local TCM232 residence checkout")
-add_subdirectory("${TCM232_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/residences/TCM232Device")
+FetchContent_MakeAvailable(lidar_tcm232device)
 set(CDL5_WITH_DEVICE ON)
 set(CDL5_WITH_DMA OFF)
 FetchContent_MakeAvailable(lidar_cdl5device)

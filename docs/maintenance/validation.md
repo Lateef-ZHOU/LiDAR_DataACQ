@@ -6,6 +6,15 @@
 
 # 维护操作
 
+## 2026-11-06：Windows Release 2.3.0（用户定）
+
+- 按 HandleCore → DeviceCore/UICore → ChartCore → TaskCore → 各官邸的顺序发布依赖。TCM232Device 新建公开仓库，采用 MIT，署名 2026 周涛（ZHOU TAO）。CDL5 板端 PS 交付源码及历史保存在本地 `codex/board-ps-local` 分支，公开桌面分支的文件树及历史均无 `support/ps-service`。
+- 在全新 `build/r230` 配置 MSVC x64 / Qt 6.11.2。18 项依赖的 GitHub 地址和检出提交逐项匹配声明，无 FetchContent 源码覆盖。主程序和装配探针 Release 编译完成，CDL5 的 Qt 生成代码保留既有 C4702；16 组 qmllint 返回 0，保留 25 条静态属性诊断。
+- 温控串口与设备专项 CTest 1/1。装配探针在 Windows Direct3D 11 下确认四设备三任务、唯一后端、任务族登记，以及 6/15/30 m 各自的图签和径向风逐门悬停。验证使用模拟输入，未连接实物。
+- 版本资源为 2.3.0。两个 ZIP 通过完整性与 SHA256 核对，温控许可和 18 项依赖清单随附。解压运行包以干净 PATH 运行离屏冒烟，并经 `启动.cmd` 启动 Windows 图形界面。运行库来自包内，Npcap 来自系统安装，正常关闭时程序及启动脚本均退出 0。
+- 证据：`build/r230/` 内 configure.log、build.log、remote-pins.json、lint-release.log、tcm232-check-test.log、assembly.stdout.log、extracted-smoke.log、desktop-result.json。ADC0 零风速参考继续留空。
+
+
 ## 2026-11-04：释放锁去除重复幂等判断（用户定）
 
 releaseLock 保留 lockMatches，删除空槽预判，直接调用 dropLock；空槽不摇铃、不发 Released 仍由后者保证。同步声明处注释及“不为幂等函数重复判空”的协作约定。固定本地 DeviceCore db204cd，使用相邻源码覆盖，未推送。

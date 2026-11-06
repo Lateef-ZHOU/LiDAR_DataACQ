@@ -38,7 +38,7 @@ $log = "$Out\..\windeployqt.log"
 $qmlImportRoots = @("$BuildDir\modules\UICore", "$BuildDir\modules\ChartCore",
                     "$BuildDir\modules\TaskCore\optional\qml")
 foreach ($residence in @('SqafDevice', 'McztDevice', 'SimGimbalDevice', 'HfnlDevice',
-                          'LidarQDevice', 'SimCardDevice', 'FixedTask', 'CycleTask', 'SnakeTask', 'RayshiningDevice', 'cdl5Device')) {
+                          'LidarQDevice', 'SimCardDevice', 'FixedTask', 'CycleTask', 'SnakeTask', 'RayshiningDevice', 'cdl5Device', 'TCM232Device')) {
     $qmlImportRoots += "$BuildDir\residences\$residence"
 }
 $qmlImportArgs = ($qmlImportRoots | ForEach-Object { '--qmlimport "' + $_ + '"' }) -join ' '
