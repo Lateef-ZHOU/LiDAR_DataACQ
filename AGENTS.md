@@ -23,11 +23,11 @@
 
 **依赖与构建入口**
 - 版本入口：`cmake/HandleDependency.cmake`、`ModuleDependencies.cmake`、`ResidenceDependencies.cmake`；清单和职责见 [modules/README.md](modules/README.md)。
-- 原 `build/` 是日常联调入口：对全部相邻仓库启用 `FETCHCONTENT_SOURCE_DIR_*` 源码覆盖；运行 `build/run_LiDAR_DataACQ.cmd`（指向 `build/Release/LiDAR_DataACQ.exe`），联调始终原地更新这一入口，不另建版本目录或启动脚本（2026-10-29 用户定）。发布用独立构建目录（如 `build/r230`）清除覆盖、从远端拉取。
-- 2.3.0 之后的本地未推送提交：HandleCore `7c42906`（MAC 未知时按序暂存 32 条）、RayshiningDevice `c582b7f`（断开前关光移到后端）。主程序已固定这两个本地提交，远端尚不可拉取。
+- 原 `build/` 是日常联调入口：对全部 18 个相邻依赖仓库启用 `FETCHCONTENT_SOURCE_DIR_*` 源码覆盖（TCM232Device 于 2026-11-09 补上；缓存里残留的 `TCM232_SOURCE_DIR` 是旧接线，不起作用）；运行 `build/run_LiDAR_DataACQ.cmd`（指向 `build/Release/LiDAR_DataACQ.exe`），联调始终原地更新这一入口，不另建版本目录或启动脚本（2026-10-29 用户定）。发布用独立构建目录（如 `build/r230`）清除覆盖、从远端拉取。
+- 2.3.0 之后的本地未推送提交：HandleCore（MAC 未知时按序暂存 32 条）、RayshiningDevice（断开前关光移到后端）、cdl5Device（零风速参考硬编码、qmlcache 警告豁免）、TCM232Device（开 /W4 与 qmlcache 豁免）。主程序已固定这些本地提交，远端尚不可拉取；准确版本见 modules/README。
 
 **CDL5 与板卡**
-- 桌面装配 `TenKAdc0` 规格，对应已部署的 PL `0x26110401`（Profile 7、10 kHz）：ADC0 的 6/15/30 m 三路各 240 门 × 240 频点，九张图按门宽命名。功率谱用距离门下标，径向风速/CNR 用各路斜距，风廓线用各路换算高度；三路共用 ADC0 零风速参考。4/5 kHz 规格保留在库内。细节见 [CDL5 三门宽核查](docs/maintenance/cdl5-adc0-multires-review.md)。
+- 桌面装配 `TenKAdc0` 规格，对应已部署的 PL `0x26110401`（Profile 7、10 kHz）：ADC0 的 6/15/30 m 三路各 240 门 × 240 频点，九张图按门宽命名。功率谱用距离门下标，径向风速/CNR 用各路斜距，风廓线用各路换算高度；零风速参考为型号常量 80 MHz（cdl5Device 的 `Configuration.h`），所有规格与通道共用，不再有 cdl5-wind.ini。4/5 kHz 规格保留在库内。细节见 [CDL5 三门宽核查](docs/maintenance/cdl5-adc0-multires-review.md)。
 - 板端 PS 维护源码在 cdl5Device 本地分支 `codex/board-ps-local`（`support/ps-service/README.md`），公开分支不含。板端桥接服务 cdl5/laser/tcm232 开机自启，由 BridgeCore 维护。
 - 未经用户明确授权，不操作板卡、FPGA、root 镜像、eMMC，不发出光命令。
 
@@ -86,7 +86,7 @@
 - 小改（命令改名、QML 接线、薄转发整理）：增量构建原 build 后跑 8 秒离屏冒烟并比对 stderr 基线。
 - 其他改动：四件套——Release 整编、单头自足、qmllint、离屏冒烟；涉及官邸 QML 时另跑 `all_qmllint`；改库时在该仓独立构建并跑 CTest。专项按风险选择。
 - 命令与工具：见维护操作“日常验证范围”。CMake 在 `C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe`；git 在 `C:\Program Files\Git`；验证工具在 `C:/Users/lateef_zhou/.codex/lidar-tools/`（hc、lint、smoke）。
-- 已知基线：Release 整编有 12 条 C4702，来自 cdl5Device 的 qmlcache 生成代码（该仓 CMake 缺少其他仓都有的 `/wd4702` 局部豁免）；冒烟 stderr 仅 Qt 字体目录提示，与 `smoke/base_err.txt` 一致。
+- 已知基线：Release 整编零警告；各带 QML 的仓库都对 `.rcc/qmlcache/` 生成文件局部豁免 C4702（Qt 头在优化阶段报，`/external:W0` 管不到），新仓库照此写。冒烟 stderr 仅 Qt 字体目录提示，与 `smoke/base_err.txt` 一致。
 - 记录本轮实际执行的范围，不借用历史通过结果；未连实物不得声称硬件已验证。
 
 ## 文件保存边界

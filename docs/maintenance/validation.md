@@ -6,6 +6,14 @@
 
 # 维护操作
 
+## 2026-11-09：CDL5 零风速参考硬编码与警告基线清零（用户定）
+
+- cdl5Device `b485887`：零风速参考改为 Configuration.h 的型号常量 80 MHz，所有规格与通道共用；删除 `docs/cdl5-wind.ini`、打包脚本对它的复制及读取代码。首 bin 15 时频带覆盖 80 MHz，现行规格风速均参与换算。qmlcache 生成文件局部豁免 C4702。
+- TCM232Device `ecd5c96`：Tcm232Types 开启 `/W4` 并加同样豁免，与其他官邸一致；随之修正 Tcm232Protocol.h 一处 C4018。
+- 原 build 此前没有覆盖 TCM232Device（`FETCHCONTENT_SOURCE_DIR_LIDAR_TCM232DEVICE` 为空，`TCM232_SOURCE_DIR` 是旧接线残留），实际构建的是远端 8f15a73；本次补上覆盖。
+- 主程序 Release `--clean-first` 整编**零警告**，原 12 条 C4702 基线消除。cdl5Device 新建 build-1109 独立构建零警告、CTest 3/3；TCM232Device 独立构建零警告、serial_delivery 1/1。固定新提交后增量构建零警告，LidarCdl5Device_qmllint 与 Tcm232Types_qmllint 均 0 警告，8 秒离屏冒烟 stderr 与基线一致，原启动入口已更新。
+- 证据：build/verify-20261109/（build-clean-1109.log、cdl5-*.log、tcm-*.log、build-incr-1109e.log、*_qmllint.log）。未连接实物、未改板卡、未推送；`dist/` 内既有运行包仍带旧 ini，不改。
+
 ## 2026-11-09：接手基线验证、网口暂存与激光关光（用户定）
 
 - 接手基线：原 build 对 17 个相邻仓库源码覆盖，各仓 master 与固定提交一致。Release `--clean-first` 整编成功，12 条 C4702（cdl5Device 三个 Module.qml 的 qmlcache 各 4 条；该仓 CMake 缺少其他仓都有的 qmlcache `/wd4702` 局部豁免）。单头 1/1、主程序 qmllint 0 条、`all_qmllint` 0 警告 0 错误 19 条 Info、8 秒离屏冒烟 stderr 与基线一致。未跑各仓 CTest 及跨官邸专项。

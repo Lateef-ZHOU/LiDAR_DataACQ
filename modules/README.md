@@ -2,7 +2,7 @@
 
 Windows 2.3.0 发布使用下表的 GitHub 固定提交。TCM232Device 公开仓库采用 MIT，署名 2026 周涛（ZHOU TAO）。CDL5 的板端 PS 交付源码保存在本地 `codex/board-ps-local` 分支。
 
-2026-11-09 本地：下表 HandleCore `7c42906`（MAC 未知时按序暂存 32 条，Pcap 模块新增 Boost.CircularBuffer 依赖）与 RayshiningDevice `c582b7f`（断开前关光移到后端）为本地提交，尚未推送，远端不可拉取；原 build 以相邻源码覆盖构建。其余行仍为 2.3.0 发布版本。
+2026-11-09 本地：下表 HandleCore `7c42906`（MAC 未知时按序暂存 32 条，Pcap 模块新增 Boost.CircularBuffer 依赖）、RayshiningDevice `c582b7f`（断开前关光移到后端）、cdl5Device `b485887`（零风速参考硬编码 80 MHz、删除 cdl5-wind.ini、qmlcache 豁免 C4702）、TCM232Device `ecd5c96`（开 /W4 与 qmlcache 豁免）为本地提交，尚未推送，远端不可拉取；原 build 以相邻源码覆盖构建（TCM232Device 的覆盖同日补上）。其余行仍为 2.3.0 发布版本。
 
 ## 公共职责
 
@@ -32,8 +32,8 @@ Windows 2.3.0 发布使用下表的 GitHub 固定提交。TCM232Device 公开仓
 | [CycleTask](https://github.com/Lateef-ZHOU/CycleTask) | `Lidar.CycleTask` | `CycleTaskModule` | `d872361e4038a10b6a7ea61598ba660d6fdc5a48` |
 | [SnakeTask](https://github.com/Lateef-ZHOU/SnakeTask) | `Lidar.SnakeTask` | `SnakeTaskModule` | `7971e0e63b9935c288de09e68b810789ffd0d135` |
 | [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserUdpModule`（串口 LaserModule 保留） | `c582b7fc96c9bec04cafad8dff22aca358f747f9` |
-| [cdl5Device](https://github.com/Lateef-ZHOU/cdl5Device) | `Lidar.Cdl5` | `Cdl5TenKModule`（UDP；库另提供FourK/FiveK） | `2a18dcb1d85160f4dc34ce2bce6b38108769ee88` |
-| [TCM232Device](https://github.com/Lateef-ZHOU/TCM232Device) | `Lidar.Tcm232` | `Tcm232UdpModule`（另有串口 `Tcm232Module`） | `8f15a73ba88f71faa30797416ecb393018d3571d` |
+| [cdl5Device](https://github.com/Lateef-ZHOU/cdl5Device) | `Lidar.Cdl5` | `Cdl5TenKModule`（UDP；库另提供FourK/FiveK） | `b485887bac59e5283ceb5f55482e11beb6d897db` |
+| [TCM232Device](https://github.com/Lateef-ZHOU/TCM232Device) | `Lidar.Tcm232` | `Tcm232UdpModule`（另有串口 `Tcm232Module`） | `ecd5c9620155cafdc4c94a97b5b832f83dfc40e8` |
 
 每仓同时维护具体后端、型号 Collector/协议/处理逻辑、页面及控制区。SqafDevice 包含 Pelco-D 适配；LidarQDevice 共用模板但输出两个不同设备类型；SimCardDevice 保留历史窗口、随机序列和 SimCardWire 成帧，纯数学仍来自 Algorithm。
 
@@ -48,7 +48,7 @@ Windows 2.3.0 发布使用下表的 GitHub 固定提交。TCM232Device 公开仓
 - Collector/协议专项通过 `ResidenceHeaders.cmake` 读取同一固定版本的头文件，不配置官邸 GUI；无额外版本表。
 - 部署扫描包含各官邸及三个共享 QML 模块的导入路径，继续收齐 QtQuick.Dialogs 等间接依赖。Qt 样式仍由应用入口提供。
 
-CDL5 是完整 DAQ 族成员，沿用 Collector、锁、重试、消费和取消链。当前桌面装配 10 kHz / Profile 7 的 ADC0 三门宽规格，三路各 240×240，分别为 6/15/30 m。九张图按通道平铺，功率谱用距离门下标，径向风速和 CNR 用实际斜距，风廓线按各路门位计算高度。三路共用 cdl5-wind.ini 的 ADC0 零风速参考。保存按门宽标记原谱、径向风和风廓线，并附原谱帧规格 JSON。4/5 kHz 官邸仍可独立装配。网口只选网卡，端点为 Windows 192.168.100.200:55200 ↔ 板端 192.168.100.100:55200。
+CDL5 是完整 DAQ 族成员，沿用 Collector、锁、重试、消费和取消链。当前桌面装配 10 kHz / Profile 7 的 ADC0 三门宽规格，三路各 240×240，分别为 6/15/30 m。九张图按通道平铺，功率谱用距离门下标，径向风速和 CNR 用实际斜距，风廓线按各路门位计算高度。三路共用零风速参考 80 MHz，固定在 cdl5Device 的 Configuration.h（2026-11-09 起不再读取 cdl5-wind.ini）。保存按门宽标记原谱、径向风和风廓线，并附原谱帧规格 JSON。4/5 kHz 官邸仍可独立装配。网口只选网卡，端点为 Windows 192.168.100.200:55200 ↔ 板端 192.168.100.100:55200。
 
 无用户的 `PcapCard` 已删除；普通连接区使用 UICore `ConnectionSection` 统一选择项和双按钮布局。各官邸仍自行提供枚举、选择值和动作，固定连接参数留在型号中，界面只选网卡或串口。`PcapForm` 放在可选 PcapForms，共用网卡枚举、校验和构参。HandleCore 在 HandleBase.h 定义 ResourcePhase，并以静态目标唯一生成其元对象；Pcap/SimGimbal 的 Qt 信号实现仍各自唯一编译。可选传输模块继续按需开启；连接阶段及同步关闭通知见维护约束。
 

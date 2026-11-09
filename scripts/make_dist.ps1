@@ -74,10 +74,9 @@ while ($queue.Count -gt 0) {
     }
 }
 
-# 4 当前四设备的通信说明和 CDL5 风测量标定模板。
+# 4 当前四设备的通信说明与数据格式。
 New-Item -ItemType Directory -Force "$Out\docs" | Out-Null
 Copy-Item "$repo\docs\windows-release.md" "$Out\README.md"
-Copy-Item "$repo\docs\cdl5-wind.ini" $Out
 Copy-Item "$repo\docs\sim\数据格式说明.md" "$Out\docs"
 Copy-Item "$repo\scripts\start_windows.cmd" "$Out\启动.cmd"
 $licenses = "$repo\build\release-sources-$ver\licenses"
