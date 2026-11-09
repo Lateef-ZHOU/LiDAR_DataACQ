@@ -25,7 +25,7 @@
 - 版本入口：`cmake/HandleDependency.cmake`、`ModuleDependencies.cmake`、`ResidenceDependencies.cmake`；清单和职责见 [modules/README.md](modules/README.md)。
 - 原 `build/` 是日常联调入口：对全部 18 个相邻依赖仓库启用 `FETCHCONTENT_SOURCE_DIR_*` 源码覆盖（TCM232Device 于 2026-11-09 补上；缓存里残留的 `TCM232_SOURCE_DIR` 是旧接线，不起作用）；运行 `build/run_LiDAR_DataACQ.cmd`（指向 `build/Release/LiDAR_DataACQ.exe`），联调始终原地更新这一入口，不另建版本目录或启动脚本（2026-10-29 用户定）。发布用独立构建目录（如 `build/r230`）清除覆盖、从远端拉取。
 - 2.3.0 之后已推送 master（2026-11-09，未发 Release）：HandleCore（MAC 未知时按序暂存 32 条）、RayshiningDevice（断开前关光移到后端）、cdl5Device（零风速参考硬编码 80 MHz、qmlcache 警告豁免）、TCM232Device（开 /W4 与 qmlcache 豁免）。主程序固定这些远端提交，已用无源码覆盖的 `build/r-1109` 验证远端拉取；准确版本见 modules/README。
-- 本地未推送（2026-11-09 云台族改造与瘦身、DAQ 族第一步）：DeviceCore、TaskCore、McztDevice、SqafDevice、SimGimbalDevice、SimCardDevice、FixedTask、CycleTask、SnakeTask、cdl5Device、HfnlDevice、LidarQDevice，主程序与 simonly 已固定这些本地提交，远端尚不可拉取。
+- 云台族改造与瘦身、DAQ 族两步改造及登记表修复已推送 master（2026-11-09，未发 Release）：DeviceCore、TaskCore、三云台、四采集卡与三个任务；主程序固定这些远端提交，已用无源码覆盖的 `build/r-1109b` 验证远端拉取（18/18 与声明一致）。
 
 **CDL5 与板卡**
 - 桌面装配 `TenKAdc0` 规格，对应已部署的 PL `0x26110401`（Profile 7、10 kHz）：ADC0 的 6/15/30 m 三路各 240 门 × 240 频点，九张图按门宽命名。功率谱用距离门下标，径向风速/CNR 用各路斜距，风廓线用各路换算高度；零风速参考为型号常量 80 MHz（cdl5Device 的 `Configuration.h`），所有规格与通道共用，不再有 cdl5-wind.ini。4/5 kHz 规格保留在库内。细节见 [CDL5 三门宽核查](docs/maintenance/cdl5-adc0-multires-review.md)。

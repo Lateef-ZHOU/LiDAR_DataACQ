@@ -1,14 +1,14 @@
 # 模块与官邸
 
-2026-11-09 DAQ 族第二步（本地，未推送）：DeviceCore `6196f25`、TaskCore `5748915`、cdl5Device `c3f4882`、HfnlDevice `a7eb3ca`、LidarQDevice `b525a49`、SimCardDevice `27a33e3`——DAQ 请求改为 DAQParameters，型号 create 造完整收集器，删除 collectorFor、只读原型与 Device 旧 start 重载。
+2026-11-09 DAQ 族第二步（已推送 master，2026-11-09）：DeviceCore `6196f25`、TaskCore `5748915`、cdl5Device `c3f4882`、HfnlDevice `a7eb3ca`、LidarQDevice `b525a49`、SimCardDevice `27a33e3`——DAQ 请求改为 DAQParameters，型号 create 造完整收集器，删除 collectorFor、只读原型与 Device 旧 start 重载。
 
-2026-11-09 DAQ 族第一步（本地，未推送）：TaskCore `ed49620`、cdl5Device `b9568a8`、HfnlDevice `84a840c`、LidarQDevice `4dc2346`、SimCardDevice `4fcf0f5`——删除 DAQ 处理线程，官邸直接继承族模板并只给通道规格，族层统一处理、显示、落盘（每帧一个 JSON）与风廓线；TaskCore 并入 AcqSaver，删除 TASKCORE_WITH_DAQ_SAVING。
+2026-11-09 DAQ 族第一步（已推送 master，2026-11-09）：TaskCore `ed49620`、cdl5Device `b9568a8`、HfnlDevice `84a840c`、LidarQDevice `4dc2346`、SimCardDevice `4fcf0f5`——删除 DAQ 处理线程，官邸直接继承族模板并只给通道规格，族层统一处理、显示、落盘（每帧一个 JSON）与风廓线；TaskCore 并入 AcqSaver，删除 TASKCORE_WITH_DAQ_SAVING。
 
-2026-11-09 云台瘦身（本地，未推送）：DeviceCore `3b2716e`、TaskCore `5e2decd`、McztDevice `9a2ea8b`、SqafDevice `f9eaf34`、SimGimbalDevice `0009ba9`、SimCardDevice `bb006db`、FixedTask `bd76239`、CycleTask `02552dd`、SnakeTask `f3e2e1f`——删除 collectorFor，官邸 paramsFor 由目标、停稳、速度原始量构造 GMBMoveParameters，协程保存它，begin 直接造完整 Collector。原 build 以相邻源码覆盖构建，远端不可拉取。
+2026-11-09 云台瘦身（已推送 master，2026-11-09）：DeviceCore `3b2716e`、TaskCore `5e2decd`、McztDevice `9a2ea8b`、SqafDevice `f9eaf34`、SimGimbalDevice `0009ba9`、SimCardDevice `bb006db`、FixedTask `bd76239`、CycleTask `02552dd`、SnakeTask `f3e2e1f`——删除 collectorFor，官邸 paramsFor 由目标、停稳、速度原始量构造 GMBMoveParameters，协程保存它，begin 直接造完整 Collector。已用无源码覆盖的 build/r-1109b 验证远端拉取。
 
 Windows 2.3.0 发布使用下表的 GitHub 固定提交。TCM232Device 公开仓库采用 MIT，署名 2026 周涛（ZHOU TAO）。CDL5 的板端 PS 交付源码保存在本地 `codex/board-ps-local` 分支。
 
-2026-11-09 云台族改造（本地，未推送）：下表 TaskCore `1ded68f`、McztDevice `cf4ff32`、SqafDevice `29efd33`、SimGimbalDevice `76adba5`、SimCardDevice `6231dfc` 为本地提交——云台官邸直接继承 `GMBDevice<HandleT, CollectorT>`，GMBDeviceBase 不再继承 QObject；原 build 以相邻源码覆盖构建，远端不可拉取。
+2026-11-09 云台族改造（已推送 master，2026-11-09）：下表 TaskCore `1ded68f`、McztDevice `cf4ff32`、SqafDevice `29efd33`、SimGimbalDevice `76adba5`、SimCardDevice `6231dfc` 为本地提交——云台官邸直接继承 `GMBDevice<HandleT, CollectorT>`，GMBDeviceBase 不再继承 QObject；已用无源码覆盖的 build/r-1109b 验证远端拉取。
 
 2026-11-09 已推送 master（未发 Release）：下表 HandleCore `7c42906`（MAC 未知时按序暂存 32 条，Pcap 模块新增 Boost.CircularBuffer 依赖）、RayshiningDevice `c582b7f`（断开前关光移到后端）、cdl5Device `b485887`（零风速参考硬编码 80 MHz、删除 cdl5-wind.ini、qmlcache 豁免 C4702）、TCM232Device `ecd5c96`（开 /W4 与 qmlcache 豁免）已推送到各自 GitHub，`build/r-1109` 无源码覆盖从远端检出 18/18 与声明一致；日常原 build 仍以相邻源码覆盖联调（TCM232Device 的覆盖同日补上）。其余行仍为 2.3.0 发布版本。
 
@@ -148,9 +148,9 @@ cdl5Device、HfnlDevice、LidarQDevice、SimCardDevice 已推送 GitHub master�
 目录整理验证（2026-11-03）：Windows：Release 构建、八秒离屏冒烟通过；五个实物官邸与装配回归 8/8 通过。本轮通过本地源码覆盖验证，固定依赖同步更新到本地提交；尚未推送，不代表已验证远端拉取。
 
 本轮公共库固定版本：
-- DeviceCore: `8786616ecd9170b8f2e293d77f542c6ac6faf8da`（本地，未推送）
-- TaskCore: `21214a4e639e213e99d678265628e1c89b98aab3`（本地，未推送）
-- UICore: `e776364c10a6780fc94beea3cd0e27dc106c3ffe`（本地，未推送）
+- DeviceCore: `8786616ecd9170b8f2e293d77f542c6ac6faf8da`（已推送 master，2026-11-09）
+- TaskCore: `21214a4e639e213e99d678265628e1c89b98aab3`（已推送 master，2026-11-09）
+- UICore: `e776364c10a6780fc94beea3cd0e27dc106c3ffe`（已推送 master，2026-11-09）
 
 2026-11-04 身份与占用查询整理：本地固定 DeviceCore 2b59a96、TaskCore eb5c41c、UICore 9769fdc，各设备见上表。使用相邻源码覆盖，尚未推送，不代表远端可拉取本轮提交。
 

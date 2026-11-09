@@ -6,6 +6,11 @@
 
 # 维护操作
 
+## 2026-11-09：族改造系列推送与远端拉取验证（用户定）
+
+- 用户指示推送。fetch 确认 14 个仓库均无远端新提交后，按依赖顺序推送 master：DeviceCore 040ee20..6196f25、TaskCore b42445a..dc1de03、McztDevice 6bc6ab5..4f16e9c、SqafDevice f8f0a65..09ed965、SimGimbalDevice a0fc76d..1064b7d、SimCardDevice 1eb3eca..27a33e3、cdl5Device b485887..c3f4882、HfnlDevice e96cdcc..a7eb3ca、LidarQDevice 3812076..b525a49、FixedTask 2a90053..7d80faf、CycleTask d872361..5b802dc、SnakeTask 7971e0e..05ac68b。
+- 全新 build/r-1109b 无源码覆盖，18 项依赖从 GitHub 检出、逐项与声明一致，Boost 由固定哈希归档下载；Release 零警告，8 秒离屏冒烟 stderr 与基线一致。随后推送主程序。不发 Release，dist 不动。
+
 ## 2026-11-09：定位并修复 retiringBorrowedDevice 偶发崩溃
 
 - 方法：在仿真卡与 DAQ 模板层预析构、任务的采集卡 destroyed 回调及用例各步插入临时 stderr 追踪（已全部删除）。预析构与回调均完整走完，中止发生在 card.reset() 之后以旧指针调用 task.start 的断言内。
