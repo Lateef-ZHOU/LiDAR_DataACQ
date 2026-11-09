@@ -1,18 +1,12 @@
 #include "WindProfile.h"
 #include "WindField.h"
 #include "LidarForward.h"
-#include "AcqSaver.h"
+#include "RunBase.h" // RxTime
 #include <array>
 #include <cstdio>
 #include <stdexcept>
 #include <type_traits>
 #include <QCoreApplication>
-#include <QFile>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QJsonArray>
-#include <QTemporaryDir>
-#include <QThread>
 
 namespace {
 void require(bool ok, const char *message) { if (!ok) throw std::runtime_error(message); }
@@ -21,17 +15,6 @@ VerticalWindProfilePtr frameAt(RxTime at, double speed)
 {
     return std::make_shared<const VerticalWindProfileUnit>(at, 30.0, 60.0,
         std::vector<LinAlg::Vec3>{{speed, 0, 1}, {speed, 0, 1}});
-}
-QByteArray readSaved(const QTemporaryDir &directory, const QString &name)
-{
-    QByteArray saved;
-    for (int i = 0; i < 200; ++i) {
-        QFile file(directory.filePath(name));
-        if (file.open(QIODevice::ReadOnly)) saved = file.readAll();
-        if (saved.endsWith("}\n") || saved.endsWith("}\r\n")) return saved;
-        QThread::msleep(5);
-    }
-    throw std::runtime_error("wind file did not complete");
 }
 }
 
@@ -120,28 +103,7 @@ int main(int argc, char **argv)
         retained.reset();
         require(expired.expired(), "discarded frame still retained");
 
-        // 落盘继续保持已有 JSON 字段和数值格式，异步保存自身持有同一帧。
-        QTemporaryDir directory;
-        require(directory.isValid(), "temporary directory failed");
-        AcqSaver::saveWindProfile(real, QDir(directory.path()), "known", "TEST");
-        const auto saved = readSaved(directory, "Windprofile/TEST_known.txt");
-        const auto json = QJsonDocument::fromJson(saved).object();
-        require(json.size() == 5 && json["HSpeed"].toArray().size() == 3
-            && close(json["HSpeed"].toArray()[0].toDouble(), 5)
-            && close(json["VSpeed"].toArray()[0].toDouble(), 1)
-            && json["High"].toArray().size() == 3
-            && std::abs(json["High"].toArray()[2].toDouble() - real->heightAt(real->winds.size() - 1)) < 0.0001
-            && std::abs(json["HDir"].toArray()[0].toDouble() - 323.130102354156) < 0.0001
-            && json["Date"].isString(), "saved profile format changed");
-        AcqSaver::saveWindProfile(invalid, QDir(directory.path()), "missing", "TEST");
-        auto missingText = readSaved(directory, "Windprofile/TEST_missing.txt");
-        require(missingText.count("NaN") == 3, "missing vector must save all three wind quantities as NaN");
-        const auto missingJson = QJsonDocument::fromJson(missingText.replace("NaN", "null")).object();
-        require(missingJson["High"].toArray()[1].isDouble()
-            && missingJson["HSpeed"].toArray()[1].isNull()
-            && missingJson["HDir"].toArray()[1].isNull()
-            && missingJson["VSpeed"].toArray()[1].isNull(), "missing sample lost its height or became zero wind");
-        std::puts("PASS: typed products, inversion, virtual interpolation, immutable history and saving");
+        std::puts("PASS: typed products, inversion, virtual interpolation and immutable history");
         return 0;
     } catch (const std::exception &e) {
         std::fprintf(stderr, "FAIL: %s\n", e.what());

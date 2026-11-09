@@ -12,7 +12,7 @@
 - 各库独立构建（相邻源码覆盖）均零警告：TaskCore 4/4（新 processing_contract 覆盖收包线程处理、主线程按通道信号与四束反演；saving_contract 覆盖帧/风廓线 JSON 字段、通道顺序、null 缺测与风向）；cdl5Device 3/3、HfnlDevice 1/1、LidarQDevice 1/1、SimCardDevice 2/2；simonly 9/9（运行时测试改接 spectrumReady）。
 - 主程序：增量 Release 零警告；laser_assembly 通过；all_qmllint 0 警告 0 错误 19 Info（与基线一致）；8 秒冒烟 stderr 与基线一致。tests/device-lifecycle 零诊断、CTest 8/8：删除处理线程三项（workerOwnership/workerShutdown/workerConstructionFailure 与 BlockingDAQ），新增 daqTestShutdown；RoutingDAQ 直接继承族模板并以 setOnConsume 审计设备层完成次序；汇总专项删去 settled 计数钩子。
 - MSVC 对结构体非类型模板实参（CDL5 规格）与协变 device() 组合报 C2062，DAQ 的 device() 改返回 DeviceBase&。
-- 未执行：tests/spectrum-save 与 tests/wind-profile 两个独立专项仍调用已删除的旧格式保存函数（saveSpec / saveRadialWind / 旧 saveWindProfile），本轮未改未跑，待用户决定删除或改写；cdl5 的 pipeline 测试只在 Linux 登记，未在 Windows 运行；sim-surface 原型状态同前；未测 Linux/实物。均未推送。
+- 用户定（同日）：删除 tests/spectrum-save（旧二进制谱格式专项，新格式由 TaskCore saving_contract 覆盖）；tests/wind-profile 保留反演、虚拟插值与只读历史检查，删去旧存盘调用，不再依赖 TaskCore，/W4 /WX 零诊断、CTest 1/1。未执行：cdl5 的 pipeline 测试只在 Linux 登记，未在 Windows 运行；sim-surface 原型状态同前；未测 Linux/实物。均未推送。
 - 证据：build/verify-daq/、build/virtual-lifecycle/life-*.log、各仓 build-daq / build-params / build-1109。
 
 ## 2026-11-09：paramsFor 改为由原始量构造参数（用户定）
