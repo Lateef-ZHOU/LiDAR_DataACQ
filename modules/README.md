@@ -2,6 +2,8 @@
 
 Windows 2.3.0 发布使用下表的 GitHub 固定提交。TCM232Device 公开仓库采用 MIT，署名 2026 周涛（ZHOU TAO）。CDL5 的板端 PS 交付源码保存在本地 `codex/board-ps-local` 分支。
 
+2026-11-09 本地：下表 HandleCore `7c42906`（MAC 未知时按序暂存 32 条，Pcap 模块新增 Boost.CircularBuffer 依赖）与 RayshiningDevice `c582b7f`（断开前关光移到后端）为本地提交，尚未推送，远端不可拉取；原 build 以相邻源码覆盖构建。其余行仍为 2.3.0 发布版本。
+
 ## 公共职责
 
 | 仓库/目标 | 内容 |
@@ -29,7 +31,7 @@ Windows 2.3.0 发布使用下表的 GitHub 固定提交。TCM232Device 公开仓
 | [FixedTask](https://github.com/Lateef-ZHOU/FixedTask) | `Lidar.FixedTask` | `FixedTaskModule` | `2a9005384c2e9e6aa74c33e8cad6c9ef2e1f4c28` |
 | [CycleTask](https://github.com/Lateef-ZHOU/CycleTask) | `Lidar.CycleTask` | `CycleTaskModule` | `d872361e4038a10b6a7ea61598ba660d6fdc5a48` |
 | [SnakeTask](https://github.com/Lateef-ZHOU/SnakeTask) | `Lidar.SnakeTask` | `SnakeTaskModule` | `7971e0e63b9935c288de09e68b810789ffd0d135` |
-| [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserUdpModule`（串口 LaserModule 保留） | `d0b3433ef0e29789e7a06d8edc94ceff19fb66a8` |
+| [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserUdpModule`（串口 LaserModule 保留） | `c582b7fc96c9bec04cafad8dff22aca358f747f9` |
 | [cdl5Device](https://github.com/Lateef-ZHOU/cdl5Device) | `Lidar.Cdl5` | `Cdl5TenKModule`（UDP；库另提供FourK/FiveK） | `2a18dcb1d85160f4dc34ce2bce6b38108769ee88` |
 | [TCM232Device](https://github.com/Lateef-ZHOU/TCM232Device) | `Lidar.Tcm232` | `Tcm232UdpModule`（另有串口 `Tcm232Module`） | `8f15a73ba88f71faa30797416ecb393018d3571d` |
 
@@ -54,7 +56,7 @@ CDL5 是完整 DAQ 族成员，沿用 Collector、锁、重试、消费和取消
 
 | 仓库 | 提交 |
 |---|---|
-| [HandleCore](https://github.com/Lateef-ZHOU/HandleCore) | `4b2479bcd1911298f28ff12f0e78f9e4774acb8c` |
+| [HandleCore](https://github.com/Lateef-ZHOU/HandleCore) | `7c4290604310a0afd37841b91fe63e52e57983f0` |
 | [Algorithm](https://github.com/Lateef-ZHOU/Algorithm) | `3161796b7c5fa9231f0c16f094e281f3535336b4` |
 | [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `040ee207bbe9556a1b9b8cbd8117e7c93fbc3001` |
 | [UICore](https://github.com/Lateef-ZHOU/UICore) | `ac88c0c9fd037f2e2a62c62d033b05cf1814adfa` |

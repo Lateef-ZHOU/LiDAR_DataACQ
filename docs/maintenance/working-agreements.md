@@ -1,5 +1,7 @@
 # 协作与设计约束
 
+2026-11-09 用户定：PcapHandle 在 MAC 未知时把待发报文存入容量 32 的 boost::circular_buffer<QByteArray>，满后覆盖最旧一条，ARP 学习后从旧到新补发；暂存期间 send 仍返回成功，因为没有 ARP 应答不代表设备断开，上层把失败当作断开信号。发送间隔不归网口 Handle（温控串口节奏在其 SerialHandle 与板端桥接）。激光断开前关光改由 LaserDeviceT 在 C++ 中直连 AboutToRelease 执行，取代下文 11-02 裁定中“激光 QML 尝试关光”的落点，页面只停表。start 在线替换保持 11-04 裁定：持锁方通过 canEngage 即可直接丢弃旧请求，不通知旧回调；以后有需求再考虑 REJECT/DROP 标志（见待办）。
+
 2026-11-04 用户定：不为幂等函数添加重复的幂等判断。releaseLock 只验锁，空槽行为由 dropLock 统一处理；权限检查不属于重复幂等判断，必须保留。
 
 2026-11-04 用户定：设备 displayName/subtitle 由 DeviceBase 构造传入并保存为 public const QString，不再使用虚 getter 或模板层重复成员。设备占用统一为 optional<QString> holder()；Qt 属性边界转换为无效 QVariant 或字符串，QML 必须按值是否存在判断，不按空字符串判断。名称 Q_PROPERTY 使用 MEMBER CONSTANT，不新增缓存；任务名称接口本轮不改。

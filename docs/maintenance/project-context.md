@@ -11,6 +11,8 @@
 
 # 项目技术说明
 
+2026-11-09 用户定：网口 MAC 未知期间，连续下发的报文按序暂存（最多 32 条，满后丢最旧），ARP 学习后一并补发，不再只留最后一条；激光首轮合包查询仍可保留，但不再是避免丢包的前提。激光关光由后端在 AboutToRelease 同步发送，主动断开、换参重连和程序退出析构都会尝试一次；网络中断和进程被杀不在上位机可控范围，板端兜底见待办。
+
 2026-11-03 用户定：仿真 Handle、内部协议和对应测试分别归 SimGimbalDevice / SimCardDevice；运动模型随虚拟云台迁移。HandleCore 只保留 Core、Serial、Pcap；各官邸 handle/ 可仅依赖 Qt Core 独立构建，完整官邸自动包含，不加运行时转发或配置状态。主程序及无界面验证改从官邸取得目标，运行、重连、取消和关闭保持。本轮只本地提交，不推送。
 
 2026-11-03 用户定：Handle 上传改为纯虚 `onData(const QByteArray &, RxTime)`。`Device<HandleT, CollectorT>` 同时继承具体 Handle 和纯 C++ DeviceBase，直接重写上传；删除 Handle 的上传回调参数/成员与 Device 的 handle_、makeDispatch。唯一 QObject 来自 Handle，具体 Core 末端以信号实现 lockChanged 并提供原只读属性；族层和官邸仍组合拥有 Core，onStream/onConsume 仍是原业务回调。本轮不改协议、收包线程、CAS、重试、取消或消费次序。

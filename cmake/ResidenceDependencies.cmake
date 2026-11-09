@@ -11,7 +11,7 @@ FetchContent_Declare(lidar_tcm232device
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/TCM232Device")
 FetchContent_Declare(lidar_rayshiningdevice
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/RayshiningDevice.git
-    GIT_TAG d0b3433ef0e29789e7a06d8edc94ceff19fb66a8
+    GIT_TAG c582b7fc96c9bec04cafad8dff22aca358f747f9
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/RayshiningDevice")
 FetchContent_Declare(lidar_sqafdevice
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/SqafDevice.git
