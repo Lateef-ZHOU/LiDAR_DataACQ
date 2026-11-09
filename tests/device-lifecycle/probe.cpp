@@ -293,7 +293,7 @@ public:
         const std::optional<GMBMoveParameters::Speeds> &speeds) const override { return GMBMoveParameters{target, hold, speeds}; }
 private:
     std::shared_ptr<SimGimbalCollector> makeMoveCollector(const GMBMoveParameters &) const override { return {}; }
-    bool issueGoTo(const GMBMoveParameters &) override { return false; }
+    bool issueGoTo(const std::optional<GMBMoveParameters> &) override { return false; }
     bool issueStop() override { return false; }
 };
 static_assert(std::is_abstract_v<MissingDecode>);
@@ -2215,7 +2215,7 @@ private:
         GMBDevice::PreDestruction();
     }
     std::optional<PanTiltModel> decodeStream(const QByteArray &) override { return std::nullopt; }
-    bool issueGoTo(const GMBMoveParameters &) override { return false; }
+    bool issueGoTo(const std::optional<GMBMoveParameters> &) override { return false; }
     bool issueStop() override { return false; }
     std::shared_ptr<McztCollector> makeMoveCollector(const GMBMoveParameters &parameters) const override
     {
