@@ -6,6 +6,12 @@
 
 # 维护操作
 
+## 2026-11-09：推送与远端拉取验证（用户定）
+
+- 用户指示推送。先 fetch 确认五仓均无远端新提交，再按库→主程序顺序推送 master：HandleCore 4b2479b..7c42906、RayshiningDevice d0b3433..c582b7f、cdl5Device 2a18dcb..b485887、TCM232Device 8f15a73..ecd5c96。cdl5Device 的 `codex/board-ps-local` 未推送，远端仍只有 master。
+- 全新 `build/r-1109` 无任何 FETCHCONTENT 源码覆盖，18 项依赖从 GitHub HTTPS 检出，逐项与声明提交一致；Boost 1.88.0 由 HandleCore 的固定哈希归档下载。Release 构建零警告，8 秒离屏冒烟 stderr 与基线一致。不发 Release，dist 与旧运行包不动；BridgeCore 与 simonly 的既有未推送提交不在本次范围。
+- 证据：build/r-1109/configure.log、build.log、smoke.err.txt。
+
 ## 2026-11-09：CDL5 零风速参考硬编码与警告基线清零（用户定）
 
 - cdl5Device `b485887`：零风速参考改为 Configuration.h 的型号常量 80 MHz，所有规格与通道共用；删除 `docs/cdl5-wind.ini`、打包脚本对它的复制及读取代码。首 bin 15 时频带覆盖 80 MHz，现行规格风速均参与换算。qmlcache 生成文件局部豁免 C4702。

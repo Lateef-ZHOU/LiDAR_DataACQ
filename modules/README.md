@@ -2,7 +2,7 @@
 
 Windows 2.3.0 发布使用下表的 GitHub 固定提交。TCM232Device 公开仓库采用 MIT，署名 2026 周涛（ZHOU TAO）。CDL5 的板端 PS 交付源码保存在本地 `codex/board-ps-local` 分支。
 
-2026-11-09 本地：下表 HandleCore `7c42906`（MAC 未知时按序暂存 32 条，Pcap 模块新增 Boost.CircularBuffer 依赖）、RayshiningDevice `c582b7f`（断开前关光移到后端）、cdl5Device `b485887`（零风速参考硬编码 80 MHz、删除 cdl5-wind.ini、qmlcache 豁免 C4702）、TCM232Device `ecd5c96`（开 /W4 与 qmlcache 豁免）为本地提交，尚未推送，远端不可拉取；原 build 以相邻源码覆盖构建（TCM232Device 的覆盖同日补上）。其余行仍为 2.3.0 发布版本。
+2026-11-09 已推送 master（未发 Release）：下表 HandleCore `7c42906`（MAC 未知时按序暂存 32 条，Pcap 模块新增 Boost.CircularBuffer 依赖）、RayshiningDevice `c582b7f`（断开前关光移到后端）、cdl5Device `b485887`（零风速参考硬编码 80 MHz、删除 cdl5-wind.ini、qmlcache 豁免 C4702）、TCM232Device `ecd5c96`（开 /W4 与 qmlcache 豁免）已推送到各自 GitHub，`build/r-1109` 无源码覆盖从远端检出 18/18 与声明一致；日常原 build 仍以相邻源码覆盖联调（TCM232Device 的覆盖同日补上）。其余行仍为 2.3.0 发布版本。
 
 ## 公共职责
 
