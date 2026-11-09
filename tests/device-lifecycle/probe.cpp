@@ -289,7 +289,8 @@ public:
     bool hasSlipRing() const noexcept override { return true; }
 private:
 public:
-    std::optional<GMBMoveParameters> paramsFor(const GMBMoveParameters &draft) const override { return draft; }
+    std::optional<GMBMoveParameters> paramsFor(const PanTiltModel &target, std::chrono::milliseconds hold,
+        const std::optional<GMBMoveParameters::Speeds> &speeds) const override { return GMBMoveParameters{target, hold, speeds}; }
 private:
     std::shared_ptr<SimGimbalCollector> makeMoveCollector(const GMBMoveParameters &) const override { return {}; }
     bool issueGoTo(const GMBMoveParameters &) override { return false; }
@@ -1965,8 +1966,8 @@ void taskPreflight()
     RoutingDAQ card(std::make_shared<ConsumeAudit>());
     FixedTask fixed(nullptr); CycleTask cycle(nullptr); SnakeTask snake(nullptr);
     require(gimbal.setMounting(WorldModel(0, 45), {}), "preflight mounting setup failed");
-    require(gimbal.paramsFor({gimbal.gimbalOf(WorldModel(180, 10)), std::chrono::seconds(2), {}})
-            && !gimbal.paramsFor({gimbal.gimbalOf(WorldModel(0, 10)), std::chrono::seconds(2), {}}),
+    require(gimbal.paramsFor(gimbal.gimbalOf(WorldModel(180, 10)), std::chrono::seconds(2), {})
+            && !gimbal.paramsFor(gimbal.gimbalOf(WorldModel(0, 10)), std::chrono::seconds(2), {}),
             "preflight fixture does not straddle physical travel");
     gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
     require(card.device().open(ProbeParams{receive}) && spinUntil([&] { return gimbal.device().isOpen() && card.device().isOpen(); }), "preflight devices offline");
@@ -2186,7 +2187,7 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
 // 与铭辰 makeMoveCollector 相同：先经真实 paramsFor 校验量化，再用协议词典成帧。
 std::shared_ptr<McztCollector> mcztCollector(const McztDevice &model, const GMBMoveParameters &draft)
 {
-    const auto p = model.paramsFor(draft);
+    const auto p = model.paramsFor(draft.target, draft.hold, draft.speeds);
     if (!p) return {};
     return McztCollector::create(p->target, McztConfig::angleTol, p->hold,
         McztVocab::startOf(McztPanMeta::position(p->target.pan(), p->speeds->pan),
@@ -2223,14 +2224,15 @@ private:
     mutable McztDevice builder_{nullptr};
 public:
     // 协程发令前对每束预验一次：在此记录真实成帧，检验启动快照逐束一致。
-    std::optional<GMBMoveParameters> paramsFor(const GMBMoveParameters &draft) const override
+    std::optional<GMBMoveParameters> paramsFor(const PanTiltModel &target, std::chrono::milliseconds hold,
+        const std::optional<GMBMoveParameters::Speeds> &speeds) const override
     {
-        if (const auto result = mcztCollector(builder_, draft))
+        if (const auto result = mcztCollector(builder_, {target, hold, speeds}))
         {
             orders.append(result->buildStart().front());
-            holds.append(draft.hold);
+            holds.append(hold);
         }
-        return builder_.paramsFor(draft);
+        return builder_.paramsFor(target, hold, speeds);
     }
 };
 
@@ -2251,12 +2253,12 @@ void mcztParameterSnapshot()
             && !gimbal.withinTravel(0, -2.01), "preview no longer checks pure angle bounds");
     const PanTiltModel target(10, 20);
     const std::chrono::milliseconds hold = std::chrono::seconds(2);
-    require(!GMBMoveParameters::fromQml(target, hold, {{"panSpeed", 1.0}})
-            && !GMBMoveParameters::fromQml(target, hold, {{"panSpeed", NAN}, {"tiltSpeed", 1.0}}),
+    require(!GMBMoveParameters::speedsFromQml({{"panSpeed", 1.0}})
+            && !GMBMoveParameters::speedsFromQml({{"panSpeed", NAN}, {"tiltSpeed", 1.0}}),
             "partial/nonfinite speed request accepted");
-    const auto noSpeed = GMBMoveParameters::fromQml(target, hold, {});
-    require(noSpeed && !gimbal.paramsFor(*noSpeed), "Mczt silently supplied cached/default speed");
-    auto parameters = *GMBMoveParameters::fromQml(target, hold, {{"panSpeed", 12.34}, {"tiltSpeed", 1.26}});
+    const auto noSpeed = GMBMoveParameters::speedsFromQml({});
+    require(noSpeed && !*noSpeed && !gimbal.paramsFor(target, hold, *noSpeed), "Mczt silently supplied cached/default speed");
+    GMBMoveParameters parameters{target, hold, **GMBMoveParameters::speedsFromQml({{"panSpeed", 12.34}, {"tiltSpeed", 1.26}})};
     const auto original = mcztCollector(gimbal, parameters);
     require(original && hasSpeedCodes(original->buildStart().front(), 123, 13), "speed quantization differs");
     parameters.speeds = GMBMoveParameters::Speeds{-100, 100};

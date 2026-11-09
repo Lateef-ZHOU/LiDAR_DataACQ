@@ -6,6 +6,11 @@
 
 # 维护操作
 
+## 2026-11-09：paramsFor 改为由原始量构造参数（用户定）
+
+- 用户指出 `paramsFor(const GMBMoveParameters &draft)` 构造依赖自身、循环。改为 `paramsFor(target, hold, speeds)`；QML 边界只解析速度表 `speedsFromQml`（取代 fromQml），TaskBase 交停稳与速度快照，协程逐束以原始量调用；模板层 issueGoTo 先 paramsFor 再直发，官邸直发不再重复校验。TaskCore 5e2decd、Mczt 9a2ea8b、Sqaf f9eaf34、SimGimbal 0009ba9、Fixed bd76239、Cycle 02552dd、Snake f3e2e1f、SimCard bb006db（仅固定版本）。
+- 验证：主程序增量 Release 与生命周期探针零诊断，生命周期专项 8/8（31.83/55.43 秒）；TaskCore 4/4、Mczt 1/1、Sqaf 2/2、SimGimbal 3/3、三个任务各 1/1，均零警告；8 秒冒烟 stderr 与基线一致。simonly 见其 VALIDATION。未推送。
+
 ## 2026-11-09：云台瘦身——运动参数取代 Collector 原型（用户定）
 
 - 改动：DeviceCore 3b2716e（start 新增可写新斗重载）、TaskCore fa52571（删除 collectorFor，GMBMoveParameters 入 GMBCollector.h，begin 收参数直接造 Collector，RunOrder 拆 request/result）、McztDevice 9b4a417 / SqafDevice 1bbc7be / SimGimbalDevice ca8d096（paramsFor）、SimCardDevice 38660e2、FixedTask ef4a33e / CycleTask 7f96bf0 / SnakeTask ce39ac2（协程按束保存参数）。
