@@ -11,6 +11,8 @@
 
 # 项目技术说明
 
+2026-11-09 用户定：采集卡官邸同样合为单一对象（末端 → `DAQDevice<HandleT, CollectorT>` → { Device, DAQDeviceBase }），没有处理线程。数据流：收包线程整理功率谱 → 末包 complete() 标准处理（RadialWind::Calc，OpenMP）→ 判齐 → 主线程 onConsume 显示、写帧 JSON、进四束环 → 同步位为真时主线程 WindProfile::Calc 并写风廓线 JSON。处理期间占住收包循环（下次 START 待本帧完成，迟到包由 4 MB pcap 缓冲兜住），看门狗时限须含处理余量，断开要等当前帧处理完。
+
 2026-11-09 用户定：云台官邸合为单一对象，继承链为 末端官邸 → `GMBDevice<HandleT, CollectorT>` → { `Device<HandleT, CollectorT>`（含 Handle 的唯一 QObject 与 DeviceBase），`GMBDeviceBase`（纯 C++） }。安装标定、造斗、验型和收包接入仍在模板层；型号只解析协议、检查行程、组装命令。QML 页的 family、deviceState 都是设备对象本身；qmllint 不再对云台的 mounting/withinTravel 等访问做静态类型检查，运行时按名查找。采集卡（DAQ）仍为族对象组合持有 Core。
 
 2026-11-09 用户定：网口 MAC 未知期间，连续下发的报文按序暂存（最多 32 条，满后丢最旧），ARP 学习后一并补发，不再只留最后一条；激光首轮合包查询仍可保留，但不再是避免丢包的前提。激光关光由后端在 AboutToRelease 同步发送，主动断开、换参重连和程序退出析构都会尝试一次；网络中断和进程被杀不在上位机可控范围，板端兜底见待办。

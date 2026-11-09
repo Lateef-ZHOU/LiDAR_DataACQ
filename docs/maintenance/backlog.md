@@ -2,7 +2,9 @@
 
 更新：2026-11-09。
 
-## 进行中：DAQ 族去处理线程与通道归一（2026-11-09 用户定，第一步）
+## 已完成：DAQ 族去处理线程与通道归一（2026-11-09 用户定，第一步）
+
+- 完成（2026-11-09）：TaskCore、四个 DAQ 官邸与主程序已按下列方案实施并本地提交，验证见维护操作。
 
 - 已定：删除 DAQ 族处理线程，DAQDeviceBase 改为纯 C++ 旁支，`DAQDevice<HandleT, CollectorT>` 同时继承 Device 与族基，删除中间 Core（同 GMB）。Collector 在 worker 线程收到最后一包时按通道串行计算径向风与 CNR（功率谱在收包期间整理），算完才判完成；onConsume 在主线程发功率谱与径向风信号并存盘；族模板层用 Boost circular_buffer 保存最近 4 只 Collector，按同步位**在主线程**算风廓线并触发绘图与保存。
 - 已定：通道对象（名称、门数 × 频点数、门下标 ↔ 距离、频点下标 ↔ 频率、零风速参考、频移→风速系数）放在 DAQCollector 之前；**DAQCollector 直接继承 std::vector<通道>**，运行期定通道数；数据处理与风廓线走标准方法（现有 RadialWind::Calc / WindProfile::Calc 已为各卡共用，差异只在参数），官邸只给通道规格与包解析拼装，删除各型号处理 lambda。

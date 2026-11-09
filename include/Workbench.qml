@@ -2,7 +2,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import Lidar.UI
-import Lidar.TaskUI
 import Lidar.Mczt
 import Lidar.Cdl5
 import Lidar.Rayshining
@@ -16,7 +15,7 @@ WorkbenchWindow {
     objectName: "workbenchWindow"
     title: qsTr("LiDAR 数据采集系统 %1").arg(Qt.application.version)
     readonly property list<QtObject> gimbals: [mczt.family] // 云台族基不是 QObject，名单持有设备对象本身
-    readonly property list<DAQDeviceBase> cards: [cdl10.family]
+    readonly property list<QtObject> cards: [cdl10.family] // 采集卡族基同样不是 QObject
     devicePages: [mczt, cdl10, tcm, laser]
     taskPages: [fixedTask, cycleTask, snakeTask]
 

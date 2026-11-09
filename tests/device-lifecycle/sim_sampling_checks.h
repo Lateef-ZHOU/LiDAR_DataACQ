@@ -157,7 +157,7 @@ inline void samplingShutdownAndStaleFrame()
     QElapsedTimer elapsed; elapsed.start();
     handle.reset(); // 主线程不泵事件；后台仅用已持有输入，退出不需要 GUI 回复。
     unblock.join(); acquire(completed);
-    require(elapsed.elapsed() < 2000 && !accepted && retry->constFrame().isEmpty() && queries == 1,
+    require(elapsed.elapsed() < 2000 && !accepted && !retry->settled() && queries == 1,
             "shutdown waited for GUI or stale result completed a replacement collector");
     QCoreApplication::processEvents();
     require(queries == 1, "late timer called a destroyed handle query");

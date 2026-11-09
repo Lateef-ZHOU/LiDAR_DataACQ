@@ -6,6 +6,15 @@
 
 # 维护操作
 
+## 2026-11-09：DAQ 族去处理线程与通道归一（用户定，第一步）
+
+- 改动：TaskCore ed49620（DAQChannel 与 DAQCollector 继承通道 vector、complete() 收包线程标准处理、DAQDeviceBase 纯 C++、DAQDevice<HandleT, CollectorT> 继承 Device、主线程消费与四束环、AcqSaver 并入核心并改为帧/风廓线 JSON）；cdl5Device b9568a8、HfnlDevice 84a840c、LidarQDevice 4dc2346、SimCardDevice 4fcf0f5 删除处理线程、中间 Core 与处理 lambda，只给通道规格；页面改接族信号。主程序 Workbench 采集卡名单改为 list<QtObject> 并删去不再使用的 Lidar.TaskUI 导入。
+- 各库独立构建（相邻源码覆盖）均零警告：TaskCore 4/4（新 processing_contract 覆盖收包线程处理、主线程按通道信号与四束反演；saving_contract 覆盖帧/风廓线 JSON 字段、通道顺序、null 缺测与风向）；cdl5Device 3/3、HfnlDevice 1/1、LidarQDevice 1/1、SimCardDevice 2/2；simonly 9/9（运行时测试改接 spectrumReady）。
+- 主程序：增量 Release 零警告；laser_assembly 通过；all_qmllint 0 警告 0 错误 19 Info（与基线一致）；8 秒冒烟 stderr 与基线一致。tests/device-lifecycle 零诊断、CTest 8/8：删除处理线程三项（workerOwnership/workerShutdown/workerConstructionFailure 与 BlockingDAQ），新增 daqTestShutdown；RoutingDAQ 直接继承族模板并以 setOnConsume 审计设备层完成次序；汇总专项删去 settled 计数钩子。
+- MSVC 对结构体非类型模板实参（CDL5 规格）与协变 device() 组合报 C2062，DAQ 的 device() 改返回 DeviceBase&。
+- 未执行：tests/spectrum-save 与 tests/wind-profile 两个独立专项仍调用已删除的旧格式保存函数（saveSpec / saveRadialWind / 旧 saveWindProfile），本轮未改未跑，待用户决定删除或改写；cdl5 的 pipeline 测试只在 Linux 登记，未在 Windows 运行；sim-surface 原型状态同前；未测 Linux/实物。均未推送。
+- 证据：build/verify-daq/、build/virtual-lifecycle/life-*.log、各仓 build-daq / build-params / build-1109。
+
 ## 2026-11-09：paramsFor 改为由原始量构造参数（用户定）
 
 - 用户指出 `paramsFor(const GMBMoveParameters &draft)` 构造依赖自身、循环。改为 `paramsFor(target, hold, speeds)`；QML 边界只解析速度表 `speedsFromQml`（取代 fromQml），TaskBase 交停稳与速度快照，协程逐束以原始量调用；模板层 issueGoTo 先 paramsFor 再直发，官邸直发不再重复校验。TaskCore 5e2decd、Mczt 9a2ea8b、Sqaf f9eaf34、SimGimbal 0009ba9、Fixed bd76239、Cycle 02552dd、Snake f3e2e1f、SimCard bb006db（仅固定版本）。

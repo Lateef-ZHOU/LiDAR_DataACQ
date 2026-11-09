@@ -269,17 +269,6 @@ private:
     ProbeCore *const core_;
 };
 
-class SimCardTestCore final : public Device<ProbeHandle, SimCardCollector>
-{
-    Q_OBJECT
-public:
-    using Device::Device;
-    ~SimCardTestCore() override { PreDestruction(); }
-Q_SIGNALS:
-    void lockChanged(HandleCore::ResourcePhase) override;
-private:
-    void PreDestruction() noexcept final { Device::PreDestruction(); }
-};
 // 云台族直接继承 Device：缺解析口或缺 Qt 信号覆写都仍是抽象类。
 class MissingDecode : public GMBDevice<ProbeHandle, SimGimbalCollector>
 {
@@ -343,80 +332,13 @@ template <typename T>
 concept PublicPreDestruction = requires(T &device) { device.PreDestruction(); };
 static_assert(!PublicPreDestruction<DeviceBase>);
 static_assert(!PublicPreDestruction<Device<ProbeHandle, ProbeCollector>>);
-static_assert(!PublicPreDestruction<DAQDevice<SimCardTestCore>>);
+static_assert(!PublicPreDestruction<DAQDevice<ProbeHandle, SimCardCollector>>);
 static_assert(!PublicPreDestruction<GMBDevice<ProbeHandle, SimGimbalCollector>>);
-static_assert(!PublicPreDestruction<LidarQDevice<LidarQGeometry::Geo450x200, LidarQ450x200Core>>);
+static_assert(!PublicPreDestruction<LidarQDevice<LidarQGeometry::Geo450x200>>);
 static_assert(!PublicPreDestruction<ProbeDevice> && !PublicPreDestruction<WithDecode>);
 static_assert(!PublicPreDestruction<SqafDevice> && !PublicPreDestruction<McztDevice> && !PublicPreDestruction<SimGimbalDevice>);
 static_assert(!PublicPreDestruction<HfnlDevice> && !PublicPreDestruction<SimCardDevice>);
 static_assert(!PublicPreDestruction<LidarQ450x200Device> && !PublicPreDestruction<LidarQ640x128Device>);
-
-struct WorkerState
-{
-    QSemaphore entered, finish, shutdownEntered;
-    std::atomic<int> active = 0, cleanups = 0, processed = 0, threadStops = 0, destroyed = 0;
-    QThread *const ownerThread = QThread::currentThread();
-    QPointer<QThread> processingThread; // 仅主线程登记及析构时观察，不延长线程对象寿命。
-};
-
-class BlockingDAQ final : public DAQDevice<SimCardTestCore>
-{
-public:
-    explicit BlockingDAQ(std::shared_ptr<WorkerState> state, const bool failConstruction = false)
-        : DAQDevice({}, {}, nullptr), state_(std::move(state))
-    {
-        state_->processingThread = this;
-        QObject::connect(this, &QThread::finished, this, [state = state_] { ++state->threadStops; }, Qt::DirectConnection);
-        startProcessing();
-        if (failConstruction) throw std::runtime_error("injected final constructor failure");
-    }
-    ~BlockingDAQ() override { PreDestruction(); }
-private:
-    void run() override
-    {
-        struct Lifetime
-        {
-            std::shared_ptr<WorkerState> state;
-            ~Lifetime()
-            {
-                require(QThread::currentThread() == state->processingThread.data()
-                        && state->active == 0, "processor must be destroyed on its own thread after processing");
-                ++state->destroyed;
-            }
-        } lifetime{state_};
-        consumeFrames([state = state_](const std::shared_ptr<const SimCardCollector> &) {
-            require(QThread::currentThread() == state->processingThread.data()
-                    && QThread::currentThread() != state->ownerThread, "DAQ consumption thread mismatch");
-            ++state->active;
-            state->entered.release();
-            acquire(state->finish);
-            require(state->cleanups == 0, "DAQ state cleaned before worker finished");
-            ++state->processed;
-            --state->active;
-        });
-    }
-    void PreDestruction() noexcept final
-    {
-        static_assert(FinalDevice<BlockingDAQ, decltype(&BlockingDAQ::PreDestruction)>);
-        state_->shutdownEntered.release();
-        DAQDevice::PreDestruction();
-        require(state_->active == 0, "DAQ cleanup overlapped worker");
-        ++state_->cleanups;
-    }
-    const std::shared_ptr<WorkerState> state_;
-};
-
-void workerOwnership()
-{
-    auto state = std::make_shared<WorkerState>();
-    auto device = std::make_unique<BlockingDAQ>(state);
-    require(state->processingThread == device.get() && state->destroyed == 0,
-            "family is not its own processing thread");
-    device.reset();
-    require(state->processingThread.isNull() && state->destroyed == 1
-            && state->threadStops == 1 && state->cleanups == 1,
-            "local processor did not end with its run scope");
-}
 
 // 独立 Handle 无 Device 包装，也必须在 stop 返回前等回调退出，并允许随后重连。
 void handleShutdown()
@@ -645,60 +567,6 @@ void queuedArrivalTime()
     require(gimbal.receiverThread == QThread::currentThread(), "pose was not published on the GUI thread");
 }
 
-void workerShutdown()
-{
-    auto receive = std::make_shared<ProbeState>();
-    auto worker = std::make_shared<WorkerState>();
-    receive->waitData = true;
-    receive->payload = QByteArray(SimCardConfig::frameBytes, '\0');
-    auto device = std::make_unique<BlockingDAQ>(worker);
-    int retired = 0;
-    bool testCanceledBeforeParent = false;
-    QObject::connect(&device->device(), &SimCardTestCore::lockChanged, device.get(), [&, source = device.get()] {
-        if (!source->device().holder().has_value() && !testCanceledBeforeParent && retired == 0 && worker->threadStops == 1)
-        {
-            require(source->device().isOpen() && receive->stops == 1,
-                    "test cancellation must use the live parent before parent cleanup");
-            testCanceledBeforeParent = true;
-        }
-    });
-    QObject::connect(&device->device(), &QObject::destroyed, device.get(), [&] {
-        require(worker->active == 0 && worker->threadStops == 1 && worker->cleanups == 0
-                && testCanceledBeforeParent && receive->breaking.available() > 0,
-                "DAQ destruction preceded thread exit or followed derived cleanup");
-        ++retired;
-    });
-    require(device->device().open(ProbeParams{receive}), "DAQ open failed");
-    require(spinUntil([&] { return device->device().isOpen(); }), "DAQ connection failed");
-    device->startTest(1, false, {}, QStringLiteral("ProbeTest"));
-    require(device->device().holder().has_value(), "DAQ test start failed");
-    receive->allowData.release();
-    require(spinUntil([&] { return worker->active == 1; }), "automatic onConsume missing");
-    std::jthread release([&] {
-        acquire(worker->shutdownEntered);
-        require(worker->active == 1 && worker->cleanups == 0, "worker wait skipped");
-        worker->finish.release();
-    });
-    device.reset();
-    release.join();
-    require(worker->active == 0 && worker->cleanups == 1 && worker->processed == 1 && retired == 1
-            && worker->threadStops == 1 && worker->destroyed == 1 && receive->stops == 1,
-            "worker shutdown failed");
-}
-
-void workerConstructionFailure()
-{
-    auto state = std::make_shared<WorkerState>();
-    bool failed = false;
-    try {
-        BlockingDAQ device(state, true);
-    } catch (const std::runtime_error &) {
-        failed = true;
-    }
-    require(failed && state->threadStops == 1 && state->destroyed == 1 && state->cleanups == 0,
-            "final constructor failure did not stop worker without final pre-destruction");
-}
-
 // 线程专项不加载整页；用真实 QML 调用链提供图表数据，后端仍由各自官邸拥有。
 std::unique_ptr<QObject> samplingModule(QQmlEngine &engine)
 {
@@ -728,7 +596,7 @@ void liveDevices()
         DeviceFixture hub;
         auto &gimbal = dynamic_cast<SimGimbalDevice &>(hub.gimbals().back().get());
         auto &card = dynamic_cast<SimCardDevice &>(hub.cards().back().get());
-        QObject::connect(&card, &SimCardDevice::specReady, &card, [&](const QVector<double> &values) {
+        QObject::connect(&card, &SimCardDevice::spectrumReady, &card, [&](int, const QVector<double> &values) {
             require(values.size() == SimCardConfig::geometry.row * SimCardConfig::geometry.col, "invalid live spectrum");
             ++frames;
         });
@@ -760,20 +628,11 @@ class RoutingCollector final : public DAQCollector
 public:
     static std::shared_ptr<const RoutingCollector> createPrototype(int accumSec, DAQContext context)
     { return std::make_shared<const RoutingCollector>(NoWatchdogMs, std::move(context), nullptr, accumSec); }
-    RoutingCollector(int timeout, DAQContext context = {}, std::shared_ptr<FeedGate> gate = {}, int accumSec = 0,
-                     std::shared_ptr<std::atomic_int> mainSettledChecks = {})
-        : DAQCollector(std::move(context)), accumulation(accumSec), timeout_(timeout), gate_(std::move(gate)),
-          mainSettledChecks_(std::move(mainSettledChecks)) {}
+    RoutingCollector(int timeout, DAQContext context = {}, std::shared_ptr<FeedGate> gate = {}, int accumSec = 0)
+        : DAQCollector(std::move(context), accumSec, {}), accumulation(accumSec), timeout_(timeout), gate_(std::move(gate)) {}
     const int accumulation;
     std::shared_ptr<RoutingCollector> makeSelf() const
-    { return std::make_shared<RoutingCollector>(timeout_, context(), gate_, accumulation, mainSettledChecks_); }
-    bool settled() const override
-    {
-        // 只在本专项启用：收包/worker 的判齐照常，单独观察主线程是否重复裁定完成结果。
-        if (mainSettledChecks_ && QThread::currentThread() == QCoreApplication::instance()->thread())
-            ++*mainSettledChecks_;
-        return !buf_.isEmpty();
-    }
+    { return std::make_shared<RoutingCollector>(timeout_, context(), gate_, accumulation); }
     const QByteArray &constFrame() const { return buf_; }
     QList<QByteArray> buildStart() const override { return {QByteArray("start")}; }
     QList<QByteArray> buildStop() const override { return {QByteArray("stop")}; }
@@ -784,10 +643,10 @@ private:
         if (gate_) { gate_->entered.release(); acquire(gate_->proceed); }
         buf_ = *item;
         frameTime_ = at;
+        complete();
     }
     const int timeout_;
     const std::shared_ptr<FeedGate> gate_;
-    const std::shared_ptr<std::atomic_int> mainSettledChecks_;
     QByteArray buf_;
 };
 Q_DECLARE_METATYPE(std::shared_ptr<const RoutingCollector>)
@@ -867,57 +726,56 @@ struct ConsumeAudit
         return frames;
     }
 };
-// 机制专项的观测型号：显式安装消费回调，验证 GUI 提交先于完成通知。
-// 生产 consumeFrames 的线程及局部资源寿命由 BlockingDAQ 和实机型采样专项覆盖。
-class RoutingTestCore final : public Device<ProbeHandle, RoutingCollector>
-{
-    Q_OBJECT
-public:
-    using Device::Device;
-    ~RoutingTestCore() override { PreDestruction(); }
-Q_SIGNALS:
-    void lockChanged(HandleCore::ResourcePhase) override;
-private:
-    void PreDestruction() noexcept final { Device::PreDestruction(); }
-};
-class RoutingDAQ final : public DAQDevice<RoutingTestCore>
+// 机制专项的观测型号：直接继承族模板；为审计设备层的完成次序，以 setOnConsume 换下族层消费（显示、落盘、
+// 风廓线由 TaskCore 的 processing_contract 覆盖）。完成帧在主线程先入账、再发 submitted。
+class RoutingDAQ final : public DAQDevice<ProbeHandle, RoutingCollector>
 {
     Q_OBJECT
 public:
     explicit RoutingDAQ(std::shared_ptr<ConsumeAudit> audit)
         : DAQDevice({}, {}, nullptr), audit_(std::move(audit))
     {
-        QThread::start();
-        initialized_.acquire();
+        setOnConsume([this, audit = audit_](std::shared_ptr<const RoutingCollector> frame) {
+            require(QThread::currentThread() == QCoreApplication::instance()->thread(), "consume left the GUI thread");
+            require(frame && frame->settled(), "consume received unfinished collector");
+            {
+                const std::lock_guard guard(audit->mutex);
+                audit->frames.push_back(frame);
+            }
+            Q_EMIT submitted(frame);
+        });
     }
     ~RoutingDAQ() override { PreDestruction(); }
 Q_SIGNALS:
     void submitted(const std::shared_ptr<const RoutingCollector> &frame);
+    void lockChanged(HandleCore::ResourcePhase) override;
+    void spectrumReady(int, const QVector<double> &) override;
+    void radialReady(int, const QVector<double> &, const QVector<double> &, const QVector<double> &, bool) override;
+    void profileReady(int, NonuniformVerticalWindProfilePtr) override;
 private:
-    void run() override
-    {
-        QObject anchor;
-        auto processor = [audit = audit_](const std::shared_ptr<const RoutingCollector> &frame) {
-            require(QThread::currentThread() != QCoreApplication::instance()->thread(), "consume ran on GUI");
-            require(frame && frame->settled(), "consume received unfinished collector");
-            const std::lock_guard guard(audit->mutex);
-            audit->frames.push_back(frame);
-        };
-        device().setOnConsume([this, &anchor, &processor](std::shared_ptr<const RoutingCollector> frame) {
-            QMetaObject::invokeMethod(&anchor, [&processor, frame] { processor(frame); }, Qt::QueuedConnection);
-            Q_EMIT submitted(frame);
-        });
-        initialized_.release();
-        exec();
-    }
     void PreDestruction() noexcept final
     {
         static_assert(FinalDevice<RoutingDAQ, decltype(&RoutingDAQ::PreDestruction)>);
         DAQDevice::PreDestruction();
     }
     const std::shared_ptr<ConsumeAudit> audit_;
-    QSemaphore initialized_;
 };
+
+// 没有处理线程：测试采集的完成帧在主线程消费；析构先撤测试协程，再停 Handle。
+void daqTestShutdown()
+{
+    auto receive = std::make_shared<ProbeState>();
+    receive->waitData = true;
+    auto audit = std::make_shared<ConsumeAudit>();
+    auto device = std::make_unique<RoutingDAQ>(audit);
+    require(device->open(ProbeParams{receive}) && spinUntil([&] { return device->isOpen(); }), "DAQ open failed");
+    device->startTest(1, false, {}, QStringLiteral("ProbeTest"));
+    require(device->holder().has_value(), "DAQ test start failed");
+    receive->allowData.release();
+    require(spinUntil([&] { return audit->snapshot().size() == 1; }), "test frame was not consumed");
+    device.reset();
+    require(receive->stops == 1, "DAQ destruction did not stop its handle exactly once");
+}
 
 void queuedCompletionDestruction()
 {
@@ -925,7 +783,7 @@ void queuedCompletionDestruction()
     state->waitData = true;
     auto audit = std::make_shared<ConsumeAudit>();
     auto device = std::make_unique<RoutingDAQ>(audit);
-    require(device->device().open(ProbeParams{state}) && spinUntil([&] { return device->device().isOpen(); }), "queued completion open failed");
+    require(device->open(ProbeParams{state}) && spinUntil([&] { return device->device().isOpen(); }), "queued completion open failed");
     require(device->begin(device->collectorFor(1, {}), [](auto) { qFatal("completion delivered after device destruction"); }, {}),
             "queued completion start failed");
     state->allowData.release();
@@ -943,16 +801,16 @@ void acquisitionStartAndSaveSnapshot()
     auto audit = std::make_shared<ConsumeAudit>();
     RoutingDAQ card(audit);
     int statusChanges = 0;
-    QObject::connect(&card.device(), &RoutingTestCore::lockChanged, &card, [&] { ++statusChanges; });
+    QObject::connect(&card, &RoutingDAQ::lockChanged, &card, [&] { ++statusChanges; });
     card.cancelTest();
     card.cancelTest();
     require(statusChanges == 0 && !card.device().holder().has_value(), "idle cancel changed device state");
-    require(card.device().open(ProbeParams{state}) && spinUntil([&] { return card.device().isOpen(); }), "save probe open failed");
+    require(card.open(ProbeParams{state}) && spinUntil([&] { return card.device().isOpen(); }), "save probe open failed");
     state->sendSucceeds = false;
     bool called = false;
     require(card.begin(card.collectorFor(1, {}), [&](auto frame) { require(!frame, "canceled failed send produced data"); called = true; }, {}) && !called,
             "failed command without watchdog rejected an admitted request");
-    card.device().stop({});
+    card.stop({});
     require(called, "failed send request was not retained for cancellation");
     state->sendSucceeds = true;
     card.startTest(1, true, QUrl(QStringLiteral("https://example.invalid/")), "ProbeTest");
@@ -1072,10 +930,10 @@ void sourceTypeChecks()
         QObject::connect(&device, &Core::logMessage, &hub,
                          [&](const QString &text) { if (text.contains("Collector")) ++mismatches; });
     };
-    watch(hub.hfnl.device());
-    watch(hub.q450.device());
-    watch(hub.q640.device());
-    watch(hub.sim.device());
+    watch(hub.hfnl);
+    watch(hub.q450);
+    watch(hub.q640);
+    watch(hub.sim);
     for (std::size_t i = 0; i < cards.size(); ++i)
         for (std::size_t j = 0; j < cards.size(); ++j)
             if (i != j)
@@ -1093,9 +951,9 @@ void onlineReplacement()
     state->waitData = state->repeatData = true;
     auto audit = std::make_shared<ConsumeAudit>();
     RoutingDAQ owner(audit);
-    auto &core = owner.device();
+    auto &core = owner;
     QString failure;
-    QObject::connect(&core, &RoutingTestCore::logMessage, &owner,
+    QObject::connect(&core, &RoutingDAQ::logMessage, &owner,
                      [&](const QString &text) { failure = text; });
     using NoPrototype = std::shared_ptr<const RoutingCollector>;
     require(!core.start(NoPrototype{}, [](auto) {}, {}) && failure.contains(QStringLiteral("未连接")),
@@ -1143,7 +1001,7 @@ void oldCompletionWatchdog(bool timedNext, bool stopBeforeNext)
     state->waitData = true;
     auto audit = std::make_shared<ConsumeAudit>();
     RoutingDAQ device(audit);
-    require(device.device().open(ProbeParams{state}) && spinUntil([&] { return device.device().isOpen(); }), "routing open failed");
+    require(device.open(ProbeParams{state}) && spinUntil([&] { return device.device().isOpen(); }), "routing open failed");
     int done = 0, submitted = 0;
     QObject::connect(&device, &RoutingDAQ::submitted, &device, [&](const auto &) {
         require(QThread::currentThread() == device.thread(), "onConsume was not triggered on GUI");
@@ -1158,7 +1016,7 @@ void oldCompletionWatchdog(bool timedNext, bool stopBeforeNext)
     state->allowData.release();
     acquire(state->afterData); // 完成已排队，GUI 尚未执行。
     require(submitted == 0 && done == 0, "completion did not cross GUI queue");
-    if (stopBeforeNext) device.device().stop({});
+    if (stopBeforeNext) device.stop({});
     require(device.begin(std::make_shared<RoutingCollector>(timedNext ? 30 : NoWatchdogMs), [](auto) {}, {}), "new run failed");
     require(spinUntil([&] { return done == 1 && audit->snapshot().size() == 1; }), "completed frame lost on restart");
     if (timedNext)
@@ -1173,7 +1031,7 @@ void oldCompletionWatchdog(bool timedNext, bool stopBeforeNext)
     require(frames[0]->context().sessionDir == context.sessionDir && frames[0]->context().sync
             && frames[0]->context().pose && frames[0]->context().saveRoot && frames[0]->constFrame() == "frame",
             "makeSelf lost frame context or payload");
-    device.device().stop({});
+    device.stop({});
     QCoreApplication::processEvents();
     require(submitted == 1 && audit->snapshot().size() == 1, "unfinished run consumed or completed frame duplicated");
 }
@@ -1185,7 +1043,7 @@ void queuedCompletionsWatchdog()
     state->repeatData = true;
     auto audit = std::make_shared<ConsumeAudit>();
     RoutingDAQ device(audit);
-    require(device.device().open(ProbeParams{state}) && spinUntil([&] { return device.device().isOpen(); }), "queued completions open failed");
+    require(device.open(ProbeParams{state}) && spinUntil([&] { return device.device().isOpen(); }), "queued completions open failed");
     int submitted = 0, done = 0;
     QObject::connect(&device, &RoutingDAQ::submitted, &device, [&](const auto &) { ++submitted; });
     for (int i = 0; i < 2; ++i)
@@ -1207,7 +1065,7 @@ void queuedCompletionsWatchdog()
     require(spinUntil([&] { return done == 2 && audit->snapshot().size() == 2; }), "queued frames not consumed");
     // 第二条旧消息见第三次采集仍在运行，必须保留其看门狗，使它能够重试。
     require(spinUntil([&] { return state->starts >= 4; }), "queued completion stopped the reentrant run watchdog");
-    device.device().stop({});
+    device.stop({});
     QCoreApplication::processEvents();
     const auto frames = audit->snapshot();
     require(submitted == 2 && done == 2 && frames.size() == 2
@@ -1221,7 +1079,7 @@ void staleAttemptDoesNotConsume(bool replaceOnline = false)
     auto audit = std::make_shared<ConsumeAudit>();
     auto gate = std::make_shared<FeedGate>();
     RoutingDAQ device(audit);
-    require(device.device().open(ProbeParams{state}) && spinUntil([&] { return device.device().isOpen(); }), "stale attempt open failed");
+    require(device.open(ProbeParams{state}) && spinUntil([&] { return device.device().isOpen(); }), "stale attempt open failed");
     require(device.begin(std::make_shared<RoutingCollector>(30, DAQContext{}, gate), [](auto) {}, {}), "stale attempt begin failed");
     state->allowData.release(); acquire(gate->entered);
     if (replaceOnline)
@@ -1229,7 +1087,7 @@ void staleAttemptDoesNotConsume(bool replaceOnline = false)
     else
         require(spinUntil([&] { return state->starts >= 2; }), "watchdog did not replace blocked attempt");
     gate->proceed.release(); acquire(state->afterData);
-    device.device().stop({}); QCoreApplication::processEvents();
+    device.stop({}); QCoreApplication::processEvents();
     require(audit->snapshot().empty(), "superseded attempt was consumed");
 }
 
@@ -1256,13 +1114,13 @@ void partialGroupCompletion(int mode)
     sb->repeatData = mode == 3; // 此场景关闭时只退出；mode 4 在关闭唤醒时交出最后一帧。
     auto aa = std::make_shared<ConsumeAudit>(), ab = std::make_shared<ConsumeAudit>();
     RoutingDAQ a(aa), b(ab);
-    require(a.device().open(ProbeParams{sa}) && b.device().open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }), "pair open failed");
+    require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }), "pair open failed");
     GroupAudit audit;
     std::unique_ptr<DeviceCoro> group(new DeviceCoro(audit.run(LockRequest{"pair", {a.device(), b.device()}}, a, b)));
     sa->allowData.release(); acquire(sa->afterData); // A 已完成但消息未送达。
     if (mode == 0) { sb->allowData.release(); acquire(sb->afterData); }
     else if (mode == 1) b.stop(audit.requestLock.lock()); // B 失败，整组返回空。
-    else if (mode == 3 || mode == 4) b.device().close(); // 关闭前同步撤单；A 已完成仍消费，B 关闭中才收到的帧不再消费。
+    else if (mode == 3 || mode == 4) b.close(); // 关闭前同步撤单；A 已完成仍消费，B 关闭中才收到的帧不再消费。
     else group.reset(); // 任务取消，等待器先被销毁。
     const size_t expectedB = mode == 0 ? 1u : 0u;
     require(spinUntil([&] { return audit.returned && aa->snapshot().size() == 1 && ab->snapshot().size() == expectedB; }), "completed frame lost after group exit");
@@ -1384,7 +1242,7 @@ void awaiterHandoffs()
         state->waitData = state->repeatData = true;
         auto consumed = std::make_shared<ConsumeAudit>();
         RoutingDAQ card(consumed);
-        require(card.device().open(ProbeParams{state}) && spinUntil([&] { return card.device().isOpen(); }), "single handoff open failed");
+        require(card.open(ProbeParams{state}) && spinUntil([&] { return card.device().isOpen(); }), "single handoff open failed");
         auto proto = card.collectorFor(1, {});
         const std::weak_ptr<const DAQCollector> original = proto;
         SingleAwaiterAudit audit;
@@ -1415,24 +1273,21 @@ void awaiterHandoffs()
     auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
     sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
     RoutingDAQ a(std::make_shared<ConsumeAudit>()), b(std::make_shared<ConsumeAudit>());
-    require(a.device().open(ProbeParams{sa}) && b.device().open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
+    require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
             "completion aggregation open failed");
-    auto qa = std::make_shared<std::atomic_int>(0), qb = std::make_shared<std::atomic_int>(0);
     bool submittedA = false;
     QObject::connect(&a, &RoutingDAQ::submitted, &a, [&](auto) { submittedA = true; });
     CoroContractAudit audit;
     DeviceCoro group(audit.run(LockRequest{QStringLiteral("coro contracts"), {a.device(), b.device()}}, {
-        {a, std::make_shared<RoutingCollector>(NoWatchdogMs, DAQContext{}, nullptr, 0, qa)},
-        {b, std::make_shared<RoutingCollector>(NoWatchdogMs, DAQContext{}, nullptr, 0, qb)}}));
+        {a, std::make_shared<RoutingCollector>(NoWatchdogMs, DAQContext{})},
+        {b, std::make_shared<RoutingCollector>(NoWatchdogMs, DAQContext{})}}));
     sa->allowData.release(); acquire(sa->afterData);
     require(spinUntil([&] { return submittedA; }), "first completion was not delivered");
-    require(audit.returns == 0 && qa->load() == 0 && qb->load() == 0,
+    require(audit.returns == 0,
             "aggregation rechecked settled or finished before every result arrived");
     sb->allowData.release(); acquire(sb->afterData);
     require(spinUntil([&] { return audit.returns == 1; }) && audit.success && audit.results.size() == 2,
             "non-null results did not complete the batch");
-    // 请求与结果分槽后，析构只看结果槽是否为空，汇总与析构都不再询问 settled。
-    require(qa->load() == 0 && qb->load() == 0, "destructor or aggregation queried settled");
     qInfo("PASS: moved lock handoff, single-device success/cancel, ledger request lifetime, non-null aggregation, result-slot destructor");
 }
 
@@ -1444,7 +1299,7 @@ void reusedCollectorInputs()
         auto state = std::make_shared<ProbeState>();
         state->waitData = state->repeatData = true;
         RoutingDAQ card(std::make_shared<ConsumeAudit>());
-        require(card.device().open(ProbeParams{state}) && spinUntil([&] { return card.device().isOpen(); }), "reuse cancellation open failed");
+        require(card.open(ProbeParams{state}) && spinUntil([&] { return card.device().isOpen(); }), "reuse cancellation open failed");
         auto proto = std::make_shared<RoutingCollector>(NoWatchdogMs);
         if (completedInput) require(proto->feed(QByteArray("old frame"), RxTime{}), "reuse input did not complete");
         CoroContractAudit audit;
@@ -1469,7 +1324,7 @@ void reusedCollectorInputs()
         sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
         auto ca = std::make_shared<ConsumeAudit>(), cb = std::make_shared<ConsumeAudit>();
         RoutingDAQ a(ca), b(cb);
-        require(a.device().open(ProbeParams{sa}) && b.device().open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
+        require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
                 "reuse pair open failed");
         auto pa = std::make_shared<RoutingCollector>(NoWatchdogMs);
         auto pb = std::make_shared<RoutingCollector>(NoWatchdogMs);
@@ -1479,7 +1334,7 @@ void reusedCollectorInputs()
         auto group = std::unique_ptr<DeviceCoro>(new DeviceCoro(audit.run(
             LockRequest{QStringLiteral("coro contracts"), {a.device(), b.device()}}, {{a, pa}, {b, pb}})));
         sb->allowData.release(); acquire(sb->afterData);
-        QCoreApplication::sendPostedEvents(&b.device(), QEvent::MetaCall);
+        QCoreApplication::sendPostedEvents(&b, QEvent::MetaCall);
         require(!group->done() && audit.returns == 0 && a.device().holder().has_value() && b.device().holder().has_value() && ca->snapshot().empty(),
                 "old input caused a batch to complete before A delivered its new result");
         sa->allowData.release(); acquire(sa->afterData);
@@ -1499,7 +1354,7 @@ void reusedCollectorInputs()
     auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
     sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
     RoutingDAQ a(std::make_shared<ConsumeAudit>()), b(std::make_shared<ConsumeAudit>());
-    require(a.device().open(ProbeParams{sa}) && b.device().open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
+    require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
             "reuse rejection open failed");
     auto proto = std::make_shared<RoutingCollector>(NoWatchdogMs);
     require(proto->feed(QByteArray("old frame"), RxTime{}), "rejection input did not complete");
@@ -1520,7 +1375,7 @@ void coroutineContracts()
         state->waitData = state->repeatData = true;
         auto consumed = std::make_shared<ConsumeAudit>();
         RoutingDAQ card(consumed);
-        require(card.device().open(ProbeParams{state}) && spinUntil([&] { return card.device().isOpen(); }), "coro fixture did not open");
+        require(card.open(ProbeParams{state}) && spinUntil([&] { return card.device().isOpen(); }), "coro fixture did not open");
         CoroContractAudit audit;
         RunAwaiter<DAQDeviceBase>::Orders orders;
         if (mode != 2) orders.push_back({card, card.collectorFor(1, {})});
@@ -1562,7 +1417,7 @@ void coroutineContracts()
     auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
     sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
     RoutingDAQ a(std::make_shared<ConsumeAudit>()), b(std::make_shared<ConsumeAudit>());
-    require(a.device().open(ProbeParams{sa}) && b.device().open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
+    require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
             "partial-lock fixture did not open");
     const auto owner = std::make_shared<DeviceLock>(QStringLiteral("original owner"));
     require(b.device().tryLock(owner), "partial-lock fixture did not reserve B");
@@ -1589,7 +1444,7 @@ void nullCollectorCleanup()
         sa->repeatData = sb->repeatData = true; // 关闭只唤醒退出，不产生意外完成帧。
         auto aa = std::make_shared<ConsumeAudit>(), ab = std::make_shared<ConsumeAudit>();
         RoutingDAQ a(aa), b(ab);
-        require(a.device().open(ProbeParams{sa}) && b.device().open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
+        require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
                 "null collector fixture failed to open");
         Wait::Orders orders;
         if (mode == 0) orders.push_back({a, {}});
@@ -1627,7 +1482,7 @@ void nullCollectorCleanup()
     auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
     sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
     RoutingDAQ a(std::make_shared<ConsumeAudit>()), b(std::make_shared<ConsumeAudit>());
-    require(a.device().open(ProbeParams{sa}) && b.device().open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
+    require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
             "foreign lock fixture failed to open");
     auto owner = std::make_shared<DeviceLock>(QStringLiteral("original owner"));
     int cancellations = 0;
@@ -1698,13 +1553,13 @@ void synchronousConnectionCleanup(bool oldHasRun, bool replaceConnection)
         auto transport = std::make_shared<ProbeState>();
         transport->waitData = true;
         transport->repeatData = true; // close 唤醒后直接退出，不交付测试数据。
-        require(device.device().open(ProbeParams{transport}), "queued-cleanup open rejected");
+        require(device.open(ProbeParams{transport}), "queued-cleanup open rejected");
         acquire(transport->loopEntered);
         require(device.device().isOpen(), "connection not published before loop");
         return transport;
     };
     openWithoutEvents();
-    QCoreApplication::sendPostedEvents(&device.device(), QEvent::MetaCall);
+    QCoreApplication::sendPostedEvents(&device, QEvent::MetaCall);
     auto oldLock = std::make_shared<DeviceLock>(QStringLiteral("old task"));
     oldLock->arm([&] { ++oldRang; });
     require(device.device().tryLock(oldLock), "old task lock rejected");
@@ -1716,17 +1571,17 @@ void synchronousConnectionCleanup(bool oldHasRun, bool replaceConnection)
     if (replaceConnection)
         openWithoutEvents(); // 参数变化直接重连，占用不能阻止这条强制通道。
     else
-        device.device().close();
+        device.close();
     require(device.device().isOpen() == replaceConnection && !device.device().holder().has_value()
             && oldCanceled == (oldHasRun ? 1 : 0) && oldRang == 1,
             "connection change did not synchronously clean old run and lock");
-    QSignalSpy status(&device.device(), &RoutingTestCore::lockChanged);
-    QCoreApplication::sendPostedEvents(&device.device(), QEvent::MetaCall);
+    QSignalSpy status(&device, &RoutingDAQ::lockChanged);
+    QCoreApplication::sendPostedEvents(&device, QEvent::MetaCall);
     require(!device.device().holder().has_value() && oldCanceled == (oldHasRun ? 1 : 0) && oldRang == 1,
             "queued status update changed already settled old run");
     require(status.count() == 0, "connection completion must not pretend to change the lock");
     const auto next = openWithoutEvents();
-    QCoreApplication::sendPostedEvents(&device.device(), QEvent::MetaCall); // 正常用法：先处理完连接变化，再下单。
+    QCoreApplication::sendPostedEvents(&device, QEvent::MetaCall); // 正常用法：先处理完连接变化，再下单。
     auto newLock = std::make_shared<DeviceLock>(QStringLiteral("new task"));
     newLock->arm([&] { ++newRang; });
     require(device.device().tryLock(newLock), "new task lock rejected after queued cleanup");
@@ -1737,9 +1592,9 @@ void synchronousConnectionCleanup(bool oldHasRun, bool replaceConnection)
     require(next->starts == 1 && newCanceled == 0, "new task did not start");
     require(spinUntil([&] { return next->starts >= 2; }), "new watchdog did not retry after normal reconnect");
     require(newCanceled == 0 && newRang == 0 && audit->snapshot().empty(), "unfinished new task canceled or consumed");
-    device.device().close();
-    device.device().close();
-    QCoreApplication::sendPostedEvents(&device.device(), QEvent::MetaCall);
+    device.close();
+    device.close();
+    QCoreApplication::sendPostedEvents(&device, QEvent::MetaCall);
     require(newCanceled == 1 && newRang == 1 && !device.device().holder().has_value(), "repeated close did not cancel exactly once");
 }
 
@@ -1752,13 +1607,13 @@ void reconnectBeforeQueuedStatus(bool timedNext)
     const auto openWithoutEvents = [&] {
         auto transport = std::make_shared<ProbeState>();
         transport->waitData = transport->repeatData = true;
-        require(device.device().open(ProbeParams{transport}), "late-disconnect open rejected");
+        require(device.open(ProbeParams{transport}), "late-disconnect open rejected");
         acquire(transport->loopEntered);
         return transport;
     };
     openWithoutEvents();
-    QCoreApplication::sendPostedEvents(&device.device(), QEvent::MetaCall);
-    device.device().close();
+    QCoreApplication::sendPostedEvents(&device, QEvent::MetaCall);
+    device.close();
     const auto next = openWithoutEvents();
     auto lock = std::make_shared<DeviceLock>(QStringLiteral("new task before old notification"));
     lock->arm([&] { ++rang; });
@@ -1768,13 +1623,13 @@ void reconnectBeforeQueuedStatus(bool timedNext)
         ++canceled;
     }, lock), "late-disconnect new task rejected");
     require(next->starts == 1 && canceled == 0, "new task did not precede old notification");
-    QCoreApplication::sendPostedEvents(&device.device(), QEvent::MetaCall);
+    QCoreApplication::sendPostedEvents(&device, QEvent::MetaCall);
     require(device.device().isOpen() && device.device().holder().has_value() && canceled == 0 && rang == 0 && next->stops == 0,
             "old status notification canceled new task");
     QTest::qWait(60);
     require((timedNext ? next->starts >= 2 : next->starts == 1) && canceled == 0 && audit->snapshot().empty(),
             "new watchdog or task was disturbed by old status notification");
-    device.device().close();
+    device.close();
     require(canceled == 1 && rang == 1 && next->stops == 1, "new task did not close exactly once");
 }
 
@@ -1930,7 +1785,7 @@ void taskPageIsolation()
             && cycle.metaObject()->indexOfProperty("azimuths") == -1 && snake.metaObject()->indexOfProperty("elevation") == -1,
             "task page settings leaked to another page");
     gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
-    require(card.device().open(ProbeParams{state}) && spinUntil([&] { return card.device().isOpen() && gimbal.device().isOpen(); }), "page devices not connected");
+    require(card.open(ProbeParams{state}) && spinUntil([&] { return card.device().isOpen() && gimbal.device().isOpen(); }), "page devices not connected");
     for (auto *owner : pages)
     {
         owner->start(&gimbal, {&card}, QList<double>(owner->beamCount(), 0.0), 0.0, 1, 2, false, {}, {});
@@ -1949,11 +1804,11 @@ void taskPageIsolation()
         require(owner->start(&gimbal, {&card}, QList<double>(owner->beamCount(), 0.0), 0.0, 1, 2, false, {}, {}),
                 "page restart for device cancellation failed");
         QSignalSpy finished(owner, &TaskBase::runChanged);
-        card.device().close();
+        card.close();
         require(!owner->running() && spinUntil([&] { return finished.count() > 0; })
                 && owner->property("phaseText").toString() == QStringLiteral("空闲"),
                 "coroutine cancellation did not notify the task UI without device status forwarding");
-        require(card.device().open(ProbeParams{state}) && spinUntil([&] { return card.device().isOpen(); }),
+        require(card.open(ProbeParams{state}) && spinUntil([&] { return card.device().isOpen(); }),
                 "page cancellation fixture did not reopen");
     }
 }
@@ -1970,7 +1825,7 @@ void taskPreflight()
             && !gimbal.paramsFor(gimbal.gimbalOf(WorldModel(0, 10)), std::chrono::seconds(2), {}),
             "preflight fixture does not straddle physical travel");
     gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
-    require(card.device().open(ProbeParams{receive}) && spinUntil([&] { return gimbal.device().isOpen() && card.device().isOpen(); }), "preflight devices offline");
+    require(card.open(ProbeParams{receive}) && spinUntil([&] { return gimbal.device().isOpen() && card.device().isOpen(); }), "preflight devices offline");
     for (TaskBase *task : std::array<TaskBase *, 3>{&fixed, &cycle, &snake})
     {
         task->addGimbal(&gimbal); task->addCard(&card);
@@ -1981,7 +1836,7 @@ void taskPreflight()
         static_assert(!std::is_convertible_v<GMBDeviceBase *, DAQDeviceBase *>);
         const QList<double> valid(task->beamCount(), 180.0);
         // 云台族基不是 QObject：任务以设备对象入参，在 C++ 内交叉转换验族。
-        const auto attempt = [&](QObject *mount, QList<DAQDeviceBase *> cards, int hold, bool save, QUrl folder) {
+        const auto attempt = [&](QObject *mount, QList<QObject *> cards, int hold, bool save, QUrl folder) {
             return task->start(mount, cards, valid, 10.0, 1, hold, save, folder, {});
         };
         require(!attempt(nullptr, {&card}, 2, false, {}) && !attempt(&unknownMount, {&card}, 2, false, {}),
@@ -2019,7 +1874,7 @@ void taskDestruction(bool acquiring)
     concrete->addGimbal(&gimbal); concrete->addCard(&card);
     std::unique_ptr<TaskBase> task = std::move(concrete);
     gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
-    require(card.device().open(ProbeParams{receive}) && spinUntil([&] { return card.device().isOpen() && gimbal.device().isOpen(); }),
+    require(card.open(ProbeParams{receive}) && spinUntil([&] { return card.device().isOpen() && gimbal.device().isOpen(); }),
             "destruction test devices not connected");
     require(task->start(&gimbal, {&card}, QList<double>(task->beamCount(), 0.0), 0.0, 1, 2, false, {}, {}) && task->running(), "destruction test did not start");
     if (acquiring)
@@ -2042,7 +1897,7 @@ void acquisitionTaskContext()
     task.addGimbal(&gimbal); task.addCard(&card);
     card.setObjectName("RoutingCard");
     gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
-    require(card.device().open(ProbeParams{receive}) && spinUntil([&] { return card.device().isOpen() && gimbal.device().isOpen(); }), "task devices not connected");
+    require(card.open(ProbeParams{receive}) && spinUntil([&] { return card.device().isOpen() && gimbal.device().isOpen(); }), "task devices not connected");
     QObject::connect(&card, &RoutingDAQ::submitted, &task, [&](const auto &) { task.stop(); });
     require(task.start(&gimbal, {&card}, {0.0}, 0.0, 1, 2, true, QUrl::fromLocalFile(QDir::currentPath()), {}), "real TaskBase rejected valid plan");
     require(spinUntil([&] { return receive->starts == 1; }), "real TaskBase did not reach acquisition");
@@ -2080,7 +1935,7 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
         if (phase == QStringLiteral("采集中")) { acquired.push_back(beam); delivered.push_back(count); }
     });
     gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
-    require(a.device().open(ProbeParams{sa}) && b.device().open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen() && gimbal.device().isOpen(); }),
+    require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen() && gimbal.device().isOpen(); }),
             "sequence devices not connected");
     for (Task *item : {&task, &contender})
     {
@@ -2090,7 +1945,7 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
     int accum = 7;
     QUrl folder = QUrl::fromLocalFile(QDir::temp().filePath(QStringLiteral("任务 快照+#%/首轮")));
     const auto originalFolder = folder.toLocalFile();
-    QList<DAQDeviceBase *> selected{&a, &b};
+    QList<QObject *> selected{&a, &b};
     require(gimbal.setMounting(WorldModel(30, 0), {}), "sequence mounting setup failed");
     QList<double> worldAzimuths;
     for (int i = 0; i < task.beamCount(); ++i) worldAzimuths << 30.0 + i;
@@ -2168,7 +2023,7 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
             "restart retained traversal state");
     sa->allowData.release(); acquire(sa->afterData);
     if (std::is_same_v<Task, CycleTask>)
-        b.device().close(); // 断开 B：整组失败，但 A 已完成。
+        b.close(); // 断开 B：整组失败，但 A 已完成。
     else
         task.stop();
     require(spinUntil([&] { return !task.running() && aa->snapshot().size() == completed + 1; }),
@@ -2278,7 +2133,7 @@ void taskMotionSnapshot()
     RoutingDAQ card(std::make_shared<ConsumeAudit>());
     Task task(nullptr);
     task.addGimbal(&gimbal); task.addCard(&card);
-    require(gimbal.device().open(ProbeParams{receive}) && card.device().open(ProbeParams{cardReceive})
+    require(gimbal.open(ProbeParams{receive}) && card.open(ProbeParams{cardReceive})
             && spinUntil([&] { return gimbal.device().isOpen() && card.device().isOpen(); }), "snapshot devices offline");
     int hold = 3;
     QVariantMap input{{"panSpeed", 12.3}, {"tiltSpeed", 1.2}};
@@ -2364,9 +2219,7 @@ int main(int argc, char **argv)
     QGuiApplication app(argc, argv);
     if (app.arguments().contains("--daq-ownership"))
     {
-        workerOwnership();
-        workerShutdown();
-        workerConstructionFailure();
+        daqTestShutdown();
         sourceTypeChecks();
         acquisitionStartAndSaveSnapshot();
         queuedCompletionDestruction();
@@ -2374,7 +2227,7 @@ int main(int argc, char **argv)
         staleAttemptDoesNotConsume();
         partialGroupCompletion(1);
         partialGroupCompletion(2);
-        qInfo("PASS: DAQ static factories, thread-local processor ownership, shutdown, consumption and cancellation");
+        qInfo("PASS: DAQ static factories, main-thread consumption, shutdown and cancellation");
         return 0;
     }
     if (app.arguments().contains("--awaiter-handoffs"))
@@ -2484,9 +2337,7 @@ int main(int argc, char **argv)
     qmlThreadLogging();
     queuedArrivalTime();
     repeatedConnect();
-    workerShutdown();
-    workerConstructionFailure();
-    workerOwnership();
+    daqTestShutdown();
     liveDevices();
     retiringBorrowedDevice();
     queuedCompletionDestruction();

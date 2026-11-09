@@ -25,7 +25,7 @@
 - 版本入口：`cmake/HandleDependency.cmake`、`ModuleDependencies.cmake`、`ResidenceDependencies.cmake`；清单和职责见 [modules/README.md](modules/README.md)。
 - 原 `build/` 是日常联调入口：对全部 18 个相邻依赖仓库启用 `FETCHCONTENT_SOURCE_DIR_*` 源码覆盖（TCM232Device 于 2026-11-09 补上；缓存里残留的 `TCM232_SOURCE_DIR` 是旧接线，不起作用）；运行 `build/run_LiDAR_DataACQ.cmd`（指向 `build/Release/LiDAR_DataACQ.exe`），联调始终原地更新这一入口，不另建版本目录或启动脚本（2026-10-29 用户定）。发布用独立构建目录（如 `build/r230`）清除覆盖、从远端拉取。
 - 2.3.0 之后已推送 master（2026-11-09，未发 Release）：HandleCore（MAC 未知时按序暂存 32 条）、RayshiningDevice（断开前关光移到后端）、cdl5Device（零风速参考硬编码 80 MHz、qmlcache 警告豁免）、TCM232Device（开 /W4 与 qmlcache 豁免）。主程序固定这些远端提交，已用无源码覆盖的 `build/r-1109` 验证远端拉取；准确版本见 modules/README。
-- 本地未推送（2026-11-09 云台族改造与瘦身）：DeviceCore、TaskCore、McztDevice、SqafDevice、SimGimbalDevice、SimCardDevice、FixedTask、CycleTask、SnakeTask，主程序与 simonly 已固定这些本地提交，远端尚不可拉取。
+- 本地未推送（2026-11-09 云台族改造与瘦身、DAQ 族第一步）：DeviceCore、TaskCore、McztDevice、SqafDevice、SimGimbalDevice、SimCardDevice、FixedTask、CycleTask、SnakeTask、cdl5Device、HfnlDevice、LidarQDevice，主程序与 simonly 已固定这些本地提交，远端尚不可拉取。
 
 **CDL5 与板卡**
 - 桌面装配 `TenKAdc0` 规格，对应已部署的 PL `0x26110401`（Profile 7、10 kHz）：ADC0 的 6/15/30 m 三路各 240 门 × 240 频点，九张图按门宽命名。功率谱用距离门下标，径向风速/CNR 用各路斜距，风廓线用各路换算高度；零风速参考为型号常量 80 MHz（cdl5Device 的 `Configuration.h`），所有规格与通道共用，不再有 cdl5-wind.ini。4/5 kHz 规格保留在库内。细节见 [CDL5 三门宽核查](docs/maintenance/cdl5-adc0-multires-review.md)。
@@ -38,7 +38,7 @@
 
 - 分层：Handle（传输与协议，HandleCore）→ Device（锁、运行槽、看门狗，DeviceCore）→ 设备族 GMB/DAQ（TaskCore）→ 具体官邸（各设备仓库）；任务以协程编排（TaskCore + 三个任务仓库）。UICore 管公共界面，ChartCore 管绘图，Algorithm 管几何与风反演。
 - 唯一 QObject 来自 Handle；Device 继承具体 Handle 与纯 C++ DeviceBase，直接实现 `onData`。官邸 QML 页通过 attached 属性唯一创建并拥有 final 后端；不设中央工厂或 Hub。
-- 云台族（2026-11-09）：末端官邸直接继承 `GMBDevice<HandleT, CollectorT>`，后者同时继承 Device 与纯 C++ 的 `GMBDeviceBase`（不得继承 QObject）；QML 中云台以 QtObject 持有，C++ 收 QObject* 交叉转换验族。协程按束保存 `GMBMoveParameters`（目标、停稳、速度），官邸 `paramsFor` 预验，族口 `begin` 据参数直接造完整 Collector；DAQ 仍走只读原型。采集卡族仍是 `DAQDeviceBase : QThread` 组合持有 Core，迁移见待办。
+- 云台族（2026-11-09）：末端官邸直接继承 `GMBDevice<HandleT, CollectorT>`，后者同时继承 Device 与纯 C++ 的 `GMBDeviceBase`（不得继承 QObject）；QML 中云台以 QtObject 持有，C++ 收 QObject* 交叉转换验族。协程按束保存 `GMBMoveParameters`（目标、停稳、速度），官邸 `paramsFor` 预验，族口 `begin` 据参数直接造完整 Collector；DAQ 仍走只读原型。采集卡族同样直接继承（2026-11-09 第一步）：无处理线程，Collector 继承通道 vector、收末包在收包线程标准处理，族层在主线程显示、写帧 JSON 并反演风廓线；DAQ 请求仍是只读原型，改参数请求见待办。
 - 连接阶段统一为 `ResourcePhase`：主动 close 在所属线程促断前同步发 `AboutToRelease`，供收尾发送、撤单、释锁（激光关光也挂在这里）；`Acquired`/`Released` 只用于回读事实，自动重连不发 `AboutToRelease`。
 - 末端析构首句执行私有 `PreDestruction`（安全版析构）：先停访问源并等待，再清本层状态，最后接续父层。
 - 一次采集 = 一只 Collector；运行槽单槽 CAS 决定交付权；完成帧在主线程先提交 onConsume，再通知等待器。普通取消保留已完成帧；退出只保证生命周期安全，不排空保存。
