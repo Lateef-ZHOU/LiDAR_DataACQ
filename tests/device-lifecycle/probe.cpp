@@ -288,8 +288,11 @@ public:
     bool withinTravel(double, double) const override { return true; }
     bool hasSlipRing() const noexcept override { return true; }
 private:
-    std::shared_ptr<const SimGimbalCollector> makeMoveCollector(const PanTiltModel &, std::chrono::milliseconds, const GMBMoveParameters &) const override { return {}; }
-    bool issueGoTo(const PanTiltModel &, const GMBMoveParameters &) override { return false; }
+public:
+    std::optional<GMBMoveParameters> paramsFor(const GMBMoveParameters &draft) const override { return draft; }
+private:
+    std::shared_ptr<SimGimbalCollector> makeMoveCollector(const GMBMoveParameters &) const override { return {}; }
+    bool issueGoTo(const GMBMoveParameters &) override { return false; }
     bool issueStop() override { return false; }
 };
 static_assert(std::is_abstract_v<MissingDecode>);
@@ -1078,20 +1081,8 @@ void sourceTypeChecks()
                 require(!cards[i].get().begin(cards[j].get().collectorFor(1, {}), [](auto) { qFatal("rejected request completed"); }, {}),
                         "foreign DAQ collector accepted");
     require(mismatches == 12, "DAQ types or LidarQ sizes were not rejected at begin");
-    const auto gimbals = hub.gimbals();
-    watch(hub.sqaf.device());
-    watch(hub.mczt.device());
-    watch(hub.simGimbal.device());
-    for (std::size_t i = 0; i < gimbals.size(); ++i)
-        for (std::size_t j = 0; j < gimbals.size(); ++j)
-            if (i != j)
-            {
-                const auto proto = gimbals[j].get().collectorFor(PanTiltModel(0, 0), std::chrono::seconds(2),
-                    j == 1 ? GMBMoveParameters{GMBMoveParameters::Speeds{10, 1}} : GMBMoveParameters{});
-                require(proto != nullptr, "gimbal test target invalid");
-                require(!gimbals[i].get().begin(proto, [](auto) { qFatal("rejected move completed"); }, {}), "foreign GMB collector accepted");
-            }
-    require(mismatches == 18, "GMB types were not rejected at begin");
+    // 云台族 begin 只收运动参数、由模板层造本型号 Collector，结构上不存在型号错配。
+    static_assert(requires(GMBDeviceBase &g, const GMBMoveParameters &p) { g.begin(p, DoneFn<GMBCollector>{}, {}); });
 }
 
 // 在线替换只由准入权限决定；未完成的旧请求不交付，定时策略完全取新请求。
@@ -1105,17 +1096,19 @@ void onlineReplacement()
     QString failure;
     QObject::connect(&core, &RoutingTestCore::logMessage, &owner,
                      [&](const QString &text) { failure = text; });
-    require(!core.start({}, [](auto) {}, {}) && failure.contains(QStringLiteral("未连接")),
+    using NoPrototype = std::shared_ptr<const RoutingCollector>;
+    require(!core.start(NoPrototype{}, [](auto) {}, {}) && failure.contains(QStringLiteral("未连接")),
             "admission must precede null prototype validation");
     require(core.open(ProbeParams{state}) && spinUntil([&] { return core.isOpen(); }), "replacement open failed");
     const auto lock = std::make_shared<DeviceLock>(QStringLiteral("replacement"));
     const auto other = std::make_shared<DeviceLock>(QStringLiteral("other"));
     require(core.tryLock(lock), "replacement lock failed");
-    const auto proto = [](int ms) { return std::make_shared<RoutingCollector>(ms, DAQContext{}); };
+    // DAQ 仍走只读原型重载（启动时 makeSelf）。
+    const auto proto = [](int ms) { return std::shared_ptr<const RoutingCollector>(std::make_shared<RoutingCollector>(ms, DAQContext{})); };
     int oldDone = 0, nextDone = 0;
     require(core.start(proto(200), [&](auto) { ++oldDone; }, lock), "first request failed");
-    require(!core.start({}, [](auto) {}, other) && failure.contains(QStringLiteral("占用")), "foreign lock bypassed admission");
-    require(!core.start({}, [](auto) {}, lock) && failure.contains(QStringLiteral("Collector")), "missing prototype not rejected");
+    require(!core.start(NoPrototype{}, [](auto) {}, other) && failure.contains(QStringLiteral("占用")), "foreign lock bypassed admission");
+    require(!core.start(NoPrototype{}, [](auto) {}, lock) && failure.contains(QStringLiteral("Collector")), "missing prototype not rejected");
     require(state->starts == 1, "rejected replacement sent commands");
     require(core.start(proto(1000), [&](auto) { ++nextDone; }, lock), "same lock replacement rejected");
     QElapsedTimer elapsed; elapsed.start();
@@ -1355,7 +1348,7 @@ struct CoroContractAudit
         const auto frames = co_await RunAwaiter<DAQDeviceBase>(lock, std::move(orders));
         ++returns;
         success = !frames.empty();
-        for (const auto &frame : frames) results.push_back(frame.collector);
+        for (const auto &frame : frames) results.push_back(frame.result);
     }
 };
 
@@ -1376,14 +1369,14 @@ struct SingleAwaiterAudit
         ++returns;
         success = !frames.empty();
         if (success)
-            require(frames.size() == 1 && &frames.front().dev == &card && frames.front().collector,
+            require(frames.size() == 1 && &frames.front().dev == &card && frames.front().result,
                     "single-device handoff lost the result or device association");
     }
 };
 
 void awaiterHandoffs()
 {
-    // 单设备构造既覆盖成功，也覆盖取消；提交后只读原型不应继续被等待器或协程参数保留。
+    // 单设备构造既覆盖成功，也覆盖取消；请求留在等待器账本直到等待器销毁，协程参数不另保留。
     for (const bool cancel : {false, true})
     {
         auto state = std::make_shared<ProbeState>();
@@ -1396,7 +1389,7 @@ void awaiterHandoffs()
         SingleAwaiterAudit audit;
         auto group = std::unique_ptr<DeviceCoro>(new DeviceCoro(audit.run(
             LockRequest{"single handoff", {card.device()}}, card, std::move(proto))));
-        require(!proto && original.expired() && !group->done(), "single handoff retained submitted prototype");
+        require(!proto && !original.expired() && !group->done(), "single handoff lost its ledger request");
         {
             const auto token = audit.requestLock.lock();
             if (cancel)
@@ -1414,7 +1407,7 @@ void awaiterHandoffs()
             require(audit.returns == 1, "late cancellation resumed single handoff twice");
         }
         group.reset();
-        require(audit.requestLock.expired(), "single handoff leaked its lock");
+        require(audit.requestLock.expired() && original.expired(), "single handoff leaked its lock or request");
     }
 
     // 首个完成消息只回填份额，不调用任何成品的 settled；最后一次回填后，只有析构逐项检查。
@@ -1437,8 +1430,9 @@ void awaiterHandoffs()
     sb->allowData.release(); acquire(sb->afterData);
     require(spinUntil([&] { return audit.returns == 1; }) && audit.success && audit.results.size() == 2,
             "non-null results did not complete the batch");
-    require(qa->load() == 1 && qb->load() == 1, "destructor settled checks changed or aggregation queried them again");
-    qInfo("PASS: moved lock handoff, single-device success/cancel, released prototype, non-null aggregation, destructor settled preserved");
+    // 请求与结果分槽后，析构只看结果槽是否为空，汇总与析构都不再询问 settled。
+    require(qa->load() == 0 && qb->load() == 0, "destructor or aggregation queried settled");
+    qInfo("PASS: moved lock handoff, single-device success/cancel, ledger request lifetime, non-null aggregation, result-slot destructor");
 }
 
 void reusedCollectorInputs()
@@ -1619,12 +1613,12 @@ void nullCollectorCleanup()
                 "null collector rejection resumed twice or consumed unfinished data");
     }
 
-    // 云台族也经真实 begin 拒绝空原型，并正常退出等待器和释放锁。
+    // 云台族经真实 begin 拒绝不合型号的参数（俯仰越出 0~90°），并正常退出等待器和释放锁。
     SimGimbalDevice gimbal{nullptr};
     require(gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault)
                 && spinUntil([&] { return gimbal.device().isOpen(); }), "null gimbal fixture failed to open");
     NullCollectorAudit gimbalAudit;
-    DeviceCoro movement(gimbalAudit.run<GMBDeviceBase>(LockRequest{"null gimbal", {gimbal.device()}}, {{gimbal, {}}}));
+    DeviceCoro movement(gimbalAudit.run<GMBDeviceBase>(LockRequest{"null gimbal", {gimbal.device()}}, {{gimbal, GMBMoveParameters{PanTiltModel(0, -45), {}, {}}}}));
     require(movement.done() && gimbalAudit.returns == 1 && !gimbalAudit.success && !gimbal.device().holder().has_value(),
             "null gimbal collector did not reject and release its lock");
 
@@ -1971,8 +1965,8 @@ void taskPreflight()
     RoutingDAQ card(std::make_shared<ConsumeAudit>());
     FixedTask fixed(nullptr); CycleTask cycle(nullptr); SnakeTask snake(nullptr);
     require(gimbal.setMounting(WorldModel(0, 45), {}), "preflight mounting setup failed");
-    require(gimbal.collectorFor(gimbal.gimbalOf(WorldModel(180, 10)), std::chrono::seconds(2), {})
-            && !gimbal.collectorFor(gimbal.gimbalOf(WorldModel(0, 10)), std::chrono::seconds(2), {}),
+    require(gimbal.paramsFor({gimbal.gimbalOf(WorldModel(180, 10)), std::chrono::seconds(2), {}})
+            && !gimbal.paramsFor({gimbal.gimbalOf(WorldModel(0, 10)), std::chrono::seconds(2), {}}),
             "preflight fixture does not straddle physical travel");
     gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
     require(card.device().open(ProbeParams{receive}) && spinUntil([&] { return gimbal.device().isOpen() && card.device().isOpen(); }), "preflight devices offline");
@@ -2189,6 +2183,16 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
 }
 
 // 用真实铭辰工厂成帧、受控 Handle 代替硬件，检查三种真实协程的启动参数边界。
+// 与铭辰 makeMoveCollector 相同：先经真实 paramsFor 校验量化，再用协议词典成帧。
+std::shared_ptr<McztCollector> mcztCollector(const McztDevice &model, const GMBMoveParameters &draft)
+{
+    const auto p = model.paramsFor(draft);
+    if (!p) return {};
+    return McztCollector::create(p->target, McztConfig::angleTol, p->hold,
+        McztVocab::startOf(McztPanMeta::position(p->target.pan(), p->speeds->pan),
+                           McztTiltMeta::position(p->target.tilt(), p->speeds->tilt)),
+        McztVocab::stopOf(), McztConfig::expectedDurationMs);
+}
 class SnapshotGimbal final : public GMBDevice<ProbeHandle, McztCollector>
 {
     Q_OBJECT
@@ -2210,18 +2214,24 @@ private:
         GMBDevice::PreDestruction();
     }
     std::optional<PanTiltModel> decodeStream(const QByteArray &) override { return std::nullopt; }
-    bool issueGoTo(const PanTiltModel &, const GMBMoveParameters &) override { return false; }
+    bool issueGoTo(const GMBMoveParameters &) override { return false; }
     bool issueStop() override { return false; }
-    std::shared_ptr<const McztCollector> makeMoveCollector(const PanTiltModel &target,
-        std::chrono::milliseconds hold, const GMBMoveParameters &parameters) const override
+    std::shared_ptr<McztCollector> makeMoveCollector(const GMBMoveParameters &parameters) const override
     {
-        const auto result = std::dynamic_pointer_cast<const McztCollector>(builder_.collectorFor(target, hold, parameters));
-        if (!result) return {};
-        orders.append(result->buildStart().front());
-        holds.append(hold);
-        return result;
+        return mcztCollector(builder_, parameters);
     }
     mutable McztDevice builder_{nullptr};
+public:
+    // 协程发令前对每束预验一次：在此记录真实成帧，检验启动快照逐束一致。
+    std::optional<GMBMoveParameters> paramsFor(const GMBMoveParameters &draft) const override
+    {
+        if (const auto result = mcztCollector(builder_, draft))
+        {
+            orders.append(result->buildStart().front());
+            holds.append(draft.hold);
+        }
+        return builder_.paramsFor(draft);
+    }
 };
 
 bool hasSpeedCodes(const QByteArray &packet, quint16 pan, quint16 tilt)
@@ -2239,18 +2249,18 @@ void mcztParameterSnapshot()
             && gimbal.metaObject()->indexOfProperty("tiltSpeed") == -1, "backend retained editable speeds");
     require(gimbal.withinTravel(0, -2) && gimbal.withinTravel(360, 92)
             && !gimbal.withinTravel(0, -2.01), "preview no longer checks pure angle bounds");
-    require(!GMBMoveParameters::fromQml({{"panSpeed", 1.0}})
-            && !GMBMoveParameters::fromQml({{"panSpeed", NAN}, {"tiltSpeed", 1.0}}),
+    const PanTiltModel target(10, 20);
+    const std::chrono::milliseconds hold = std::chrono::seconds(2);
+    require(!GMBMoveParameters::fromQml(target, hold, {{"panSpeed", 1.0}})
+            && !GMBMoveParameters::fromQml(target, hold, {{"panSpeed", NAN}, {"tiltSpeed", 1.0}}),
             "partial/nonfinite speed request accepted");
-    const auto noSpeed = GMBMoveParameters::fromQml({});
-    require(noSpeed && !gimbal.collectorFor(PanTiltModel(10, 20), std::chrono::seconds(2), *noSpeed),
-            "Mczt silently supplied cached/default speed");
-    auto parameters = *GMBMoveParameters::fromQml({{"panSpeed", 12.34}, {"tiltSpeed", 1.26}});
-    const auto original = std::dynamic_pointer_cast<const McztCollector>(
-        gimbal.collectorFor(PanTiltModel(10, 20), std::chrono::seconds(2), parameters));
+    const auto noSpeed = GMBMoveParameters::fromQml(target, hold, {});
+    require(noSpeed && !gimbal.paramsFor(*noSpeed), "Mczt silently supplied cached/default speed");
+    auto parameters = *GMBMoveParameters::fromQml(target, hold, {{"panSpeed", 12.34}, {"tiltSpeed", 1.26}});
+    const auto original = mcztCollector(gimbal, parameters);
     require(original && hasSpeedCodes(original->buildStart().front(), 123, 13), "speed quantization differs");
     parameters.speeds = GMBMoveParameters::Speeds{-100, 100};
-    const auto changed = gimbal.collectorFor(PanTiltModel(10, 20), std::chrono::seconds(2), parameters);
+    const auto changed = mcztCollector(gimbal, parameters);
     require(changed && hasSpeedCodes(changed->buildStart().front(), 1, 20), "speed bounds not applied before encoding");
     const auto retry = original->makeSelf();
     require(retry->buildStart() == original->buildStart() && hasSpeedCodes(retry->buildStart().front(), 123, 13),

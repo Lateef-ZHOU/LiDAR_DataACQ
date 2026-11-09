@@ -6,6 +6,14 @@
 
 # 维护操作
 
+## 2026-11-09：云台瘦身——运动参数取代 Collector 原型（用户定）
+
+- 改动：DeviceCore 3b2716e（start 新增可写新斗重载）、TaskCore fa52571（删除 collectorFor，GMBMoveParameters 入 GMBCollector.h，begin 收参数直接造 Collector，RunOrder 拆 request/result）、McztDevice 9b4a417 / SqafDevice 1bbc7be / SimGimbalDevice ca8d096（paramsFor）、SimCardDevice 38660e2、FixedTask ef4a33e / CycleTask 7f96bf0 / SnakeTask ce39ac2（协程按束保存参数）。
+- 各库独立构建（相邻源码覆盖）均零警告：DeviceCore 1/1、TaskCore 4/4、Mczt 1/1、Sqaf 2/2、SimGimbal 3/3、SimCard 2/2、三个任务各 1/1。
+- 主程序 tests/device-lifecycle 零诊断、CTest 8/8（生命周期 32.40 秒、任务序列 55.59 秒）。测试随新语义调整：删除云台型号错配用例（结构上不可能），改为静态断言 begin 只收参数；空原型拒收改为越界参数拒收；启动快照改在 paramsFor 预验时逐束记录；单设备账本请求保留到等待器销毁；析构不再询问 settled。DAQ 原型测试显式使用只读原型重载。
+- 主程序增量 Release 零警告；laser_assembly 通过；8 秒离屏冒烟 stderr 与基线一致。未跑 all_qmllint（本轮无 QML 改动）。未测 Linux/实物，均未推送。
+- 证据：build/verify-params/、build/virtual-lifecycle/params-*.log、各仓 build-params/。
+
 ## 2026-11-09：云台族官邸直接继承 Device（用户定）
 
 - 改动：TaskCore `1ded68f`（GMBDeviceBase 去 QObject，`GMBDevice<HandleT, CollectorT>` 继承 Device 与族基，TaskBase/任务 QML 收 QObject 交叉转换验族）；McztDevice `cf4ff32`、SqafDevice `29efd33`、SimGimbalDevice `76adba5` 删除中间 Core，末端直接继承；SimCardDevice `6231dfc` 适配借用；simonly `e190270` 对齐全部依赖。主程序 Workbench.qml 云台名单改为 `list<QtObject>`。

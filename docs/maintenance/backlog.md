@@ -1,5 +1,13 @@
 # 待办与停点
 
+更新：2026-11-09。
+
+## 待办：DAQ 族同步改为参数请求（2026-11-09 用户定）
+
+- 意图：与云台一致，协程不再向官邸要 Collector 原型、族口再 dynamic_cast；改为保存原始参数结构（累积时间与 DAQContext 等），由模板族基据参数直接造完整 Collector 交 Device。
+- 完成后可删：DAQ 的 collectorFor、createPrototype 只读原型（轻量/完整两态，原型不分配谱数组）、begin 中的验型、Device 只读原型的 start 重载及启动 makeSelf；DAQDeviceBase::Request 改为参数类型。
+- 现状：GMB 已完成；DAQ 本轮只加 Request 别名并适配两槽账本，行为不变。
+
 更新至 2026-11-09。这里分别记录完成依据、保留现状的裁定和未完成事项；条目存在不代表已获准开工，也不构成新排期。
 
 ## 待办：保存线程在进程退出时可能导致崩溃（2026-11-09 用户定记录）
