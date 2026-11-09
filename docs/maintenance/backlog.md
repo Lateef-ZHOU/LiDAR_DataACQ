@@ -6,7 +6,12 @@
 
 - 已定：删除 DAQ 族处理线程，DAQDeviceBase 改为纯 C++ 旁支，`DAQDevice<HandleT, CollectorT>` 同时继承 Device 与族基，删除中间 Core（同 GMB）。Collector 在 worker 线程收到最后一包时按通道串行计算径向风与 CNR（功率谱在收包期间整理），算完才判完成；onConsume 在主线程发功率谱与径向风信号并存盘；族模板层用 Boost circular_buffer 保存最近 4 只 Collector，按同步位**在主线程**算风廓线并触发绘图与保存。
 - 已定：通道对象（名称、门数 × 频点数、门下标 ↔ 距离、频点下标 ↔ 频率、零风速参考、频移→风速系数）放在 DAQCollector 之前；**DAQCollector 直接继承 std::vector<通道>**，运行期定通道数；数据处理与风廓线走标准方法（现有 RadialWind::Calc / WindProfile::Calc 已为各卡共用，差异只在参数），官邸只给通道规格与包解析拼装，删除各型号处理 lambda。
-- 已定：落盘**统一为新格式**，下游脚本需同步修改；具体格式待用户确认（见维护操作或当轮提案）。信号按通道下标统一，各型号 QML 页同步改接线。
+- 已定：落盘**统一为新格式**，下游脚本需同步修改；信号按通道下标统一，各型号 QML 页同步改接线。格式（2026-11-09 用户定）：
+  - 每帧一个 JSON：`<保存根>/<会话>/<帧时间>.json`，功率谱、径向风、CNR 合并；不另写会话描述。
+    `{"frame": {"roundTime", "frameTime", "azimuthDeg", "elevationDeg", "sync", "accumSec", "card", ...通道无关信息}, "channels": [{"name", "rangeM": [门], "freqMHz": [频点], "zeroWindMHz", "spectrum": [[门][频点]], "radialWind": [门], "cnr": [门]}, ...]}`
+  - 风廓线同构：`<保存根>/<会话>/profile_<同步时间>.json`，`{"frame": {"roundTime", "frameTime", ...}, "channels": [{"name", "heightM", "horizontalDirectionDeg", "horizontalSpeed", "verticalSpeed", ...}]}`。
+  - 键名英文；浮点数 6 位有效数字（%.6g）；缺测（NaN/无朝向）写 null；通道顺序与名称取自通道规格。取代 Rawspec/Radialwind/Windprofile 三类文件及 CDL5 专用规格 JSON。
+  - 待实施时核对：大数组用流式写出（不经 QJsonDocument 整体构造），CDL5 三路每帧约 2 MB 文本。
 - 已知代价：处理期间占住 Handle 收包循环（下次 START 待本帧完成，迟到包由 4 MB pcap 缓冲兜住）；看门狗时限须含处理余量；断开须等当前帧处理完。
 - 第二步（下一轮）：见下条“参数请求”。
 
