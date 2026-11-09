@@ -87,9 +87,7 @@ int main(int argc, char **argv)
         for (int g = 0; g < gimbals.count(); ++g)
             if (turns.at(g) != gimbals.at(g)) return 11;
     }
-    DAQDeviceBase *family = cdl5;
-    const auto prototype = family->collectorFor(1, {});
-    if (!std::dynamic_pointer_cast<const Cdl5TenKCollector>(prototype) || prototype->settled()) return 12;
+    if (!dynamic_cast<DAQDeviceBase *>(cdl5) || Cdl5TenKCollector::create({1, {}})->settled()) return 12;
     for (int channel = 0; channel < 3; ++channel) {
         auto *radial = cdlPage->findChild<QObject *>(QString("radialADC%1").arg(channel));
         auto *barbs = cdlPage->findChild<NonuniformWindBarbItem *>(QString("barbsADC%1").arg(channel));

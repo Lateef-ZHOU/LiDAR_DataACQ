@@ -128,7 +128,7 @@ inline void mainThreadSampling()
 inline void samplingShutdownAndStaleFrame()
 {
     QSemaphore entered, release, completed;
-    auto active = SimCardCollector::createPrototype(1)->makeSelf();
+    auto active = SimCardCollector::create({1, {}});
     std::atomic<std::shared_ptr<SimCardCollector>> receiving(active);
     std::atomic<bool> accepted = false;
     int queries = 0;

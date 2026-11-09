@@ -1,5 +1,7 @@
 # 协作与设计约束
 
+2026-11-09 用户定（DAQ 第二步）：采集请求改为按值参数 DAQParameters{accumSec, context}（DAQDeviceBase::Request），协程按卡保存它；族口 begin 经型号静态 create(const DAQParameters&) 直接造完整、可写的 Collector 交 Device，删除 collectorFor、只读原型、begin 验型与 Device 只读原型的 start 重载。累积时间超出型号范围仍由型号钳制。makeSelf 只供看门狗重试。两族请求形制至此一致（GMB 另有 paramsFor 型号校验）。
+
 2026-11-09 用户定（DAQ 族第一步）：DAQDeviceBase 同 GMB 改为纯 C++ 旁支，删除处理线程；`DAQDevice<HandleT, CollectorT>` 同时继承 Device 与族基，官邸直接继承、删除中间 Core。DAQChannel（名称、门数 × 频点数、每门距离、每频点频率、零风速参考、频移→风速系数及谱/风/CNR）放在 DAQCollector 之前，DAQCollector 直接继承 std::vector<DAQChannel>；型号只给通道规格并整理功率谱，收齐末包调用 complete()，由族基在收包线程按通道串行做标准处理后才判齐。主线程消费：按通道发 spectrumReady/radialReady/profileReady，族模板用 Boost circular_buffer 存最近 4 帧，同步位为真时逐通道反演风廓线（同一距离轴、均已换算风速才反演）。写盘只由 AcqSaver 的帧与风廓线两个函数负责：每帧 `<会话>/<帧时间>.json`、风廓线 `<会话>/profile_<同步时间>.json`，英文键、6 位有效数字、缺测 null；官邸不参与写出。DAQ 的 device() 返回 DeviceBase&（不用协变：MSVC 对结构体模板实参报 C2062）。请求仍是只读原型，第二步改为参数请求见待办。
 
 2026-11-09 用户定（云台瘦身）：删除 GMB 的 collectorFor 与只读原型。GMBMoveParameters（目标位形、停稳、可选速度）放在 GMBCollector.h，充当原轻量 Collector 的请求职责；官邸 paramsFor(target, hold, speeds) 做型号校验与量化，任务协程发令前对全部波束调用，任一为空即拒绝启动；手动 issueGoTo 同样收参数并复用该判据。族口 begin(参数, done, lock) 由型号 makeMoveCollector 直接造完整、可写的具体 Collector，经 Device 新 start 重载装入，不再 dynamic_cast，启动不 makeSelf；看门狗重试仍 makeSelf。RunOrder 拆为 request 与 result：请求保留到等待器销毁，结果只由完成回调填入，析构只对结果为空的项撤单、不再询问 settled。本条取代 10-20“协程经 collectorFor 生成 Collector、生成与提交分开”与 10-25“提交时把原型移出账本、析构检查 settled”。DAQ 仍走只读原型与旧 start 重载，同样改造列入待办。

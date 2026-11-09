@@ -6,6 +6,12 @@
 
 # 维护操作
 
+## 2026-11-09：DAQ 请求改为按值参数（用户定，第二步）
+
+- 改动：DeviceCore 6196f25（删除只读原型 start 重载）、TaskCore 5748915（DAQParameters、begin 经型号 create 造斗、删除 collectorFor 与验型）、cdl5Device c3f4882 / HfnlDevice a7eb3ca / LidarQDevice b525a49 / SimCardDevice 27a33e3（createPrototype → create）。生命周期探针：特制超时/闸门的机制用例直接调 Device::start；测试型号约定累积时间为负即造不出斗，用于拒收与回滚用例；复用输入专项改为参数请求下的撤单、批次完成次序与部分拒收；工厂概念用例改为 create 形制。
+- 验证：各库独立构建零警告，DeviceCore 1/1、TaskCore 4/4、cdl5Device 3/3、HfnlDevice 1/1、LidarQDevice 1/1、SimCardDevice 2/2；simonly 9/9；主程序增量 Release 零警告，laser_assembly 通过，8 秒冒烟与基线一致；生命周期探针零诊断，除 device_lifecycle 外 7/7 通过。
+- 发现：device_lifecycle 约 3/4 次在 retiringBorrowedDevice 第二轮（任务运行中销毁仿真卡）静默中止（0xc0000409）；暂存第二步改动、以第一步代码重建后同样复现，记入待办待查。本轮无 QML 改动，未重跑 all_qmllint。未测 Linux/实物，均未推送。
+
 ## 2026-11-09：DAQ 族去处理线程与通道归一（用户定，第一步）
 
 - 改动：TaskCore ed49620（DAQChannel 与 DAQCollector 继承通道 vector、complete() 收包线程标准处理、DAQDeviceBase 纯 C++、DAQDevice<HandleT, CollectorT> 继承 Device、主线程消费与四束环、AcqSaver 并入核心并改为帧/风廓线 JSON）；cdl5Device b9568a8、HfnlDevice 84a840c、LidarQDevice 4dc2346、SimCardDevice 4fcf0f5 删除处理线程、中间 Core 与处理 lambda，只给通道规格；页面改接族信号。主程序 Workbench 采集卡名单改为 list<QtObject> 并删去不再使用的 Lidar.TaskUI 导入。
