@@ -1,12 +1,9 @@
 # 待办与停点
 
-## 待查：生命周期专项 retiringBorrowedDevice 偶发崩溃（2026-11-09 发现）
-
-- 现象：tests/device-lifecycle 的 device_lifecycle 用例约 3/4 次在第二轮（任务运行中销毁仿真卡 card.reset()）静默中止，0xc0000409，无失败文案；其余 7 项专项稳定通过。
-- 已确认：用 DAQ 第一步的代码（暂存第二步改动后重建）同样复现，不是第二步引入；GMB 改造那一轮连跑三次未见。最可能与第一步去掉处理线程、或族基与设备合为同一对象后析构次序有关，可能是真实的析构期越界访问（采集卡在任务运行中被销毁，如退出或页面移除）。
-- 待查：本机无调试器（cdb/WinDbg），需安装后取栈，或在 SimCardDevice/DAQDevice 预析构与 TaskBase destroyed 回调处细化追踪。
+## 已解决：生命周期专项 retiringBorrowedDevice 偶发崩溃（2026-11-09）
 
-更新：2026-11-09。
+- 原因：族基改为非 QObject 后，TaskBase::start 收 QObject* 并先 dynamic_cast 再查登记；用例以已销毁设备的旧指针调用 start（检验退场设备被拒），对悬空对象做 dynamic_cast 属未定义行为，约 3/4 次中止。云台改造即引入，采集卡改造后更易触发。
+- 修复（TaskCore dc1de03）：登记表改存 QObject 身份，start 先按身份查登记、只对已登记的活对象交叉转换。追踪确认设备预析构与任务 destroyed 回调本身正常。修复后 device_lifecycle 连跑 5 次全部通过。
 
 ## 已完成：DAQ 族去处理线程与通道归一（2026-11-09 用户定，第一步）
 

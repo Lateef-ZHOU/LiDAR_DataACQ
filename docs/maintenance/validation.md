@@ -6,6 +6,11 @@
 
 # 维护操作
 
+## 2026-11-09：定位并修复 retiringBorrowedDevice 偶发崩溃
+
+- 方法：在仿真卡与 DAQ 模板层预析构、任务的采集卡 destroyed 回调及用例各步插入临时 stderr 追踪（已全部删除）。预析构与回调均完整走完，中止发生在 card.reset() 之后以旧指针调用 task.start 的断言内。
+- 原因与修复见待办同日条目（TaskCore dc1de03）。验证：TaskCore 独立 4/4；生命周期专项 8/8，device_lifecycle 连跑 5 次通过；主程序增量 Release 零警告；simonly 9/9。未推送。
+
 ## 2026-11-09：DAQ 请求改为按值参数（用户定，第二步）
 
 - 改动：DeviceCore 6196f25（删除只读原型 start 重载）、TaskCore 5748915（DAQParameters、begin 经型号 create 造斗、删除 collectorFor 与验型）、cdl5Device c3f4882 / HfnlDevice a7eb3ca / LidarQDevice b525a49 / SimCardDevice 27a33e3（createPrototype → create）。生命周期探针：特制超时/闸门的机制用例直接调 Device::start；测试型号约定累积时间为负即造不出斗，用于拒收与回滚用例；复用输入专项改为参数请求下的撤单、批次完成次序与部分拒收；工厂概念用例改为 create 形制。

@@ -69,7 +69,7 @@ CDL5 是完整 DAQ 族成员，沿用 Collector、锁、重试、消费和取消
 | [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `6196f2574451b1002bde8ef4eb72a32d4458ed08` |
 | [UICore](https://github.com/Lateef-ZHOU/UICore) | `ac88c0c9fd037f2e2a62c62d033b05cf1814adfa` |
 | [ChartCore](https://github.com/Lateef-ZHOU/ChartCore) | `d69806723bfb77e362601edbeb918e3a69e34777` |
-| [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `574891563e5e1e8bec374c502162238975de9ea6` |
+| [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `dc1de03e75c0e528512b57a61607028475785415` |
 
 现行值以对应 CMake 声明为准。各库的许可与验证入口以对应仓库为准。Qt 由消费环境提供，官邸界面基线为 Qt 6.11.2；硬件官邸的 Windows CI 使用显式启用的预装依赖 runner，不自动安装/分发 Npcap。
 
