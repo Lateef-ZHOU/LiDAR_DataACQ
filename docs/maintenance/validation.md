@@ -6,6 +6,16 @@
 
 # 维护操作
 
+## 2026-11-09：云台族官邸直接继承 Device（用户定）
+
+- 改动：TaskCore `1ded68f`（GMBDeviceBase 去 QObject，`GMBDevice<HandleT, CollectorT>` 继承 Device 与族基，TaskBase/任务 QML 收 QObject 交叉转换验族）；McztDevice `cf4ff32`、SqafDevice `29efd33`、SimGimbalDevice `76adba5` 删除中间 Core，末端直接继承；SimCardDevice `6231dfc` 适配借用；simonly `e190270` 对齐全部依赖。主程序 Workbench.qml 云台名单改为 `list<QtObject>`。
+- 各库独立构建（相邻源码覆盖）均零警告：TaskCore 全选项 CTest 4/4；McztDevice 1/1、SqafDevice 2/2、SimGimbalDevice 3/3（新增 family 即后端且可交叉转换到族基）；SimCardDevice 2/2；simonly 9/9（运行时 35.05 秒）。
+- TaskCore 的 task_ui_smoke 原本就失败（只发 clicked，双按钮行的 Action 不执行）；改为触发实际 Action 后通过，已用改动前代码复现原失败。
+- 主程序 `tests/device-lifecycle`（build/virtual-lifecycle）零诊断，CTest 8/8，生命周期 31.88 秒、任务序列 55.44 秒。另修两处早已过时的测试文案："Handle stop must run…"→"Handle close must run…"（11-04 改名）、阶段"云台前往"→"转台前往"（11-05 改称）。新增"非云台对象不能当云台登记或启动任务"断言。
+- 主程序原 build 增量 Release 零警告；laser_assembly（build/Release）通过：4 设备 1 窗、3 任务、每任务登记 1 GMB 与 1 DAQ 族、后端唯一；`all_qmllint` 0 警告 0 错误 19 Info（与基线一致）；8 秒离屏冒烟 stderr 与基线一致。原启动入口已更新。
+- 未执行：`prototypes/sim-surface` 只同步了云台相关源码。其构建目录仍指向迁移前的 Documents 路径，源码中 `findChildren<DeviceBase *>` 等自 11-03 起就编不过，本轮没有修复或运行。未测 Linux/实物，各仓均未推送。
+- 证据：build/verify-gmb/、build/virtual-lifecycle/gmb-*.log、各仓 build-gmb/。
+
 ## 2026-11-09：推送与远端拉取验证（用户定）
 
 - 用户指示推送。先 fetch 确认五仓均无远端新提交，再按库→主程序顺序推送 master：HandleCore 4b2479b..7c42906、RayshiningDevice d0b3433..c582b7f、cdl5Device 2a18dcb..b485887、TCM232Device 8f15a73..ecd5c96。cdl5Device 的 `codex/board-ps-local` 未推送，远端仍只有 master。

@@ -23,9 +23,10 @@
 
 实机漏响应排查后，将串口发送节奏放入 TCM232 Handle：onTX 封帧入队，首条立即发送，后续和末条冷却均为 75 ms；断开清队列。QML 保留查询轮次和整轮绘图，不承担串口写入间隔保证。已更新板端桥接器和原 Windows 入口，已按每秒十项连续查询 60 轮，加身份及穿插查询共 604 条全数返回，无跨轮积压；验证与备份见维护操作。
 
-## 待办：GMB / DAQ 官邸直接继承 Device（2026-11-04 用户定）
+## 进行中：GMB / DAQ 官邸直接继承 Device（2026-11-04 用户定，2026-11-09 GMB 完成）
 
-当前族模板分别以 QObject / QThread 暴露标准能力，持有具体的 final Core。后续评估让族接口和 Device 在官邸上汇合，同时保持唯一 QObject。DAQ 族基的 QThread 负责处理线程，Handle 的 QThread 负责收包；须先明确两条不同执行线程的归属、退出等待和预析构顺序，再迁移。本轮只实现无族设备。
+- GMB 已完成（2026-11-09 用户定）：GMBDeviceBase 改为不继承 QObject 的纯 C++ 旁支；`GMBDevice<HandleT, CollectorT>` 同时继承 `Device<HandleT, CollectorT>` 与族基；铭辰、亚安、仿真转台删除中间 Core，唯一 QObject 来自 Handle。族基保留纯虚 `device()`（模板层协变返回自身 Device 基类），信号改为纯虚契约由末端覆写；QML 中云台以 QtObject 持有，任务与虚拟卡收 QObject* 交叉转换验族。验证见维护操作。
+- DAQ 待办：族基仍继承 QThread（处理线程）并组合持有 Core，Handle 的 QThread 负责收包。迁移前须先明确两条执行线程的归属、退出等待和预析构顺序；DAQDeviceBase 若同样改为非 QObject，处理线程需另找承载对象。
 
 ## 待办：所有采集卡逐型号评估功率谱归一化（2026-11-02 用户定）
 

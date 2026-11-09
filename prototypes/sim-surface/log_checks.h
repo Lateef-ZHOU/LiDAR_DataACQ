@@ -173,7 +173,7 @@ void checkLogging(QQmlEngine &engine, Check check)
     QQmlComponent pageComponent(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lidar/FixedTask/FixedTaskModule.qml")));
     QSignalSpy creationWarnings(&engine, &QQmlEngine::warnings);
     std::unique_ptr<QObject> taskView(pageComponent.createWithInitialProperties(
-        {{"gimbals", QVariant::fromValue(QList<GMBDeviceBase *>{})}, {"cards", QVariant::fromValue(QList<DAQDeviceBase *>{})}}));
+        {{"gimbals", QVariant::fromValue(QList<QObject *>{})}, {"cards", QVariant::fromValue(QList<DAQDeviceBase *>{})}}));
     check("task logging fixture creates every required section without QML warnings", creationWarnings.isEmpty());
     check("production task page instantiates", taskView != nullptr);
     if (!taskView) { qWarning() << pageComponent.errors(); return; }

@@ -269,17 +269,6 @@ private:
     ProbeCore *const core_;
 };
 
-class SimGimbalTestCore final : public Device<ProbeHandle, SimGimbalCollector>
-{
-    Q_OBJECT
-public:
-    using Device::Device;
-    ~SimGimbalTestCore() override { PreDestruction(); }
-Q_SIGNALS:
-    void lockChanged(HandleCore::ResourcePhase) override;
-private:
-    void PreDestruction() noexcept final { Device::PreDestruction(); }
-};
 class SimCardTestCore final : public Device<ProbeHandle, SimCardCollector>
 {
     Q_OBJECT
@@ -291,7 +280,8 @@ Q_SIGNALS:
 private:
     void PreDestruction() noexcept final { Device::PreDestruction(); }
 };
-class MissingDecode : public GMBDevice<SimGimbalTestCore>
+// 云台族直接继承 Device：缺解析口或缺 Qt 信号覆写都仍是抽象类。
+class MissingDecode : public GMBDevice<ProbeHandle, SimGimbalCollector>
 {
 public:
     MissingDecode() : GMBDevice({}, {}, nullptr) {}
@@ -306,10 +296,11 @@ static_assert(std::is_abstract_v<MissingDecode>);
 
 class WithDecode final : public MissingDecode
 {
+    Q_OBJECT
 public:
     WithDecode()
     {
-        QObject::connect(this, &GMBDeviceBase::anglesReady, this, [this](RxTime at, double, double, double, double) {
+        QObject::connect(this, &WithDecode::anglesReady, this, [this](RxTime at, double, double, double, double) {
             receivedAt = at;
             receiverThread = QThread::currentThread();
             ++published;
@@ -319,6 +310,10 @@ public:
     QThread *receiverThread = nullptr;
     int published = 0;
     ~WithDecode() override { PreDestruction(); }
+Q_SIGNALS:
+    void lockChanged(HandleCore::ResourcePhase) override;
+    void mountingChanged(const WorldModel &) override;
+    void anglesReady(RxTime at, double pan, double tilt, double azimuth, double elevation) override;
 private:
     void PreDestruction() noexcept final
     {
@@ -345,7 +340,7 @@ concept PublicPreDestruction = requires(T &device) { device.PreDestruction(); };
 static_assert(!PublicPreDestruction<DeviceBase>);
 static_assert(!PublicPreDestruction<Device<ProbeHandle, ProbeCollector>>);
 static_assert(!PublicPreDestruction<DAQDevice<SimCardTestCore>>);
-static_assert(!PublicPreDestruction<GMBDevice<SimGimbalTestCore>>);
+static_assert(!PublicPreDestruction<GMBDevice<ProbeHandle, SimGimbalCollector>>);
 static_assert(!PublicPreDestruction<LidarQDevice<LidarQGeometry::Geo450x200, LidarQ450x200Core>>);
 static_assert(!PublicPreDestruction<ProbeDevice> && !PublicPreDestruction<WithDecode>);
 static_assert(!PublicPreDestruction<SqafDevice> && !PublicPreDestruction<McztDevice> && !PublicPreDestruction<SimGimbalDevice>);
@@ -460,7 +455,7 @@ void handleStopConstraints()
                     && child.readAllStandardError().trimmed() == message,
                 "Handle did not reject invalid stop at its own boundary");
     };
-    reject("--reject-foreign-stop", "Handle stop must run on its owning thread");
+    reject("--reject-foreign-stop", "Handle close must run on its owning thread");
     reject("--reject-self-stop", "Handle cannot wait for its own receive callback");
 }
 
@@ -1990,11 +1985,13 @@ void taskPreflight()
         static_assert(!std::is_convertible_v<DAQDeviceBase *, GMBDeviceBase *>);
         static_assert(!std::is_convertible_v<GMBDeviceBase *, DAQDeviceBase *>);
         const QList<double> valid(task->beamCount(), 180.0);
-        const auto attempt = [&](GMBDeviceBase *mount, QList<DAQDeviceBase *> cards, int hold, bool save, QUrl folder) {
+        // 云台族基不是 QObject：任务以设备对象入参，在 C++ 内交叉转换验族。
+        const auto attempt = [&](QObject *mount, QList<DAQDeviceBase *> cards, int hold, bool save, QUrl folder) {
             return task->start(mount, cards, valid, 10.0, 1, hold, save, folder, {});
         };
         require(!attempt(nullptr, {&card}, 2, false, {}) && !attempt(&unknownMount, {&card}, 2, false, {}),
                 "unregistered gimbal accepted");
+        require(!attempt(&card, {&card}, 2, false, {}) && !task->addGimbal(&card), "non-gimbal object accepted as gimbal");
         require(!attempt(&gimbal, {}, 2, false, {}) && !attempt(&gimbal, {&unknownCard}, 2, false, {})
                 && !attempt(&gimbal, {&card, &card}, 2, false, {}),
                 "empty, unknown or duplicate card request accepted");
@@ -2084,7 +2081,7 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
         const int count = task.property("deliveredText").toString().section(' ', 0, 0).toInt();
         if (phase == lastPhase && beam == lastBeam && count == lastCount) return;
         lastPhase = phase; lastBeam = beam; lastCount = count;
-        if (phase == QStringLiteral("云台前往")) moved.push_back(beam);
+        if (phase == QStringLiteral("转台前往")) moved.push_back(beam);
         if (phase == QStringLiteral("采集中")) { acquired.push_back(beam); delivered.push_back(count); }
     });
     gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
@@ -2192,19 +2189,9 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
 }
 
 // 用真实铭辰工厂成帧、受控 Handle 代替硬件，检查三种真实协程的启动参数边界。
-class SnapshotTestCore final : public Device<ProbeHandle, McztCollector>
+class SnapshotGimbal final : public GMBDevice<ProbeHandle, McztCollector>
 {
     Q_OBJECT
-public:
-    using Device::Device;
-    ~SnapshotTestCore() override { PreDestruction(); }
-Q_SIGNALS:
-    void lockChanged(HandleCore::ResourcePhase) override;
-private:
-    void PreDestruction() noexcept final { Device::PreDestruction(); }
-};
-class SnapshotGimbal final : public GMBDevice<SnapshotTestCore>
-{
 public:
     SnapshotGimbal() : GMBDevice("SnapshotGimbal", {}, nullptr) {}
     bool withinTravel(double pan, double tilt) const override { return builder_.withinTravel(pan, tilt); }
@@ -2212,6 +2199,10 @@ public:
     mutable QList<std::chrono::milliseconds> holds;
     ~SnapshotGimbal() override { PreDestruction(); }
     bool hasSlipRing() const noexcept override { return true; }
+Q_SIGNALS:
+    void lockChanged(HandleCore::ResourcePhase) override;
+    void mountingChanged(const WorldModel &) override;
+    void anglesReady(RxTime at, double pan, double tilt, double azimuth, double elevation) override;
 private:
     void PreDestruction() noexcept final
     {

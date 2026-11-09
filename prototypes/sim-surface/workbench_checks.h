@@ -29,7 +29,9 @@
 
 inline QObject *familyBackend(QObject *module)
 {
-    if (auto *g = module->findChild<GMBDeviceBase *>(QString(), Qt::FindDirectChildrenOnly)) return g;
+    // 云台族基不是 QObject：在直接子对象中交叉转换找出云台设备。
+    for (auto *child : module->findChildren<QObject *>(QString(), Qt::FindDirectChildrenOnly))
+        if (dynamic_cast<GMBDeviceBase *>(child)) return child;
     return module->findChild<DAQDeviceBase *>(QString(), Qt::FindDirectChildrenOnly);
 }
 
@@ -54,9 +56,9 @@ template<class Check>
 void checkTaskSectionOrder(QObject *settings, QQmlEngine &engine, QQuickWindow &window, Check check)
 {
     QQmlComponent component(&engine, QUrl("qrc:/qt/qml/Lidar/FixedTask/FixedTaskModule.qml"));
-    QList<GMBDeviceBase *> gimbals;
+    QList<QObject *> gimbals;
     QList<DAQDeviceBase *> cards;
-    for (auto *device : taskModules(settings, "gimbals")) gimbals << qobject_cast<GMBDeviceBase *>(device);
+    for (auto *device : taskModules(settings, "gimbals")) gimbals << device;
     for (auto *device : taskModules(settings, "cards")) cards << qobject_cast<DAQDeviceBase *>(device);
     std::unique_ptr<QObject> page(component.createWithInitialProperties(
         {{"gimbals", QVariant::fromValue(gimbals)}, {"cards", QVariant::fromValue(cards)}}));
@@ -183,11 +185,13 @@ import Lidar.SnakeTask
 import Lidar.UI
 import Lidar.Charts
 import Lidar.TaskUI
-Item { HfnlModule { id: card }; property list<GMBDeviceBase> gimbals: [card.family] }
+Item { HfnlModule { id: card }; FixedTaskModule { id: task; gimbals: [card.family]; cards: [] } }
 )", QUrl());
         std::unique_ptr<QObject> rejected(component.isError() ? nullptr : component.create());
-        const QQmlListReference list(rejected.get(), "gimbals");
-        check("QML gimbal family list rejects a DAQ module", !rejected || list.count() == 0 || !list.at(0));
+        // 云台名单在 QML 中是 QtObject 列表，验族由任务登记时的 C++ 交叉转换完成。
+        auto *fixed = rejected ? rejected->findChild<FixedTask *>() : nullptr;
+        auto *daq = rejected ? rejected->findChild<DAQDeviceBase *>() : nullptr;
+        check("task registration rejects a DAQ module as gimbal", !rejected || (daq && (!fixed || !fixed->addGimbal(daq))));
     }
     {
         QQmlComponent component(&engine);
@@ -374,7 +378,7 @@ Item {
               qmlAttachedPropertiesObject<SimGimbalDevice>(gimbalModule) == gimbal.data()
               && qmlAttachedPropertiesObject<SimCardDevice>(cardModule) == card.data()
               && qmlAttachedPropertiesObject<FixedTask>(taskModule) == task.data()
-              && gimbalModule->findChildren<GMBDeviceBase *>(QString(), Qt::FindDirectChildrenOnly).size() == 1
+              && familyBackend(gimbalModule) == gimbal.data()
               && cardModule->findChildren<DAQDeviceBase *>(QString(), Qt::FindDirectChildrenOnly).size() == 1);
         gimbal->open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
         card->open();
