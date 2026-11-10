@@ -28,7 +28,7 @@
 - 云台族改造与瘦身、DAQ 族两步改造及登记表修复已推送 master（2026-11-09，未发 Release）：DeviceCore、TaskCore、三云台、四采集卡与三个任务；主程序固定这些远端提交，已用无源码覆盖的 `build/r-1109b` 验证远端拉取（18/18 与声明一致）。
 
 **CDL5 与板卡**
-- cdl5Device 只有一种规格（2026-11-10 删除旧规格并拍平为 `Cdl5Device`/`Cdl5Module`/`Cdl5Collector`），对应已部署的 PL `0x26110401`（Profile 7、10 kHz）：ADC0 的 6/15/30 m 三路各 240 门 × 240 频点，九张图按门宽命名。功率谱用距离门下标，径向风速/CNR 用各路斜距，风廓线用各路换算高度；零风速参考为型号常量 80 MHz（cdl5Device 的 `Configuration.h`），三路共用，不再有 cdl5-wind.ini；累积 1–6 s。细节见 [CDL5 三门宽核查](docs/maintenance/cdl5-adc0-multires-review.md)。
+- cdl5Device 只有一种规格（2026-11-10 删除旧规格并拍平为 `Cdl5Device`/`Cdl5Module`/`Cdl5Collector`），对应已部署的 PL `0x26110401`（Profile 7、10 kHz）：ADC0 的 6/15/30 m 三路各 240 门 × 240 频点，九张图按门宽命名。功率谱按真实斜距与频率标注（频率暂按 (15+n)·500/512 MHz，半 bin 待确认，见待办），径向风速/CNR 用各路斜距，风廓线用各路换算高度；零风速参考为型号常量 80 MHz（cdl5Device 的 `Configuration.h`），三路共用，不再有 cdl5-wind.ini；累积 1–6 s。细节见 [CDL5 三门宽核查](docs/maintenance/cdl5-adc0-multires-review.md)。
 - 板端 PS 维护源码在 cdl5Device 本地分支 `codex/board-ps-local`（`support/ps-service/README.md`），公开分支不含。板端桥接服务 cdl5/laser/tcm232 开机自启，由 BridgeCore 维护。
 - 未经用户明确授权，不操作板卡、FPGA、root 镜像、eMMC，不发出光命令。
 
@@ -38,7 +38,7 @@
 
 - 分层：Handle（传输与协议，HandleCore）→ Device（锁、运行槽、看门狗，DeviceCore）→ 设备族 GMB/DAQ（TaskCore）→ 具体官邸（各设备仓库）；任务以协程编排（TaskCore + 三个任务仓库）。UICore 管公共界面，ChartCore 管绘图，Algorithm 管几何与风反演。
 - 唯一 QObject 来自 Handle；Device 继承具体 Handle 与纯 C++ DeviceBase，直接实现 `onData`。官邸 QML 页通过 attached 属性唯一创建并拥有 final 后端；不设中央工厂或 Hub。
-- 云台族（2026-11-09）：末端官邸直接继承 `GMBDevice<HandleT, CollectorT>`，后者同时继承 Device 与纯 C++ 的 `GMBDeviceBase`（不得继承 QObject）；QML 中云台以 QtObject 持有，C++ 收 QObject* 交叉转换验族。协程按束保存 `GMBMoveParameters`（目标、停稳、速度），官邸 `paramsFor` 预验，族口 `begin` 据参数直接造完整 Collector。采集卡族同样直接继承（2026-11-09 第一步）：无处理线程，Collector 继承通道 vector、收末包在收包线程标准处理，族层在主线程显示、写帧 JSON 并反演风廓线；等间隔位置 + 数值统一用 Algorithm 的 `LinearArray<T>`（径向风、CNR、风廓线；第 0 门在 0 m，2026-11-10），频率轴为起点 + 步长；请求为按值参数 `DAQParameters`（累积时间、朝向、落盘根、会话、同步位，2026-11-10 并入原 DAQContext），官邸 `paramsFor` 预验、越界拒绝，型号 create 直接造完整收集器。
+- 云台族（2026-11-09）：末端官邸直接继承 `GMBDevice<HandleT, CollectorT>`，后者经 `FamilyDevice` 同时继承 Device 与纯 C++ 的 `GMBDeviceBase`（不得继承 QObject；族基继承 `FamilyBase<Request, CollectorBase>`，2026-11-10）；QML 中云台以 QtObject 持有，C++ 收 QObject* 交叉转换验族。协程按束保存 `GMBMoveParameters`（目标、停稳、速度），官邸 `paramsFor` 预验，族口 `begin` 据参数直接造完整 Collector。采集卡族同样直接继承（2026-11-09 第一步）：无处理线程，Collector 继承通道 vector、收末包在收包线程标准处理，族层在主线程显示、写帧 JSON 并反演风廓线；等间隔位置 + 数值统一用 Algorithm 的 `LinearArray<T>`（径向风、CNR、风廓线；第 0 门在 0 m）与 `LinearArray2D<T>`（功率谱：行轴斜距、列轴频率），2026-11-10；请求为按值参数 `DAQParameters`（累积时间、朝向、落盘根、会话、同步位，2026-11-10 并入原 DAQContext），官邸 `paramsFor` 预验、越界拒绝，型号 create 直接造完整收集器。
 - 连接阶段统一为 `ResourcePhase`：主动 close 在所属线程促断前同步发 `AboutToRelease`，供收尾发送、撤单、释锁（激光关光也挂在这里）；`Acquired`/`Released` 只用于回读事实，自动重连不发 `AboutToRelease`。
 - 末端析构首句执行私有 `PreDestruction`（安全版析构）：先停访问源并等待，再清本层状态，最后接续父层。
 - 一次采集 = 一只 Collector；运行槽单槽 CAS 决定交付权；完成帧在主线程先提交 onConsume，再通知等待器。普通取消保留已完成帧；退出只保证生命周期安全，不排空保存。
