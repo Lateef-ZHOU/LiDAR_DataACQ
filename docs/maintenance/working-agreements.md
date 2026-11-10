@@ -1,5 +1,7 @@
 # 协作与设计约束
 
+2026-11-10 用户定（波长与抽稀）：频移→风速系数由激光波长计算（相干多普勒 v = λ·f_D/2，系数 λ/2），波长放在采集卡族基 DAQCollector，各通道不再各写系数；LidarQ 与仿真卡按 1.55 μm。ChartThinning::thinUniform 改收 LinearArray（个数取长度），径向风图常驻门格轴成员；删除 20 亿隐式点检查。频率轴（freqStartMHz/freqStepMHz）与 CDL5 功率谱绘图待用户另行说明。
+
 2026-11-10 用户定（线性数组）：Algorithm 提供 `LinearArray<T>`（继承 std::vector<T>，带 start/step），凡传达等间隔位置 + 逐点数值的签名都用它表达。风廓线帧为 {时刻, LinearArray<Vec3>}，WindProfile::Input 的径向风、DAQChannel 的径向风与 CNR（各自一个线性数组）、radialReady 信号与径向风图 setData（QML 不透明值）都用它；RangeGate 删除，探测器这类只有两个数的地方就地写 起点 + k·门距。容器为 std::vector；暂不另设只含几何的轴类型。
 
 2026-11-10 用户定：各采集卡的斜距与频率都是等间隔，DAQChannel 用起点 + 步长表达（rangeStartM/rangeStepM、freqStartMHz/freqStepMHz），帧 JSON 与风廓线 JSON 同样写起点与步长；radialReady 去掉斜距，风廓线统一为均匀 VerticalWindProfilePtr，ChartCore/Algorithm 一并改为起点 + 步长并删除非均匀类型。距离口径统一为每门起点、第 0 门在 0 m（取代 RangeGate 原 (k+1)·门距 约定）；起点由各卡通道规格显式给出。

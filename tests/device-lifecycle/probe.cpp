@@ -631,7 +631,7 @@ public:
         return std::make_shared<RoutingCollector>(NoWatchdogMs, parameters);
     }
     RoutingCollector(int timeout, DAQParameters parameters = {}, std::shared_ptr<FeedGate> gate = {})
-        : DAQCollector(parameters, {}), accumulation(parameters.accumSec), timeout_(timeout), gate_(std::move(gate)) {}
+        : DAQCollector(parameters, {}, 1.55e-6), accumulation(parameters.accumSec), timeout_(timeout), gate_(std::move(gate)) {}
     const int accumulation;
     std::shared_ptr<RoutingCollector> makeSelf() const
     { return std::make_shared<RoutingCollector>(timeout_, parameters(), gate_); }
