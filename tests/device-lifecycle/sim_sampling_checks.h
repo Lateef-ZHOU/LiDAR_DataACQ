@@ -4,7 +4,7 @@
 // 固定输入便于验证线程与窗口；沿真实 Handle/合成器/Collector 接口，不替换取数机制。
 inline SimSamplingInput samplingInput(RxTime begin)
 {
-    LidarForward::Detector detector{2, 16, 60, 1, -8, 10, 0.2, 500, 2, 1, 0, 65535};
+    LidarForward::Detector detector{2, 16, 0, 60, 1, -8, 10, 0.2, 500, 2, 1, 0, 65535};
     auto profile = std::make_shared<const VerticalWindProfileUnit>(
         VerticalWindProfileUnit{begin, 0, 60, {{5, 0, 0}, {5, 0, 0}}});
     return {{{begin, WorldModel(0, 0)}}, {{profile, {detector, 0, 10, 7}}}};

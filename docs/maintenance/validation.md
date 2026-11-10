@@ -6,6 +6,12 @@
 
 # 维护操作
 
+## 2026-11-10：通道轴改为起点 + 步长，修复 Hfnl/LidarQ/仿真卡风羽回归（用户定）
+
+- 发现的回归：2026-11-09 DAQ 第一步把族层风廓线改成非均匀帧，Hfnl、LidarQ、仿真卡页面的均匀 WindBarbItem 收不进（风羽图无数据）；同时这三张卡的通道斜距由原 RangeGate 的 (k+1)·门距 变成 k·门距。原冒烟与页面测试都不发风廓线信号，未能发现。现各页面测试经族信号推送数据并要求无 QML 警告；反向验证（Hfnl 页面故意传错类型）测试失败，还原后通过。
+- 提交：Algorithm a877748、ChartCore 296a52b、TaskCore 5c75a25、cdl5Device 5c02e05、HfnlDevice 612c5a6、LidarQDevice 36b8970、SimCardDevice 5d2f43a（各含一条补固定版本的 build(deps) 提交）。
+- 验证：Algorithm build-1110 CTest 1/1；ChartCore build-current CTest 3/3；TaskCore 4/4；cdl5Device 3/3、Hfnl 1/1、LidarQ 1/1、SimCard 2/2，均 Release 零警告。主程序原 build Release 零警告，laser_assembly 通过，生命周期专项 8/8，wind-profile 1/1，all_qmllint 0 警告/0 错误/19 Info 与基线一致，8 秒冒烟与基线一致；simonly 9/9。未连接实物、未在 Linux 验证。未推送。
+
 ## 2026-11-10：CDL5 只保留 ADC0 三门宽规格（用户定）
 
 - cdl5Device 760573b：删除旧规格与两个旧页面，拍平为 Cdl5Device/Cdl5Module/Cdl5Collector；主程序 Workbench 改装配 `Cdl5Module`，laser_assembly 同步改名。

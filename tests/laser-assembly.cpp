@@ -12,7 +12,7 @@
 #include <QTimer>
 #include <LaserUdpDevice.h>
 #include <Device.h>
-#include <NonuniformWind2DItem.h>
+#include <Wind2DItem.h>
 #include <WindBarbItem.h>
 
 int main(int argc, char **argv)
@@ -63,12 +63,12 @@ int main(int argc, char **argv)
             auto *radial = devices.at(1)->findChild<QObject *>(QString("radialADC%1").arg(channel));
             if (!radial) return 16;
             for (const auto &name : {"windSpeed", "cnr"}) {
-                auto *plot = radial->findChild<NonuniformWind2DItem *>(name);
+                auto *plot = radial->findChild<Wind2DItem *>(name);
                 if (!plot) return 16;
-                for (int gate : {199, 200, 210, Cdl5::Rows - 1}) {
-                    const double range = gate * step;
-                    plot->applyHover(range);
-                    if (!plot->hover() || plot->hover()->at != range
+                // 纵轴视口单位是门格：第 k 门的格心 k+½，读数为斜距 起点 + k·门宽。
+                for (int gate : {0, 199, 200, 210, Cdl5::Rows - 1}) {
+                    plot->applyHover(gate + 0.5);
+                    if (!plot->hover() || !plot->hover()->text.contains(QStringLiteral("%1 m").arg(gate * step))
                         || !plot->hover()->text.contains("0.000")) return 17;
                 }
                 plot->clearHover();
@@ -89,12 +89,12 @@ int main(int argc, char **argv)
     if (!dynamic_cast<DAQDeviceBase *>(cdl5) || Cdl5Collector::create({1})->settled()) return 12;
     for (int channel = 0; channel < 3; ++channel) {
         auto *radial = cdlPage->findChild<QObject *>(QString("radialADC%1").arg(channel));
-        auto *barbs = cdlPage->findChild<NonuniformWindBarbItem *>(QString("barbsADC%1").arg(channel));
-        if (!radial || !barbs || !radial->findChild<NonuniformWind2DItem *>("windSpeed")
-            || !radial->findChild<NonuniformWind2DItem *>("cnr")) return 13;
-        Q_EMIT cdl5->radialReady(channel, {0, 15, 3000, 12000}, {1, 2, 3, 4}, {-9, -8, -7, -6}, true);
-        const NonuniformVerticalWindProfilePtr column = std::make_shared<const NonuniformVerticalWindProfileUnit>(
-            NonuniformVerticalWindProfileUnit{std::chrono::system_clock::now(), {0, 8, 1500}, {{1,2,0},{3,4,0},{5,6,0}}});
+        auto *barbs = cdlPage->findChild<WindBarbItem *>(QString("barbsADC%1").arg(channel));
+        if (!radial || !barbs || !radial->findChild<Wind2DItem *>("windSpeed")
+            || !radial->findChild<Wind2DItem *>("cnr")) return 13;
+        Q_EMIT cdl5->radialReady(channel, QVector<double>(Cdl5::Rows, 1), QVector<double>(Cdl5::Rows, -7), true);
+        const VerticalWindProfilePtr column = std::make_shared<const VerticalWindProfileUnit>(
+            std::chrono::system_clock::now(), 0.0, 8.0, std::vector<LinAlg::Vec3>{{1,2,0},{3,4,0},{5,6,0}});
         Q_EMIT cdl5->profileReady(channel, column);
         engine.collectGarbage();
         if (column.use_count() != 2) return 15; // 仅目标通道的常驻风羽历史保留这一列。

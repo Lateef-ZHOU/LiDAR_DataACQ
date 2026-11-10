@@ -1,5 +1,7 @@
 # 协作与设计约束
 
+2026-11-10 用户定：各采集卡的斜距与频率都是等间隔，DAQChannel 用起点 + 步长表达（rangeStartM/rangeStepM、freqStartMHz/freqStepMHz），帧 JSON 与风廓线 JSON 同样写起点与步长；radialReady 去掉斜距，风廓线统一为均匀 VerticalWindProfilePtr，ChartCore/Algorithm 一并改为起点 + 步长并删除非均匀类型。距离口径统一为每门起点、第 0 门在 0 m（取代 RangeGate 原 (k+1)·门距 约定）；起点由各卡通道规格显式给出。
+
 2026-11-10 用户定：课题组不再使用 CDL5 旧规格，cdl5Device 只保留 PL 0x26110401（Profile 7、10 kHz、ADC0 的 6/15/30 m 均匀三路），删除 FourK/FiveK 与三路 ADC 旧 TenK、分段门距和帧头统一门距标志；型号模板拍平并改名为 Cdl5Device / Cdl5Module / Cdl5Collector。目前各采集卡的距离与频率轴均为等间隔。
 
 2026-11-10 用户定：DAQContext 并入 DAQParameters{accumSec, pose, saveRoot, sessionDir, sync}，形制对齐 GMBMoveParameters；DAQCollector 只存 parameters()。采集卡官邸提供 paramsFor(accumSec, pose, saveRoot, sessionDir, sync)，累积时间越出型号范围记录原因并返回空、拒绝启动（不再在 Collector 中悄悄钳制）；begin 以同一判据复核，单卡测试与 TaskBase::start 发令前预验。DAQCollector 保持直接继承 std::vector<DAQChannel>（Collector 的模板参数是进料类型，不是数据类型）。

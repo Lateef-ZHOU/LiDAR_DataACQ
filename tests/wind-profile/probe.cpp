@@ -32,22 +32,22 @@ int main(int argc, char **argv)
             const double radial = LinAlg::Vec3::dot(LidarForward::beamVector(direction), {3, -4, 1});
             beams[i] = {direction, QVector<double>(3, radial)};
         }
-        const auto real = WindProfile::Calc(beams, 60, at);
+        const auto real = WindProfile::Calc(beams, 0.0, 60, at);
         require(real && real->at == at && real->winds.size() == 3, "real product lost type, shape or exact timestamp");
         for (std::size_t i = 0; i < real->winds.size(); ++i) {
             const auto &wind = real->winds[i];
-            require(close(real->heightAt(i), (static_cast<double>(i) + 1) * 60 * std::sin(std::numbers::pi / 3)), "height grid changed");
+            require(close(real->heightAt(i), static_cast<double>(i) * 60 * std::sin(std::numbers::pi / 3)), "height grid changed");
             require(wind && close(wind.x(), 3) && close(wind.y(), -4) && close(wind.z(), 1), "ENU inversion changed");
         }
         require(close(real->startHeightM, real->heightAt(0))
             && close(real->heightStepM, 60 * std::sin(std::numbers::pi / 3)), "grid start or step changed");
         beams[1].ws[1] = std::numeric_limits<double>::quiet_NaN();
-        const auto invalid = WindProfile::Calc(beams, 60, at);
+        const auto invalid = WindProfile::Calc(beams, 0.0, 60, at);
         require(invalid && !invalid->winds[1] && std::isfinite(invalid->heightAt(1)), "missing wind lost height or validity");
         require(!invalid->windAt((invalid->heightAt(0) + invalid->heightAt(1)) / 2), "missing neighbor was interpolated as calm");
         require(static_cast<bool>(invalid->windAt(invalid->startHeightM)), "exact valid endpoint poisoned by neighbor");
         beams[0].dir.reset();
-        require(!WindProfile::Calc(beams, 60, at), "unknown direction was accepted");
+        require(!WindProfile::Calc(beams, 0.0, 60, at), "unknown direction was accepted");
 
         // 均匀高度网格：节点、半格、边界外、单点和空帧；无角度插值。
         const auto field = WindField::linearShear({at, 0, 100, std::vector<LinAlg::Vec3>(2)}, 10, 0, 10, -200, 100);
@@ -79,8 +79,8 @@ int main(int argc, char **argv)
         require(!WindField::linearShear(grid, 10, 0, 10, 0, 0).winds.front(), "zero shear height accepted");
         const VerticalWindProfilePtr simulated = std::make_shared<const VerticalWindProfileUnit>(grid);
         const WorldModel east(90, 0), up(0, 90);
-        require(close(LidarForward::radialWind(*simulated, east, 60, 0), 1)
-            && close(LidarForward::radialWind(*simulated, up, 60, 0), 7), "radial projection lost ENU convention");
+        require(close(LidarForward::radialWind(*simulated, east, 0, 60, 1), 1)
+            && close(LidarForward::radialWind(*simulated, up, 0, 60, 1), 7), "radial projection lost ENU convention");
 
         // 环只接份额：覆盖、持有者释放和环销毁均不得损坏已经交出的帧。
         VerticalWindProfilePtr retained;

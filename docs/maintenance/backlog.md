@@ -13,8 +13,8 @@
 - 已定：通道对象（名称、门数 × 频点数、门下标 ↔ 距离、频点下标 ↔ 频率、零风速参考、频移→风速系数）放在 DAQCollector 之前；**DAQCollector 直接继承 std::vector<通道>**，运行期定通道数；数据处理与风廓线走标准方法（现有 RadialWind::Calc / WindProfile::Calc 已为各卡共用，差异只在参数），官邸只给通道规格与包解析拼装，删除各型号处理 lambda。
 - 已定：落盘**统一为新格式**，下游脚本需同步修改；信号按通道下标统一，各型号 QML 页同步改接线。格式（2026-11-09 用户定）：
   - 每帧一个 JSON：`<保存根>/<会话>/<帧时间>.json`，功率谱、径向风、CNR 合并；不另写会话描述。
-    `{"frame": {"roundTime", "frameTime", "azimuthDeg", "elevationDeg", "sync", "accumSec", "card", ...通道无关信息}, "channels": [{"name", "rangeM": [门], "freqMHz": [频点], "zeroWindMHz", "spectrum": [[门][频点]], "radialWind": [门], "cnr": [门]}, ...]}`
-  - 风廓线同构：`<保存根>/<会话>/profile_<同步时间>.json`，`{"frame": {"roundTime", "frameTime", ...}, "channels": [{"name", "heightM", "horizontalDirectionDeg", "horizontalSpeed", "verticalSpeed", ...}]}`。
+    `{"frame": {"roundTime", "frameTime", "azimuthDeg", "elevationDeg", "sync", "accumSec", "card", ...通道无关信息}, "channels": [{"name", "rangeStartM", "rangeStepM", "freqStartMHz", "freqStepMHz"（2026-11-10 起由逐点数组改为起点 + 步长）, "zeroWindMHz", "spectrum": [[门][频点]], "radialWind": [门], "cnr": [门]}, ...]}`
+  - 风廓线同构：`<保存根>/<会话>/profile_<同步时间>.json`，`{"frame": {"roundTime", "frameTime", ...}, "channels": [{"name", "heightStartM", "heightStepM", "horizontalDirectionDeg", "horizontalSpeed", "verticalSpeed", ...}]}`。
   - 键名英文；浮点数 6 位有效数字（%.6g）；缺测（NaN/无朝向）写 null；通道顺序与名称取自通道规格。取代 Rawspec/Radialwind/Windprofile 三类文件及 CDL5 专用规格 JSON。
   - 边界（用户定）：写出完全由 TaskCore 保存模块（AcqSaver）的帧保存与风廓线保存两个函数负责，入参只有族基 DAQCollector（通道 vector 与上下文）和风廓线结果；官邸不参与写出。初版逐段流式写出（不经 QJsonDocument 整体构造，CDL5 三路每帧约 2 MB 文本），以后改写法只改这两个函数。
 - 已知代价：处理期间占住 Handle 收包循环（下次 START 待本帧完成，迟到包由 4 MB pcap 缓冲兜住）；看门狗时限须含处理余量；断开须等当前帧处理完。
