@@ -1,5 +1,12 @@
 # 待办与停点
 
+## 待办：程序自行定位系统 Npcap，免启动脚本直接运行（2026-11-11 用户定）
+
+- 现象：Npcap 默认装在 `System32\Npcap`，不在系统 DLL 默认搜索路径内；直接双击 `LiDAR_DataACQ.exe` 报“找不到 wpcap.dll”，经包内 `启动.cmd`（先把该目录加入 PATH）启动则正常。2.0.0 起运行包均如此。
+- 现状（暂行，用户选 C）：另打内部包 `dist/LiDAR_DataACQ-2.4.0-win64-npcap.zip`，随包带本机 Npcap 1.10.6 的 wpcap.dll / Packet.dll；不含 Npcap 目录的 PATH 下启动，两库均从包内加载。该包未上传公开 Release：Npcap 免费许可不允许未经授权再分发（再分发需另购 OEM 授权），只宜在已获授权或本单位内部范围使用。目标机仍须安装 Npcap 驱动；包内 DLL 与目标机驱动版本不一致时可能不兼容。
+- 计划（A）：wpcap.dll / Packet.dll 改为延迟加载，启动入口先以 SetDllDirectoryW 加入 `System32\Npcap`，未装 Npcap 时给出安装提示；之后运行包恢复不带 Npcap 运行库，双击 exe 与启动.cmd 均可用。
+- 待定：何时实施、随哪个版本发布。
+
 ## 待确认：CDL5 频点是否有半个 bin 偏移（2026-11-10 记）
 
 - 现状（用户定暂用）：第 n 列频率 = (帧头起始 bin + n) × 500/512 MHz，即标准 DFT 口径（第 k 个 bin 的中心就是 k·Δf），无半 bin 偏移。PL 0x26110401 起始 bin 15、240 点，覆盖 14.648～248.047 MHz，三路共用同一频率轴。
