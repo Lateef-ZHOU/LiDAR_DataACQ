@@ -6,6 +6,11 @@
 
 # 维护操作
 
+## 2026-11-10：线性数组 LinearArray（用户定）
+
+- 提交：Algorithm e036f07、ChartCore fe35c37、TaskCore aa0201c、cdl5Device a55e7a6、HfnlDevice 5aad1e5、LidarQDevice f93c1ba、SimCardDevice f91395a；下游固定版本（含 TaskCore optional/qml 对 ChartCore）逐项核对指向新提交。
+- 验证：Algorithm CTest 1/1、ChartCore 3/3（含错网格拒收与 QML 转交线性数组）、TaskCore 4/4、cdl5Device 3/3、Hfnl 1/1、LidarQ 1/1、SimCard 2/2，均 Release 零警告。主程序原 build Release 零警告，laser_assembly 通过，生命周期 8/8，wind-profile 1/1，module-boundaries（新建 build/verify-module-boundaries，相邻源码覆盖）1/1 且后端头 /W4 /WX 单头编译零诊断，all_qmllint 0 警告/0 错误/19 Info，8 秒冒烟与基线一致；simonly 9/9。未连接实物、未在 Linux 验证。未推送。
+
 ## 2026-11-10：通道轴改为起点 + 步长，修复 Hfnl/LidarQ/仿真卡风羽回归（用户定）
 
 - 发现的回归：2026-11-09 DAQ 第一步把族层风廓线改成非均匀帧，Hfnl、LidarQ、仿真卡页面的均匀 WindBarbItem 收不进（风羽图无数据）；同时这三张卡的通道斜距由原 RangeGate 的 (k+1)·门距 变成 k·门距。原冒烟与页面测试都不发风廓线信号，未能发现。现各页面测试经族信号推送数据并要求无 QML 警告；反向验证（Hfnl 页面故意传错类型）测试失败，还原后通过。

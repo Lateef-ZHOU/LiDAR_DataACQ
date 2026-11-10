@@ -1,5 +1,7 @@
 # 协作与设计约束
 
+2026-11-10 用户定（线性数组）：Algorithm 提供 `LinearArray<T>`（继承 std::vector<T>，带 start/step），凡传达等间隔位置 + 逐点数值的签名都用它表达。风廓线帧为 {时刻, LinearArray<Vec3>}，WindProfile::Input 的径向风、DAQChannel 的径向风与 CNR（各自一个线性数组）、radialReady 信号与径向风图 setData（QML 不透明值）都用它；RangeGate 删除，探测器这类只有两个数的地方就地写 起点 + k·门距。容器为 std::vector；暂不另设只含几何的轴类型。
+
 2026-11-10 用户定：各采集卡的斜距与频率都是等间隔，DAQChannel 用起点 + 步长表达（rangeStartM/rangeStepM、freqStartMHz/freqStepMHz），帧 JSON 与风廓线 JSON 同样写起点与步长；radialReady 去掉斜距，风廓线统一为均匀 VerticalWindProfilePtr，ChartCore/Algorithm 一并改为起点 + 步长并删除非均匀类型。距离口径统一为每门起点、第 0 门在 0 m（取代 RangeGate 原 (k+1)·门距 约定）；起点由各卡通道规格显式给出。
 
 2026-11-10 用户定：课题组不再使用 CDL5 旧规格，cdl5Device 只保留 PL 0x26110401（Profile 7、10 kHz、ADC0 的 6/15/30 m 均匀三路），删除 FourK/FiveK 与三路 ADC 旧 TenK、分段门距和帧头统一门距标志；型号模板拍平并改名为 Cdl5Device / Cdl5Module / Cdl5Collector。目前各采集卡的距离与频率轴均为等间隔。

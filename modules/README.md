@@ -33,14 +33,14 @@ Windows 2.3.0 发布使用下表的 GitHub 固定提交。TCM232Device 公开仓
 | [SqafDevice](https://github.com/Lateef-ZHOU/SqafDevice) | `Lidar.Sqaf` | `SqafModule` | `09ed96548b188077ff4617a269e4bb3328f821ca` |
 | [McztDevice](https://github.com/Lateef-ZHOU/McztDevice) | `Lidar.Mczt` | `McztModule` | `4f16e9c198effc5ceab9075bcdad58182054aab0` |
 | [SimGimbalDevice](https://github.com/Lateef-ZHOU/SimGimbalDevice) | `Lidar.SimGimbal` | `SimGimbalModule` | `1064b7d0f3f598442c88c20df52ecdaa00cfc9a9` |
-| [HfnlDevice](https://github.com/Lateef-ZHOU/HfnlDevice) | `Lidar.Hfnl` | `HfnlModule` | `612c5a66cfe680965cf032a60be41f78a6288d56` |
-| [LidarQDevice](https://github.com/Lateef-ZHOU/LidarQDevice) | `Lidar.LidarQ` | `LidarQ450Module`, `LidarQ640Module` | `36b89700c5ef6c2095ce83364f1a9fd5b3f3fa9e` |
-| [SimCardDevice](https://github.com/Lateef-ZHOU/SimCardDevice) | `Lidar.SimCard` | `SimCardModule` | `5d2f43a817bcaa9c77216ec701a257e85107b62f` |
+| [HfnlDevice](https://github.com/Lateef-ZHOU/HfnlDevice) | `Lidar.Hfnl` | `HfnlModule` | `5aad1e52609417272d3d5003c338b6ae29eeeed4` |
+| [LidarQDevice](https://github.com/Lateef-ZHOU/LidarQDevice) | `Lidar.LidarQ` | `LidarQ450Module`, `LidarQ640Module` | `f93c1bae80dfc265050fac16195982ad025a302c` |
+| [SimCardDevice](https://github.com/Lateef-ZHOU/SimCardDevice) | `Lidar.SimCard` | `SimCardModule` | `f91395a390c4ff522e3bd0503942228ed082a000` |
 | [FixedTask](https://github.com/Lateef-ZHOU/FixedTask) | `Lidar.FixedTask` | `FixedTaskModule` | `7d80faf4492bd2af79b48db405cf5bd35596188a` |
 | [CycleTask](https://github.com/Lateef-ZHOU/CycleTask) | `Lidar.CycleTask` | `CycleTaskModule` | `5b802dc2d292ffceb162fd7b89f86140495ad00d` |
 | [SnakeTask](https://github.com/Lateef-ZHOU/SnakeTask) | `Lidar.SnakeTask` | `SnakeTaskModule` | `05ac68ba1439340abbe66d4b70eae65c71919b87` |
 | [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserUdpModule`（串口 LaserModule 保留） | `c582b7fc96c9bec04cafad8dff22aca358f747f9` |
-| [cdl5Device](https://github.com/Lateef-ZHOU/cdl5Device) | `Lidar.Cdl5` | `Cdl5Module`（UDP） | `5c02e0567abef173a6df53eddc4addb75d250775` |
+| [cdl5Device](https://github.com/Lateef-ZHOU/cdl5Device) | `Lidar.Cdl5` | `Cdl5Module`（UDP） | `a55e7a686ff1c9005b62b1c7ace366e9ffa0b059` |
 | [TCM232Device](https://github.com/Lateef-ZHOU/TCM232Device) | `Lidar.Tcm232` | `Tcm232UdpModule`（另有串口 `Tcm232Module`） | `ecd5c9620155cafdc4c94a97b5b832f83dfc40e8` |
 
 每仓同时维护具体后端、型号 Collector/协议/处理逻辑、页面及控制区。SqafDevice 包含 Pelco-D 适配；LidarQDevice 共用模板但输出两个不同设备类型；SimCardDevice 保留历史窗口、随机序列和 SimCardWire 成帧，纯数学仍来自 Algorithm。
@@ -65,11 +65,11 @@ CDL5 是完整 DAQ 族成员，沿用 Collector、锁、重试、消费和取消
 | 仓库 | 提交 |
 |---|---|
 | [HandleCore](https://github.com/Lateef-ZHOU/HandleCore) | `7c4290604310a0afd37841b91fe63e52e57983f0` |
-| [Algorithm](https://github.com/Lateef-ZHOU/Algorithm) | `a877748d660805cdb1244f30c44172caf08d72ff` |
+| [Algorithm](https://github.com/Lateef-ZHOU/Algorithm) | `e036f076fcffc82b58deff7c9c42a23842768c9e` |
 | [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `6196f2574451b1002bde8ef4eb72a32d4458ed08` |
 | [UICore](https://github.com/Lateef-ZHOU/UICore) | `ac88c0c9fd037f2e2a62c62d033b05cf1814adfa` |
-| [ChartCore](https://github.com/Lateef-ZHOU/ChartCore) | `296a52bb13c41639a7909d170a5372647ad6ee69` |
-| [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `5c75a25bfe462830a31a2d69fe2cdd308d6f967d` |
+| [ChartCore](https://github.com/Lateef-ZHOU/ChartCore) | `fe35c3725b492627e0c6b1ccf74168c9d33069dc` |
+| [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `aa0201c9c3fee1bb11fb71f9f108b77340723a61` |
 
 现行值以对应 CMake 声明为准。各库的许可与验证入口以对应仓库为准。Qt 由消费环境提供，官邸界面基线为 Qt 6.11.2；硬件官邸的 Windows CI 使用显式启用的预装依赖 runner，不自动安装/分发 Npcap。
 

@@ -759,7 +759,7 @@ Q_SIGNALS:
     void submitted(const std::shared_ptr<const RoutingCollector> &frame);
     void lockChanged(HandleCore::ResourcePhase) override;
     void spectrumReady(int, const QVector<double> &) override;
-    void radialReady(int, const QVector<double> &, const QVector<double> &, bool) override;
+    void radialReady(int, const LinearArray<double> &, const LinearArray<double> &, bool) override;
     void profileReady(int, VerticalWindProfilePtr) override;
 private:
     void PreDestruction() noexcept final
