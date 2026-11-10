@@ -1,5 +1,7 @@
 # 协作与设计约束
 
+2026-11-10 用户定：族模板层直接继承 Device 后，收包与消费改为 Device 的私有虚函数 onStream（纯虚）/ onConsume（默认不消费），由 GMB/DAQ 族模板覆写；取代 Device 作为被组合对象时“构造时显式传 onStream/onConsume 回调”的做法。
+
 2026-11-10 用户定：成员函数一律在类内定义，不写类外 inline 成员定义（含类外模板成员定义）。两个类互相需要对方完整定义时，改用回调解耦（如 ChartLabelLayer 的绘制回调、SurfaceRenderer 的取数回调），不保留类外定义。命名空间级的自由函数不受此条约束。
 
 2026-11-10 用户定（二维线性数组）：功率谱显示真实斜距与频率，取代 ChartCore d698067“功率谱使用距离门下标”的裁定。Algorithm 提供 LinearArray2D<T>（长扁平数组 + 行列数 + 两条轴），DAQChannel.spectrum、spectrumReady、功率谱曲面与 RadialWind::Calc 都用它；径向风与 CNR 的轴由算法取功率谱行轴。首帧前的坐标轴由型号绘图参数给出（CDL5 频率按默认起始 bin 15）。LidarQ 与仿真卡的占位频率轴照标“频率 (MHz)”。

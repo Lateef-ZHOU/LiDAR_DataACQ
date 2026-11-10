@@ -215,17 +215,20 @@ private:
     const QList<QByteArray> stopCommands_;
 };
 
-// 流处理必须在创建机制对象时显式提供；不再依赖业务虚函数。
+// 机制探针：收包钩子转给所属 ProbeDevice 交入的测试闭包，以观测回调与析构的先后。
 class ProbeCore final : public Device<ProbeHandle, ProbeCollector>
 {
     Q_OBJECT
 public:
-    using Device::Device;
+    using Stream = std::function<std::optional<QByteArray>(const QByteArray &, RxTime)>;
+    ProbeCore(Stream stream, QObject *parent) : Device({}, {}, parent), stream_(std::move(stream)) {}
     ~ProbeCore() override { PreDestruction(); }
 Q_SIGNALS:
     void lockChanged(HandleCore::ResourcePhase) override;
 private:
+    std::optional<QByteArray> onStream(const QByteArray &raw, RxTime at) override { return stream_(raw, at); }
     void PreDestruction() noexcept final { Device::PreDestruction(); }
+    const Stream stream_;
 };
 static_assert(std::derived_from<ProbeCore, ProbeHandle>);
 static_assert(!std::derived_from<DeviceBase, QObject>);
@@ -236,7 +239,7 @@ class ProbeDevice final : public QObject
 public:
     explicit ProbeDevice(std::shared_ptr<ProbeState> state)
         : state_(std::move(state)), sentinel_{state_},
-          core_(new ProbeCore({}, {}, [this](const QByteArray &raw, RxTime) -> std::optional<QByteArray> {
+          core_(new ProbeCore([this](const QByteArray &raw, RxTime) -> std::optional<QByteArray> {
               ++state_->active; ++state_->callbacks;
               Q_EMIT core_->logMessage(QStringLiteral("probe stream message"));
               state_->entered.release();
@@ -244,7 +247,7 @@ public:
               require(state_->cleanups == 0 && state_->membersDestroyed == 0, "callback saw destroyed state");
               --state_->active;
               return raw;
-          }, {}, this)) {}
+          }, this)) {}
     ~ProbeDevice() override { PreDestruction(); }
     ProbeCore &device() { return *core_; }
 private:
@@ -729,25 +732,14 @@ struct ConsumeAudit
         return frames;
     }
 };
-// 机制专项的观测型号：直接继承族模板；为审计设备层的完成次序，以 setOnConsume 换下族层消费（显示、落盘、
+// 机制专项的观测型号：直接继承族模板；为审计设备层的完成次序，覆写 onConsume 换下族层消费（显示、落盘、
 // 风廓线由 TaskCore 的 processing_contract 覆盖）。完成帧在主线程先入账、再发 submitted。
 class RoutingDAQ final : public DAQDevice<ProbeHandle, RoutingCollector>
 {
     Q_OBJECT
 public:
     explicit RoutingDAQ(std::shared_ptr<ConsumeAudit> audit)
-        : DAQDevice({}, {}, nullptr), audit_(std::move(audit))
-    {
-        setOnConsume([this, audit = audit_](std::shared_ptr<const RoutingCollector> frame) {
-            require(QThread::currentThread() == QCoreApplication::instance()->thread(), "consume left the GUI thread");
-            require(frame && frame->settled(), "consume received unfinished collector");
-            {
-                const std::lock_guard guard(audit->mutex);
-                audit->frames.push_back(frame);
-            }
-            Q_EMIT submitted(frame);
-        });
-    }
+        : DAQDevice({}, {}, nullptr), audit_(std::move(audit)) {}
     ~RoutingDAQ() override { PreDestruction(); }
     // 测试型号约定：累积时间为负即参数不合本型号，begin 复核时拒收。
     std::optional<DAQParameters> paramsFor(int accumSec, std::optional<WorldModel> pose, std::optional<QDir> saveRoot,
@@ -767,6 +759,16 @@ private:
     {
         static_assert(FinalDevice<RoutingDAQ, decltype(&RoutingDAQ::PreDestruction)>);
         DAQDevice::PreDestruction();
+    }
+    void onConsume(const std::shared_ptr<const RoutingCollector> &frame) override
+    {
+        require(QThread::currentThread() == QCoreApplication::instance()->thread(), "consume left the GUI thread");
+        require(frame && frame->settled(), "consume received unfinished collector");
+        {
+            const std::lock_guard guard(audit_->mutex);
+            audit_->frames.push_back(frame);
+        }
+        Q_EMIT submitted(frame);
     }
     const std::shared_ptr<ConsumeAudit> audit_;
 };

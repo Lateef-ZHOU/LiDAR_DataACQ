@@ -6,6 +6,11 @@
 
 # 维护操作
 
+## 2026-11-10：收包与消费改为虚函数钩子（用户定）
+
+- DeviceCore 4dfa8b4、TaskCore 4f5fb88：删除 OnStream/OnConsume 回调与 setOnConsume；生命周期探针 ProbeCore 覆写 onStream 转给测试闭包，RoutingDAQ 覆写 onConsume 审计完成次序。
+- 验证：DeviceCore 1/1、TaskCore 4/4、Mczt 1/1、Sqaf 2/2、SimGimbal 3/3、cdl5Device 3/3、SimCard 2/2，均 Release 零警告；主程序原 build Release 零警告，生命周期 8/8，8 秒冒烟与基线一致；simonly 9/9。未推送。
+
 ## 2026-11-10：launch 收状态份额原物（用户定）
 
 - DeviceCore a6d9dfa、TaskCore 3077cdc（只更新固定版本）：launch 收 shared_ptr<const State>，start/restart 直接交份额。
