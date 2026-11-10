@@ -6,6 +6,11 @@
 
 # 维护操作
 
+## 2026-11-10：DAQ 收包与解析分离（用户定）
+
+- 提交：TaskCore 5eb2f2c、cdl5Device e2f0451、HfnlDevice fcc673d、LidarQDevice e721a21、SimCardDevice 205a7c6。生命周期探针 RoutingCollector 改为一字节一帧、decode 给出一路最小通道。verify-wind-profile 与 verify-module-boundaries 两个构建目录补上 HandleCore 源码覆盖（主程序已固定只在本地的 HandleCore 提交，原目录拉取失败）。
+- 验证：TaskCore 4/4、cdl5Device 3/3、Hfnl 1/1、LidarQ 1/1、SimCard 2/2，均 Release 零警告；主程序原 build Release 零警告，laser_assembly 通过，生命周期 8/8，wind-profile 1/1，module-boundaries 1/1，8 秒冒烟与基线一致；simonly 9/9。本次未改 QML，未重跑 all_qmllint。未推送。
+
 ## 2026-11-10：抽取 FamilyBase 与 FamilyDevice（用户定）
 
 - TaskCore 584185b：新增 FamilyBase.h；云台 device() 改为返回 DeviceBase&，生命周期探针与 simonly runtime 改为直接在设备对象上调用 open/close/property 与连接信号。

@@ -635,7 +635,7 @@ public:
         return std::make_shared<RoutingCollector>(NoWatchdogMs, parameters);
     }
     RoutingCollector(int timeout, DAQParameters parameters = {}, std::shared_ptr<FeedGate> gate = {})
-        : DAQCollector(parameters, {channel()}, 1.55e-6), accumulation(parameters.accumSec), timeout_(timeout), gate_(std::move(gate)) {}
+        : DAQCollector(parameters, 1, 1.55e-6), accumulation(parameters.accumSec), timeout_(timeout), gate_(std::move(gate)) {}
     const int accumulation;
     std::shared_ptr<RoutingCollector> makeSelf() const
     { return std::make_shared<RoutingCollector>(timeout_, parameters(), gate_); }
@@ -649,16 +649,14 @@ private:
         if (gate_) { gate_->entered.release(); acquire(gate_->proceed); }
         buf_ = *item;
         frameTime_ = at;
-        static_cast<std::vector<double> &>(front().spectrum) = {1, 2, 9, 2}; // 一门四频点：判齐要求每路都已处理
-        complete();
+        (void)store(received(), QByteArrayView("x", 1)); // 每包即一整帧
     }
-    // 机制专项只审计完成次序；最小的一路通道（一门 × 四频点）满足“每路都已处理才判齐”。
-    static DAQChannel channel()
+    // 机制专项只审计完成次序；最小的一路通道（一门 × 四频点）即可判齐。
+    std::vector<DAQChannel> decode(const QByteArray &) const override
     {
-        DAQChannel c;
-        c.spectrum = LinearArray2D<double>(1, 4, 0, 1, 0, 1);
-        c.zeroWindMHz = 1.5;
-        return c;
+        std::vector<DAQChannel> channels;
+        channels.emplace_back(QString(), LinearArray2D<double>(1, 4, 0, 1, 0, 1, {1, 2, 9, 2}), 1.5, wavelengthM());
+        return channels;
     }
     const int timeout_;
     const std::shared_ptr<FeedGate> gate_;
