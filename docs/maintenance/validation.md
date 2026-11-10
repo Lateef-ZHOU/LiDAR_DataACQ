@@ -6,6 +6,11 @@
 
 # 维护操作
 
+## 2026-11-10：删除 DAQChannel::calibrated 转发（用户定）
+
+- TaskCore f7defff、cdl5Device 322dfd6：调用处直接用 RadialWind::inBand。
+- 验证：TaskCore 4/4、cdl5Device 3/3；主程序原 build Release 零警告，生命周期 8/8，8 秒冒烟与基线一致。未推送。
+
 ## 2026-11-10：收包与消费改为虚函数钩子（用户定）
 
 - DeviceCore 4dfa8b4、TaskCore 4f5fb88：删除 OnStream/OnConsume 回调与 setOnConsume；生命周期探针 ProbeCore 覆写 onStream 转给测试闭包，RoutingDAQ 覆写 onConsume 审计完成次序。
