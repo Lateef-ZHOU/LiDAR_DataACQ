@@ -6,6 +6,11 @@
 
 # 维护操作
 
+## 2026-11-10：类外 inline 成员定义移入类内（用户定）
+
+- 提交：Algorithm c42cff8、HandleCore 7ad9b38、DeviceCore a7c15dd、ChartCore 903d72c、TaskCore 00a9701（只更新固定版本）。共 29 处：27 处直接搬入；ChartLabelLayer 与 SurfaceRenderer 两处互相依赖改用回调。全仓复查无剩余类外成员定义。
+- 验证：Algorithm 1/1、HandleCore 6/6、DeviceCore 1/1、ChartCore 3/3、TaskCore 4/4、cdl5Device 3/3、Hfnl 1/1、LidarQ 1/1、SimCard 2/2，均 Release 零警告；主程序原 build Release 零警告，laser_assembly 通过，生命周期 8/8，wind-profile 1/1，module-boundaries 1/1，all_qmllint 0 警告/0 错误/19 Info，8 秒冒烟与基线一致；simonly 9/9。未推送。
+
 ## 2026-11-10：看门狗重试复用 launch（用户定）
 
 - DeviceCore bdcc0b5、TaskCore b6d6588（只更新固定版本）：launch 只发启动命令并按时限设看门狗；start 先 store、restart 先 CAS 再调用它。
