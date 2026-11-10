@@ -6,6 +6,11 @@
 
 # 维护操作
 
+## 2026-11-10：看门狗重试复用 launch（用户定）
+
+- DeviceCore bdcc0b5、TaskCore b6d6588（只更新固定版本）：launch 只发启动命令并按时限设看门狗；start 先 store、restart 先 CAS 再调用它。
+- 验证：DeviceCore CTest 1/1、TaskCore 4/4；主程序原 build Release 零警告，生命周期专项 8/8（含看门狗重试），8 秒冒烟与基线一致；simonly 9/9。未推送。
+
 ## 2026-11-10：功率谱改为二维线性数组，显示真实斜距与频率（用户定）
 
 - 提交：Algorithm 733d0e7、ChartCore a4cd765、TaskCore 4149454、cdl5Device 4ff1b13、HfnlDevice 458bd67、LidarQDevice 6d12971、SimCardDevice 8bc5acb；下游固定版本逐项核对。prototypes/rhi-spectrum 与 sim-surface 仍用旧曲面接口，未适配、未运行。

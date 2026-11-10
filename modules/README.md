@@ -66,10 +66,10 @@ CDL5 是完整 DAQ 族成员，沿用 Collector、锁、重试、消费和取消
 |---|---|
 | [HandleCore](https://github.com/Lateef-ZHOU/HandleCore) | `7c4290604310a0afd37841b91fe63e52e57983f0` |
 | [Algorithm](https://github.com/Lateef-ZHOU/Algorithm) | `733d0e72058783247ccf8c5a194afaa1765b9de5` |
-| [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `6196f2574451b1002bde8ef4eb72a32d4458ed08` |
+| [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `bdcc0b576bcfe21a569cc2fcbebf1c8f3173fb88` |
 | [UICore](https://github.com/Lateef-ZHOU/UICore) | `ac88c0c9fd037f2e2a62c62d033b05cf1814adfa` |
 | [ChartCore](https://github.com/Lateef-ZHOU/ChartCore) | `a4cd76541d72867875b3412a7a4f9bd4b71e54e0` |
-| [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `4149454dfd04534e8d3d09e1b4b65ce7acad23b4` |
+| [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `b6d6588c6ce670f370a486b3b453333c0dbf86aa` |
 
 现行值以对应 CMake 声明为准。各库的许可与验证入口以对应仓库为准。Qt 由消费环境提供，官邸界面基线为 Qt 6.11.2；硬件官邸的 Windows CI 使用显式启用的预装依赖 runner，不自动安装/分发 Npcap。
 
