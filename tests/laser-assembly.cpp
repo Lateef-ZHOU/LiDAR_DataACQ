@@ -124,7 +124,9 @@ int main(int argc, char **argv)
              {"pa3Current", 1 + std::sin(x) * 0.3}, {"sdCurrent", 0.03 + std::sin(x) * 0.005},
              {"voltage", 24 + std::cos(x) * 0.1}, {"pztOffset", 2 + std::cos(x) * 0.1}});
         for (int channel = 0; channel < 3; ++channel) {
-            QVector<double> spectrum(Cdl5Collector::Points);
+            LinearArray2D<double> spectrum(Cdl5::Rows, Cdl5::Columns, Cdl5::RangeStartM, Cdl5::GateSpacingM[channel],
+                                           Cdl5::FirstBinDefault * Cdl5::BinMHz, Cdl5::BinMHz,
+                                           std::vector<double>(Cdl5Collector::Points));
             for (int row = 0; row < Cdl5::Rows; ++row)
                 for (int bin = 0; bin < Cdl5::Columns; ++bin) {
                     const double f = (bin - (42.0 + channel * 15.0)) / 9.0;
@@ -145,7 +147,7 @@ int main(int argc, char **argv)
         }
         for (const auto *state : backends)
             if (state->property("isOpen").toBool()) { app.exit(8); return; }
-        std::cout << "4 devices in 1 window, 3 tasks, 1 GMB and 1 DAQ family registered in every task, unique backends, 9 flat 6/15/30 m chart pages, nonuniform chart types and data, 8 second smoke passed\n";
+        std::cout << "4 devices in 1 window, 3 tasks, 1 GMB and 1 DAQ family registered in every task, unique backends, 9 flat 6/15/30 m chart pages, uniform chart types and data, 8 second smoke passed\n";
         app.quit();
     });
     return app.exec();

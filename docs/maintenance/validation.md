@@ -6,6 +6,11 @@
 
 # 维护操作
 
+## 2026-11-10：功率谱改为二维线性数组，显示真实斜距与频率（用户定）
+
+- 提交：Algorithm 733d0e7、ChartCore a4cd765、TaskCore 4149454、cdl5Device 4ff1b13、HfnlDevice 458bd67、LidarQDevice 6d12971、SimCardDevice 8bc5acb；下游固定版本逐项核对。prototypes/rhi-spectrum 与 sim-surface 仍用旧曲面接口，未适配、未运行。
+- 验证：Algorithm 1/1、ChartCore 3/3、TaskCore 4/4、cdl5Device 3/3（含初始轴标注与功率谱信号类型）、Hfnl 1/1、LidarQ 1/1、SimCard 2/2，均 Release 零警告；主程序原 build Release 零警告，laser_assembly 通过，生命周期 8/8，wind-profile 1/1，module-boundaries 1/1，all_qmllint 0 警告/0 错误/19 Info，8 秒冒烟与基线一致；simonly 9/9。未连接实物、未在 Linux 验证。未推送。
+
 ## 2026-11-10：激光波长进族基、抽稀改收线性数组（用户定）
 
 - 提交：Algorithm fde7608、ChartCore 60fd8a1、TaskCore 1d12d27、cdl5Device 3996fec、HfnlDevice 5bc68e4、LidarQDevice fb1b1b9、SimCardDevice d51b240；下游固定版本逐项核对。LidarQ 与仿真卡的风速系数由占位 1.0 变为 0.775 m/s/bin（按 1.55 μm）。
