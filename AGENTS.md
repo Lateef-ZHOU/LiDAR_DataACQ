@@ -9,10 +9,10 @@
 3. 区分三类信息：**用户已定**是约束，**代码现状**是可验证事实，**待定**不能擅自落实。
 4. 当前用户指示优先。代码与旧裁定冲突时记录差异、核查依据；代码存在本身不等于用户批准。
 
-## 现状快照（2026-11-09）
+## 现状快照（2026-11-10）
 
 **版本与发布**
-- master 最近发布为 Windows Release 2.3.0（2026-11-06），四设备三任务，18 项自有依赖均从 GitHub 按完整提交固定构建；运行包、第三方源码和校验清单在 `dist/`。笔记本需自行安装 Npcap。说明见 [docs/windows-release.md](docs/windows-release.md)。
+- master 最近发布为 Windows Release 2.4.0（2026-11-10，移植测试版），四设备三任务，18 项自有依赖均从 GitHub 按完整提交固定构建；运行包、第三方源码和校验清单在 `dist/`。笔记本需自行安装 Npcap。说明见 [docs/windows-release.md](docs/windows-release.md)。
 - 版本号只写在 CMakeLists.txt 的 `project(VERSION)`；规则见 CHANGELOG 开头。
 
 **装配**（`include/Workbench.qml`，`include/` 只有工作台启动与静态装配）
@@ -24,8 +24,7 @@
 **依赖与构建入口**
 - 版本入口：`cmake/HandleDependency.cmake`、`ModuleDependencies.cmake`、`ResidenceDependencies.cmake`；清单和职责见 [modules/README.md](modules/README.md)。
 - 原 `build/` 是日常联调入口：对全部 18 个相邻依赖仓库启用 `FETCHCONTENT_SOURCE_DIR_*` 源码覆盖（TCM232Device 于 2026-11-09 补上；缓存里残留的 `TCM232_SOURCE_DIR` 是旧接线，不起作用）；运行 `build/run_LiDAR_DataACQ.cmd`（指向 `build/Release/LiDAR_DataACQ.exe`），联调始终原地更新这一入口，不另建版本目录或启动脚本（2026-10-29 用户定）。发布用独立构建目录（如 `build/r230`）清除覆盖、从远端拉取。
-- 2.3.0 之后已推送 master（2026-11-09，未发 Release）：HandleCore（MAC 未知时按序暂存 32 条）、RayshiningDevice（断开前关光移到后端）、cdl5Device（零风速参考硬编码 80 MHz、qmlcache 警告豁免）、TCM232Device（开 /W4 与 qmlcache 豁免）。主程序固定这些远端提交，已用无源码覆盖的 `build/r-1109` 验证远端拉取；准确版本见 modules/README。
-- 云台族改造与瘦身、DAQ 族两步改造及登记表修复已推送 master（2026-11-09，未发 Release）：DeviceCore、TaskCore、三云台、四采集卡与三个任务；主程序固定这些远端提交，已用无源码覆盖的 `build/r-1109b` 验证远端拉取（18/18 与声明一致）。
+- 2.4.0 含 11-09 以来全部改造（DAQ 族去处理线程、参数请求、统一处理与 JSON 落盘、收包与解析分离、二维功率谱、FamilyBase、虚函数收包钩子等），相关 9 个依赖与主程序、simonly 已推送 master；发布构建 `build/r240` 无源码覆盖，18 项依赖远端拉取与声明一致。准确版本见 modules/README。
 
 **CDL5 与板卡**
 - cdl5Device 只有一种规格（2026-11-10 删除旧规格并拍平为 `Cdl5Device`/`Cdl5Module`/`Cdl5Collector`），对应已部署的 PL `0x26110401`（Profile 7、10 kHz）：ADC0 的 6/15/30 m 三路各 240 门 × 240 频点，九张图按门宽命名。功率谱按真实斜距与频率标注（频率暂按 (15+n)·500/512 MHz，半 bin 待确认，见待办），径向风速/CNR 用各路斜距，风廓线用各路换算高度；零风速参考为型号常量 80 MHz（cdl5Device 的 `Configuration.h`），三路共用，不再有 cdl5-wind.ini；累积 1–6 s。细节见 [CDL5 三门宽核查](docs/maintenance/cdl5-adc0-multires-review.md)。

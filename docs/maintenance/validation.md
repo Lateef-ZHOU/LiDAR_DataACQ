@@ -6,6 +6,13 @@
 
 # 维护操作
 
+## 2026-11-10：Windows Release 2.4.0（用户定，移植测试）
+
+- 版本升为 2.4.0（用户定：架构未重新设计，按次版本）。按 Algorithm → HandleCore → ChartCore → DeviceCore → TaskCore → 四采集卡的顺序推送依赖，主程序与 simonly 随后推送。
+- 全新 `build/r240` 配置 MSVC x64 / Qt 6.11.2，无 FetchContent 源码覆盖；18/18 项依赖的 GitHub 地址、检出提交与声明一致且工作区干净（`remote-pins.json`；Boost 归档目录无独立 .git，不计入）。Release 构建零警告，版本资源 2.4.0；laser_assembly 通过；all_qmllint 0 警告 / 0 错误 / 19 Info。
+- make_dist 输出到新目录 `dist/LiDAR_DataACQ-2.4.0-win64`（1865 个文件、82.3 MB；原 `dist/LiDAR_DataACQ` 为旧 1.1.0 产物，未改动）；check_dist 干净 PATH 8 秒存活、无额外 stderr，DIST OK。第三方源码包由 2.3.0 材料更新：module-commits.json 换为本版 18 项提交，HandleCore THIRD_PARTY_NOTICES 与 cdl5Device README 换为本版，重算 SHA256SUMS；ZIP 条目统一用 / 分隔。
+- 本版所有 DAQ 改造均未连接实物验证，用于移植测试。证据：`build/r240/` 内 configure.log、build.log、remote-pins.json、assembly.*、lint-release.log、package.log、package-smoke.log。
+
 ## 2026-11-10：凑帧缓冲与状态归官邸（用户定）
 
 - 提交：TaskCore 67f454b、cdl5Device 800cf66、HfnlDevice 653ae7a、LidarQDevice 24a539d、SimCardDevice a2284ab。生命周期探针 RoutingCollector 改为 assemble。
