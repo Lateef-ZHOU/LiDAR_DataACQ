@@ -1,5 +1,7 @@
 # 协作与设计约束
 
+2026-11-10 用户定：DAQ 收集器不设 processed_ 之类的状态位；是否已处理由 DAQChannel::processed()（径向风与 CNR 长度等于门数）判断，process 幂等，settled 为每路都已处理。
+
 2026-11-10 用户定：族模板层直接继承 Device 后，收包与消费改为 Device 的私有虚函数 onStream（纯虚）/ onConsume（默认不消费），由 GMB/DAQ 族模板覆写；取代 Device 作为被组合对象时“构造时显式传 onStream/onConsume 回调”的做法。
 
 2026-11-10 用户定：成员函数一律在类内定义，不写类外 inline 成员定义（含类外模板成员定义）。两个类互相需要对方完整定义时，改用回调解耦（如 ChartLabelLayer 的绘制回调、SurfaceRenderer 的取数回调），不保留类外定义。命名空间级的自由函数不受此条约束。

@@ -6,6 +6,11 @@
 
 # 维护操作
 
+## 2026-11-10：DAQ 判齐改由通道产物长度判断（用户定）
+
+- TaskCore 4628fdc：删除 processed_；生命周期探针的 RoutingCollector 补一路最小通道（一门 × 四频点），收料时填谱再 complete。功率谱网格无效、处理不出结果的帧不再判齐，交由看门狗重试。
+- 验证：TaskCore 4/4、cdl5Device 3/3、Hfnl 1/1、LidarQ 1/1、SimCard 2/2；主程序原 build Release 零警告，生命周期 8/8，8 秒冒烟与基线一致；simonly 9/9。未推送。
+
 ## 2026-11-10：删除 DAQChannel::calibrated 转发（用户定）
 
 - TaskCore f7defff、cdl5Device 322dfd6：调用处直接用 RadialWind::inBand。
