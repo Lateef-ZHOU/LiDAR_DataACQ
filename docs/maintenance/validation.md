@@ -6,6 +6,11 @@
 
 # 维护操作
 
+## 2026-11-10：launch 收状态份额原物（用户定）
+
+- DeviceCore a6d9dfa、TaskCore 3077cdc（只更新固定版本）：launch 收 shared_ptr<const State>，start/restart 直接交份额。
+- 验证：DeviceCore（HandleCore 本地源码覆盖）1/1；主程序原 build Release 零警告，生命周期 8/8，8 秒冒烟与基线一致。未推送。
+
 ## 2026-11-10：类外 inline 成员定义移入类内（用户定）
 
 - 提交：Algorithm c42cff8、HandleCore 7ad9b38、DeviceCore a7c15dd、ChartCore 903d72c、TaskCore 00a9701（只更新固定版本）。共 29 处：27 处直接搬入；ChartLabelLayer 与 SurfaceRenderer 两处互相依赖改用回调。全仓复查无剩余类外成员定义。
