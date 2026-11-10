@@ -6,6 +6,11 @@
 
 # 维护操作
 
+## 2026-11-10：凑帧缓冲与状态归官邸（用户定）
+
+- 提交：TaskCore 67f454b、cdl5Device 800cf66、HfnlDevice 653ae7a、LidarQDevice 24a539d、SimCardDevice a2284ab。生命周期探针 RoutingCollector 改为 assemble。
+- 验证：TaskCore 4/4、cdl5Device 3/3、Hfnl 1/1、LidarQ 1/1、SimCard 2/2，均 Release 零警告；主程序原 build Release 零警告，laser_assembly 通过，生命周期 8/8，wind-profile 1/1，module-boundaries 1/1，8 秒冒烟与基线一致；simonly 9/9。未改 QML，未重跑 all_qmllint。未推送。
+
 ## 2026-11-10：DAQ 收包与解析分离（用户定）
 
 - 提交：TaskCore 5eb2f2c、cdl5Device e2f0451、HfnlDevice fcc673d、LidarQDevice e721a21、SimCardDevice 205a7c6。生命周期探针 RoutingCollector 改为一字节一帧、decode 给出一路最小通道。verify-wind-profile 与 verify-module-boundaries 两个构建目录补上 HandleCore 源码覆盖（主程序已固定只在本地的 HandleCore 提交，原目录拉取失败）。
