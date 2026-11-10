@@ -6,6 +6,11 @@
 
 # 维护操作
 
+## 2026-11-10：DAQ 参数合并与 paramsFor（用户定）
+
+- TaskCore ed8bd51、cdl5Device b0e048c、HfnlDevice 4412416、LidarQDevice 4748888、SimCardDevice 3750101；主程序生命周期探针与 cdl5 测试改用合并后的参数，越界检查从 Collector 移到 paramsFor。
+- 验证：各库独立构建零警告，TaskCore 4/4、cdl5Device 3/3、HfnlDevice 1/1、LidarQDevice 1/1、SimCardDevice 2/2；主程序增量 Release 零警告，laser_assembly 通过，8 秒冒烟与基线一致；生命周期专项 8/8；simonly 9/9。未推送。
+
 ## 2026-11-09：族改造系列推送与远端拉取验证（用户定）
 
 - 用户指示推送。fetch 确认 14 个仓库均无远端新提交后，按依赖顺序推送 master：DeviceCore 040ee20..6196f25、TaskCore b42445a..dc1de03、McztDevice 6bc6ab5..4f16e9c、SqafDevice f8f0a65..09ed965、SimGimbalDevice a0fc76d..1064b7d、SimCardDevice 1eb3eca..27a33e3、cdl5Device b485887..c3f4882、HfnlDevice e96cdcc..a7eb3ca、LidarQDevice 3812076..b525a49、FixedTask 2a90053..7d80faf、CycleTask d872361..5b802dc、SnakeTask 7971e0e..05ac68b。
