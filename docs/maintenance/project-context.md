@@ -139,7 +139,7 @@ DAQModule.qml 独持单卡累积时间、保存开关和目录 url，DAQControl 
 
 ### 一束数据怎样通过程序
 
-任务按计划取得一台云台和若干采集卡的占用令牌，先确认设备具备开采条件。云台移动并满足收集器的到位/驻留判据后，任务把实测世界朝向、保存根目录、会话目录和 sync 写入各卡 Collector 的不可变 DAQContext，再同时开采。每张卡收齐后，在主线程先发 onConsume，将具体 Collector 排队交给自己的 worker，再通知协程。全部卡成功后才计一束、开始下一束；任一卡失败或任务取消时整组仍失败，但已完成卡的数据继续处理。没有独立的协程“停稳睡眠”阶段。
+任务按计划取得一台云台和若干采集卡的占用令牌，先确认设备具备开采条件。云台移动并满足收集器的到位/驻留判据后，任务把实测世界朝向、保存根目录、会话目录和 sync 写入各卡 Collector 的不可变 DAQParameters，再同时开采。每张卡收齐后，在主线程先发 onConsume，将具体 Collector 排队交给自己的 worker，再通知协程。全部卡成功后才计一束、开始下一束；任一卡失败或任务取消时整组仍失败，但已完成卡的数据继续处理。没有独立的协程“停稳睡眠”阶段。
 
 单卡测试走相同采集与处理链，但没有云台位形输入，不生成方向完整的风廓线。虚拟卡的谱依然受其实际架设云台的指向影响；这与“测试模式不做风廓线”是两件事。
 
@@ -235,7 +235,7 @@ AwaiterBase 仍先执行 onSuspend，接受全部请求后才登记续体和取�
 
 旧 DAQDeviceBase::consume、消费端再次转型、AcqTask::deliver 与单卡测试的消费回送已删除。运行时类型保护集中于 DAQ/GMB 的 begin；任务不读取 DAQ 谱数据，worker 直接接收具体 Collector。DAQCollector 不再保存统一字节缓冲或提供 frame()，仅共用进料契约、消费上下文与帧时刻。各型号 constFrame() 返回自身成品的 const 引用；未完成返回空对象。引用随 Collector 存活，异步信号/保存按值持有 QVector 的共享份额；完成之后不会再进料。
 
-DAQCollector 的对象复制/移动禁令由 Collector 基类统一提供，本层不重复声明；四种具体采集卡规格与共享指针份额的身份约束由 tests/collector-data 编译期断言验证。族基构造要求派生构造显式交入 DAQContext，确实不需要时传 `{}`，没有默认参数静默补空配置；现有型号已显式转交。frameTime 由型号按协议写入当前帧的到料时刻，未完成时允许随换帧更新，完成后公共 feed 不再改写。makeSelf 保留不可变 DAQContext，重新建立初始帧时间与独立收集区，不复制旧尝试的观测；context() 只读借出上下文，引用不得超过 Collector 寿命，异步消费通过持有完成份额保活，不增加共享上下文对象或有效标志。
+DAQCollector 的对象复制/移动禁令由 Collector 基类统一提供，本层不重复声明；四种具体采集卡规格与共享指针份额的身份约束由 tests/collector-data 编译期断言验证。族基构造要求派生构造显式交入已由官邸 paramsFor 校验的 DAQParameters，没有默认参数静默补空配置；现有型号已显式转交。frameTime 由型号按协议写入当前帧的到料时刻，未完成时允许随换帧更新，完成后公共 feed 不再改写。makeSelf 保留不可变 DAQParameters，重新建立初始帧时间与独立收集区，不复制旧尝试的观测；parameters() 只读借出请求参数，引用不得超过 Collector 寿命，异步消费通过持有完成份额保活，不增加共享上下文对象或有效标志。
 
 ### 到位和任务形状
 
@@ -253,7 +253,7 @@ GMBCollector 不重复声明复制/移动禁令，对象身份约束由 Collecto
 
 **当前实现（2026-10-20 用户定）**：TaskBase::start 通过虚函数进入 FixedTask::run、CycleTask::run 或 SnakeTask::run，一种官邸对应一个顶层协程。定点移动在采集循环外；循环用正序循环；蛇形先采 0，再以正向、反向两段循环表达往返。没有 TaskShape、nextBeam、syncAt、first、stride、at；普通循环下标和 GUI 进度保留。moveTo/acquireAt 仅构造等待器，所有 co_await 留在具体协程，共用原有本帧锁与取消铃。
 
-开采前把 sync 放入端点束的 DAQContext，各卡完成后通过 onConsume 交 worker 计算；协程在该束全部卡成功后更新 sessionTime，下一束才使用新会话。协程不等待 worker 的风廓线计算完成，普通取消或整组失败不撤回已完成卡数据。
+开采前把 sync 放入端点束的 DAQParameters，各卡完成后通过 onConsume 交 worker 计算；协程在该束全部卡成功后更新 sessionTime，下一束才使用新会话。协程不等待 worker 的风廓线计算完成，普通取消或整组失败不撤回已完成卡数据。
 
 ## 坐标与数据
 
