@@ -20,7 +20,7 @@ WorkbenchWindow {
     taskPages: [fixedTask, cycleTask, snakeTask]
 
     McztModule { id: mczt }
-    Cdl5TenKModule { id: cdl10 }
+    Cdl5Module { id: cdl10 }
     Tcm232UdpModule { id: tcm }
     LaserUdpModule { id: laser }
     FixedTaskModule { id: fixedTask; gimbals: root.gimbals; cards: root.cards }

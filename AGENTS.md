@@ -16,7 +16,7 @@
 - 版本号只写在 CMakeLists.txt 的 `project(VERSION)`；规则见 CHANGELOG 开头。
 
 **装配**（`include/Workbench.qml`，`include/` 只有工作台启动与静态装配）
-- 设备页：铭辰转台 `McztModule`、CDL5 10 kHz `Cdl5TenKModule`、温控网口 `Tcm232UdpModule`、激光网口 `LaserUdpModule`。
+- 设备页：铭辰转台 `McztModule`、CDL5 10 kHz `Cdl5Module`、温控网口 `Tcm232UdpModule`、激光网口 `LaserUdpModule`。
 - 任务页：单轴 `FixedTaskModule`、环形四轴 `CycleTaskModule`、蛇形四轴 `SnakeTaskModule`；三个任务只登记铭辰（GMB）与 CDL5（DAQ）族引用。
 - 其他官邸库保留并链接，但不实例化；恢复时只在 Workbench.qml 重新声明并接回名单。
 - 网口端点：Windows 192.168.100.200 ↔ 板端 192.168.100.100；CDL5 UDP 55200、激光 55100、温控 55300。界面只选网卡，不要求给系统网卡配置这些 IP；对端 MAC 由 ARP 学习。
@@ -28,7 +28,7 @@
 - 云台族改造与瘦身、DAQ 族两步改造及登记表修复已推送 master（2026-11-09，未发 Release）：DeviceCore、TaskCore、三云台、四采集卡与三个任务；主程序固定这些远端提交，已用无源码覆盖的 `build/r-1109b` 验证远端拉取（18/18 与声明一致）。
 
 **CDL5 与板卡**
-- 桌面装配 `TenKAdc0` 规格，对应已部署的 PL `0x26110401`（Profile 7、10 kHz）：ADC0 的 6/15/30 m 三路各 240 门 × 240 频点，九张图按门宽命名。功率谱用距离门下标，径向风速/CNR 用各路斜距，风廓线用各路换算高度；零风速参考为型号常量 80 MHz（cdl5Device 的 `Configuration.h`），所有规格与通道共用，不再有 cdl5-wind.ini。4/5 kHz 规格保留在库内。细节见 [CDL5 三门宽核查](docs/maintenance/cdl5-adc0-multires-review.md)。
+- cdl5Device 只有一种规格（2026-11-10 删除旧规格并拍平为 `Cdl5Device`/`Cdl5Module`/`Cdl5Collector`），对应已部署的 PL `0x26110401`（Profile 7、10 kHz）：ADC0 的 6/15/30 m 三路各 240 门 × 240 频点，九张图按门宽命名。功率谱用距离门下标，径向风速/CNR 用各路斜距，风廓线用各路换算高度；零风速参考为型号常量 80 MHz（cdl5Device 的 `Configuration.h`），三路共用，不再有 cdl5-wind.ini；累积 1–6 s。细节见 [CDL5 三门宽核查](docs/maintenance/cdl5-adc0-multires-review.md)。
 - 板端 PS 维护源码在 cdl5Device 本地分支 `codex/board-ps-local`（`support/ps-service/README.md`），公开分支不含。板端桥接服务 cdl5/laser/tcm232 开机自启，由 BridgeCore 维护。
 - 未经用户明确授权，不操作板卡、FPGA、root 镜像、eMMC，不发出光命令。
 

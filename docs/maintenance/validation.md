@@ -6,6 +6,11 @@
 
 # 维护操作
 
+## 2026-11-10：CDL5 只保留 ADC0 三门宽规格（用户定）
+
+- cdl5Device 760573b：删除旧规格与两个旧页面，拍平为 Cdl5Device/Cdl5Module/Cdl5Collector；主程序 Workbench 改装配 `Cdl5Module`，laser_assembly 同步改名。
+- 验证：cdl5Device build-1109 Release 零警告、CTest 3/3；主程序原 build Release 零警告，laser_assembly 通过，all_qmllint 0 警告/0 错误/19 Info 与基线一致，8 秒冒烟与基线一致。Linux DMA/pipeline 未运行；未连接实物。未推送。
+
 ## 2026-11-10：DAQ 参数合并与 paramsFor（用户定）
 
 - TaskCore ed8bd51、cdl5Device b0e048c、HfnlDevice 4412416、LidarQDevice 4748888、SimCardDevice 3750101；主程序生命周期探针与 cdl5 测试改用合并后的参数，越界检查从 Collector 移到 paramsFor。

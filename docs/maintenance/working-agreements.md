@@ -1,5 +1,7 @@
 # 协作与设计约束
 
+2026-11-10 用户定：课题组不再使用 CDL5 旧规格，cdl5Device 只保留 PL 0x26110401（Profile 7、10 kHz、ADC0 的 6/15/30 m 均匀三路），删除 FourK/FiveK 与三路 ADC 旧 TenK、分段门距和帧头统一门距标志；型号模板拍平并改名为 Cdl5Device / Cdl5Module / Cdl5Collector。目前各采集卡的距离与频率轴均为等间隔。
+
 2026-11-10 用户定：DAQContext 并入 DAQParameters{accumSec, pose, saveRoot, sessionDir, sync}，形制对齐 GMBMoveParameters；DAQCollector 只存 parameters()。采集卡官邸提供 paramsFor(accumSec, pose, saveRoot, sessionDir, sync)，累积时间越出型号范围记录原因并返回空、拒绝启动（不再在 Collector 中悄悄钳制）；begin 以同一判据复核，单卡测试与 TaskBase::start 发令前预验。DAQCollector 保持直接继承 std::vector<DAQChannel>（Collector 的模板参数是进料类型，不是数据类型）。
 
 2026-11-09 用户定（DAQ 第二步）：采集请求改为按值参数 DAQParameters{accumSec, context}（DAQDeviceBase::Request），协程按卡保存它；族口 begin 经型号静态 create(const DAQParameters&) 直接造完整、可写的 Collector 交 Device，删除 collectorFor、只读原型、begin 验型与 Device 只读原型的 start 重载。累积时间超出型号范围仍由型号钳制。makeSelf 只供看门狗重试。两族请求形制至此一致（GMB 另有 paramsFor 型号校验）。参数形制与钳制已由 2026-11-10 条取代。

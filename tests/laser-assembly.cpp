@@ -37,7 +37,7 @@ int main(int argc, char **argv)
     QQmlListReference gimbals(window, "gimbals"), cards(window, "cards");
     if (devices.count() != 4 || tasks.count() != 3 || gimbals.count() != 1 || cards.count() != 1) return 4;
     if (!window->findChildren<QQuickWindow *>().isEmpty()) return 3;
-    const QList<QStringList> expected = {{"McztModule", "Cdl5TenKModule", "Tcm232UdpModule", "LaserUdpModule"}};
+    const QList<QStringList> expected = {{"McztModule", "Cdl5Module", "Tcm232UdpModule", "LaserUdpModule"}};
     const QList<QQuickWindow *> windows = {window};
     QSet<QObject *> backends;
     for (qsizetype group = 0; group < windows.size(); ++group) {
@@ -52,7 +52,6 @@ int main(int argc, char **argv)
     auto *laser = qobject_cast<Rayshining::LaserUdpDevice *>(qmlAttachedPropertiesObject<Rayshining::LaserUdpDevice>(devices.at(3)));
     if (!laser || laser->isOpen() || laser->parent() != devices.at(3)) return 6;
     {
-        const auto &config = Cdl5::TenK;
         const int steps[] = {6, 15, 30};
         QQmlListReference plots(devices.at(1), "mainPages");
         if (plots.count() != 9) return 10;
@@ -66,7 +65,7 @@ int main(int argc, char **argv)
             for (const auto &name : {"windSpeed", "cnr"}) {
                 auto *plot = radial->findChild<NonuniformWind2DItem *>(name);
                 if (!plot) return 16;
-                for (int gate : {199, 200, 210, config.rows - 1}) {
+                for (int gate : {199, 200, 210, Cdl5::Rows - 1}) {
                     const double range = gate * step;
                     plot->applyHover(range);
                     if (!plot->hover() || plot->hover()->at != range
@@ -77,7 +76,7 @@ int main(int argc, char **argv)
         }
     }
     auto *cdlPage = devices.at(1);
-    auto *cdl5 = qobject_cast<Cdl5TenKDevice *>(qmlAttachedPropertiesObject<Cdl5TenKDevice>(cdlPage));
+    auto *cdl5 = qobject_cast<Cdl5Device *>(qmlAttachedPropertiesObject<Cdl5Device>(cdlPage));
     if (!cdl5 || cdl5->parent() != cdlPage || cards.at(0) != cdl5 || cdl5->device().isOpen()) return 9;
     for (int t = 0; t < tasks.count(); ++t) {
         QQmlListReference registered(tasks.at(t), "cards"), turns(tasks.at(t), "gimbals");
@@ -87,7 +86,7 @@ int main(int argc, char **argv)
         for (int g = 0; g < gimbals.count(); ++g)
             if (turns.at(g) != gimbals.at(g)) return 11;
     }
-    if (!dynamic_cast<DAQDeviceBase *>(cdl5) || Cdl5TenKCollector::create({1, {}})->settled()) return 12;
+    if (!dynamic_cast<DAQDeviceBase *>(cdl5) || Cdl5Collector::create({1})->settled()) return 12;
     for (int channel = 0; channel < 3; ++channel) {
         auto *radial = cdlPage->findChild<QObject *>(QString("radialADC%1").arg(channel));
         auto *barbs = cdlPage->findChild<NonuniformWindBarbItem *>(QString("barbsADC%1").arg(channel));
@@ -125,12 +124,12 @@ int main(int argc, char **argv)
              {"pa3Current", 1 + std::sin(x) * 0.3}, {"sdCurrent", 0.03 + std::sin(x) * 0.005},
              {"voltage", 24 + std::cos(x) * 0.1}, {"pztOffset", 2 + std::cos(x) * 0.1}});
         for (int channel = 0; channel < 3; ++channel) {
-            QVector<double> spectrum(Cdl5TenKCollector::Points);
-            for (int row = 0; row < Cdl5TenKCollector::Rows; ++row)
-                for (int bin = 0; bin < Cdl5TenKCollector::Columns; ++bin) {
+            QVector<double> spectrum(Cdl5Collector::Points);
+            for (int row = 0; row < Cdl5::Rows; ++row)
+                for (int bin = 0; bin < Cdl5::Columns; ++bin) {
                     const double f = (bin - (42.0 + channel * 15.0)) / 9.0;
                     const double r = (row - 200.0) / 100.0;
-                    spectrum[row * Cdl5TenKCollector::Columns + bin] = 1.0 + (100 + 10 * std::sin(x)) * std::exp(-f*f-r*r);
+                    spectrum[row * Cdl5::Columns + bin] = 1.0 + (100 + 10 * std::sin(x)) * std::exp(-f*f-r*r);
                 }
             Q_EMIT cdl5->spectrumReady(channel, spectrum);
         }
