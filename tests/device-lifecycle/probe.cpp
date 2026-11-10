@@ -561,7 +561,7 @@ void queuedArrivalTime()
                             + std::chrono::microseconds(123456) + RxTime::duration(1);
     auto source = std::make_shared<ProbeState>();
     source->at = expected;
-    require(gimbal.device().open(ProbeParams{source}), "timestamp probe did not open");
+    require(gimbal.open(ProbeParams{source}), "timestamp probe did not open");
     acquire(source->afterData); // Handle → Device → GMB 投递完成，主线程尚未处理队列。
     source->at += std::chrono::hours(24);
     require(gimbal.published == 0, "pose published before the GUI event queue ran");
@@ -1635,7 +1635,7 @@ void manualSendFailures()
 
     QStringList simulatedLogs;
     SimGimbalDevice gimbal{nullptr};
-    auto *source = &gimbal.device();
+    auto *source = &gimbal;
     require(source != nullptr, "virtual command log source missing");
     QObject::connect(source, &SimGimbalHandle::logMessage, &gimbal,
                      [&](const QString &message) { simulatedLogs.push_back(message); });
@@ -1685,7 +1685,7 @@ void lockHolderOwnership()
     require(a.device().tryLock(owner) && b.device().tryLock(owner)
                 && a.device().holder() == QStringLiteral("shared task") && b.device().holder() == a.device().holder()
                 && a.device().holder().has_value() && b.device().holder().has_value()
-                && a.device().property("holder").toString() == owner->holder(),
+                && a.property("holder").toString() == owner->holder(),
             "devices did not expose the holder captured by their shared token");
     const auto other = std::make_shared<DeviceLock>(QStringLiteral("other task"));
     require(!b.device().tryLock(other) && !b.device().tryLock({}), "foreign or empty token replaced an occupied lock");
@@ -1700,14 +1700,14 @@ void lockHolderOwnership()
     require(!a.device().holder().has_value() && b.device().holder() == held->holder() && rings == 1,
             "releasing one device erased the other device's holder");
     require(a.device().tryLock({}) && !a.device().holder().has_value(), "empty token created occupancy");
-    b.device().close();
-    QCoreApplication::sendPostedEvents(&b.device(), QEvent::MetaCall);
+    b.close();
+    QCoreApplication::sendPostedEvents(&b, QEvent::MetaCall);
     require(!b.device().holder().has_value() && rings == 2
                 && held->holder() == QStringLiteral("shared task"),
             "closing a device changed the surviving token's holder");
     held.reset();
     require(observed.expired(), "token survived its final owning share");
-    a.device().close();
+    a.close();
     qInfo("PASS: holder belongs to shared lock, immutable name, partial release and final lifetime");
 }
 
@@ -1720,7 +1720,7 @@ void mountingLockChecks()
     const auto other = std::make_shared<DeviceLock>(QStringLiteral("other task"));
     int changed = 0;
     QStringList mountingLogs;
-    auto *logSource = &gimbal.device();
+    auto *logSource = &gimbal;
     QObject::connect(logSource, &SimGimbalHandle::logMessage, &gimbal, [&](const QString &message) {
         if (message.contains(QStringLiteral("安装标定"))) mountingLogs.push_back(message);
     });

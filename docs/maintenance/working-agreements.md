@@ -1,5 +1,7 @@
 # 协作与设计约束
 
+2026-11-10 用户定：设备族共同接口抽为 FamilyBase<Request, CollectorBase>（device/begin/stop），族基 GMBDeviceBase / DAQDeviceBase 继承并定下参数、自身不带模板；共同实现抽为 FamilyDevice<HandleT, CollectorT, FamilyT>（device 返回 DeviceBase&、stop 转 Device::stop），各族模板只写 begin 与族特有逻辑；RunAwaiter 以 FamilyLike 约束。族基是否改名为 GMBFamily / DAQFamily 待用户再定。
+
 2026-11-10 用户定：DAQ 收集器不设 processed_ 之类的状态位；是否已处理由 DAQChannel::processed()（径向风与 CNR 长度等于门数）判断，process 幂等，settled 为每路都已处理。
 
 2026-11-10 用户定：族模板层直接继承 Device 后，收包与消费改为 Device 的私有虚函数 onStream（纯虚）/ onConsume（默认不消费），由 GMB/DAQ 族模板覆写；取代 Device 作为被组合对象时“构造时显式传 onStream/onConsume 回调”的做法。
