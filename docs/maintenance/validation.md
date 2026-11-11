@@ -6,6 +6,11 @@
 
 # 维护操作
 
+## 2026-11-11：Device::stop 返回 bool，issueStop 去掉重复准入（用户定）
+
+- DeviceCore 0a6bd8d、TaskCore e6c06b8；下游官邸与任务只更新固定版本。设备页停止：被任务占用时 Device 验锁拒绝、返回 false；未连接时返回 true 但不发停机命令（QML 会记“已下发：停止”）。生命周期探针相应改为断言不记日志。
+- 验证：DeviceCore 1/1、TaskCore 4/4、Mczt 1/1、Sqaf 2/2、SimGimbal 3/3，均 Release 零警告；主程序原 build Release 零警告，生命周期 8/8，8 秒冒烟与基线一致；simonly 9/9。未推送。
+
 ## 2026-11-11：无条件停机、断联促停与手动前往走运行槽（用户定）
 
 - 提交：DeviceCore 5a36bf0、TaskCore 2a37a90、McztDevice e114e54、SqafDevice 6795bd9、SimGimbalDevice 320a56c、cdl5Device e38482d、HfnlDevice 5c96d07、LidarQDevice 8980fd3、SimCardDevice d1cc445、FixedTask 1a316f7、CycleTask 4a038ce、SnakeTask d721169。生命周期探针的 ProbeCore / RoutingDAQ 以空 stopCommands 保持原有停机计数；探针云台删除旧覆写。

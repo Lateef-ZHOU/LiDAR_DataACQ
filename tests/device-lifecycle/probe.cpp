@@ -1641,9 +1641,8 @@ void manualSendFailures()
     require(source != nullptr, "virtual command log source missing");
     QObject::connect(source, &SimGimbalHandle::logMessage, &gimbal,
                      [&](const QString &message) { simulatedLogs.push_back(message); });
-    const auto admissionFailure = QStringLiteral("设备未连接或正被占用，指令未下发");
-    require(!gimbal.issueStop() && simulatedLogs == QStringList{admissionFailure},
-            "offline command admission was not rejected exactly once");
+    // 停止只验锁：未连接时通过验锁、不发停机命令、不记日志。
+    require(gimbal.issueStop() && simulatedLogs.isEmpty(), "offline stop did not pass the lock check silently");
     std::atomic<bool> ready{false}, readyWasOpen{false};
     QObject::connect(source, &SimGimbalHandle::connectionChanged, &gimbal, [&](const HandleCore::ResourcePhase phase) {
         if (phase != HandleCore::ResourcePhase::Acquired) return;
@@ -1655,8 +1654,7 @@ void manualSendFailures()
     const auto owner = std::make_shared<DeviceLock>(QStringLiteral("send probe"));
     require(gimbal.device().tryLock(owner), "send admission lock failed");
     simulatedLogs.clear();
-    require(!gimbal.issueStop() && simulatedLogs == QStringList{admissionFailure},
-            "occupied command admission was not rejected exactly once");
+    require(!gimbal.issueStop() && simulatedLogs.isEmpty(), "stop bypassed a foreign lock");
     gimbal.device().releaseLock(owner);
     simulatedLogs.clear();
     require(!source->SimGimbalHandle::send(QByteArray("bad")) && simulatedLogs.size() == 1
