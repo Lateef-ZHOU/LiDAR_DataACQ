@@ -1,5 +1,7 @@
 # 协作与设计约束
 
+2026-11-11 用户定：手动前往与任务启动改收两个速度 double（issueGoTo(pan, tilt, panSpeed, tiltSpeed)、start(..., panSpeed, tiltSpeed)），删除动态解析 speedsFromQml 与各页 moveParameters()；不带速度的型号（视强、虚拟云台）在 paramsFor 中忽略速度。GMBParameters::Speeds 保留。
+
 2026-11-11 用户定：收集器 = 参数 + 型号常量。造一只收集器所需的一切只来自 const Params& 与型号常量，不得有参数之外、需要随重试连带复制的输入（含测试替身）；需要可变时限、闸门等的测试，应让它们成为测试收集器自己的参数。
 
 2026-11-11 用户定：参数模板下放到 RunBase：Collector<FeedT, ParamsT> 持有公开的 const ParamsT parameters；CollectorLike 要求能由 const Params& 构造；删除所有 makeSelf，看门狗重试以 std::make_shared<CollectorT>(旧斗->parameters) 另造新斗。两族收集器删除各自的 parameters_ 与 parameters() 读口。

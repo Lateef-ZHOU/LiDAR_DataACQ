@@ -21,7 +21,8 @@ Item {
         property url saveDir: "file:///C:/data"
         property var acquisitionParameters: ({accumMin: 1, accumMax: 3600})
         signal logMessage(string message)
-        function moveParameters() { return {speed: 12} }
+        property real panSpeed: 12
+        property real tiltSpeed: 12
     }
     GimbalSection {
         id: position

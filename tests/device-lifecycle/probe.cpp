@@ -935,19 +935,19 @@ void retiringBorrowedDevice()
             const auto now = std::chrono::system_clock::now();
             return card->device().isOpen() && !history.worldHistory(now, now).empty();
         }), "retirement fixtures did not connect");
-        require(task.start(mountIdentity, {cardIdentity}, {17.0}, 60.0, 1, 2, false, {}, {}) && task.running(), "retirement task did not start");
+        require(task.start(mountIdentity, {cardIdentity}, {17.0}, 60.0, 1, 2, false, {}, 0, 0) && task.running(), "retirement task did not start");
         if (removeGimbal)
         {
             gimbal.reset();
             require(!task.running() && removed.count() == 1 && removed[0][0].value<QObject *>() == mountIdentity
-                    && !task.start(mountIdentity, {cardIdentity}, {17.0}, 60.0, 1, 2, false, {}, {}), "task retained retired gimbal");
+                    && !task.start(mountIdentity, {cardIdentity}, {17.0}, 60.0, 1, 2, false, {}, 0, 0), "task retained retired gimbal");
             require(!card->device().isOpen() && card->mountOptions().isEmpty(), "simulator retained retired mount");
         }
         else
         {
             card.reset();
             require(!task.running() && removed.count() == 1 && removed[0][0].value<QObject *>() == cardIdentity
-                    && !task.start(mountIdentity, {cardIdentity}, {17.0}, 60.0, 1, 2, false, {}, {}), "task retained retired card");
+                    && !task.start(mountIdentity, {cardIdentity}, {17.0}, 60.0, 1, 2, false, {}, 0, 0), "task retained retired card");
             require(!gimbal->device().holder().has_value(), "surviving gimbal remained locked");
         }
         QCoreApplication::processEvents();
@@ -1693,7 +1693,7 @@ void manualSendFailures()
     require(!source->SimGimbalHandle::send(QByteArray("bad")) && simulatedLogs.size() == 1
             && simulatedLogs.front().contains(QStringLiteral("指令格式错误")),
             "virtual malformed command did not report its own failure");
-    require(gimbal.issueGoTo(10, 20, {}) && gimbal.issueStop() && simulatedLogs.size() == 1,
+    require(gimbal.issueGoTo(10, 20, 0, 0) && gimbal.issueStop() && simulatedLogs.size() == 1,
             "successful lower command emitted a success log or failed after rejection");
     gimbal.close();
 }
@@ -1808,20 +1808,20 @@ void taskPageIsolation()
     require(card.open(ProbeParams{state}) && spinUntil([&] { return card.device().isOpen() && gimbal.device().isOpen(); }), "page devices not connected");
     for (auto *owner : pages)
     {
-        owner->start(&gimbal, {&card}, QList<double>(owner->beamCount(), 0.0), 0.0, 1, 2, false, {}, {});
+        owner->start(&gimbal, {&card}, QList<double>(owner->beamCount(), 0.0), 0.0, 1, 2, false, {}, 0, 0);
         require(owner->running() && gimbal.device().holder() == owner->displayName() && card.device().holder() == owner->displayName(),
                 "page did not start with its own lock identity");
         for (auto *peer : pages)
         {
             if (peer == owner) continue;
-            peer->start(&gimbal, {&card}, QList<double>(peer->beamCount(), 0.0), 0.0, 1, 2, false, {}, {});
+            peer->start(&gimbal, {&card}, QList<double>(peer->beamCount(), 0.0), 0.0, 1, 2, false, {}, 0, 0);
             require(!peer->running() && owner->running(), "page conflict disrupted existing task");
             peer->stop();
             require(owner->running(), "stopping an idle page canceled another page");
         }
         owner->stop();
         require(!owner->running() && !card.device().holder().has_value() && !gimbal.device().holder().has_value(), "page stop did not release devices");
-        require(owner->start(&gimbal, {&card}, QList<double>(owner->beamCount(), 0.0), 0.0, 1, 2, false, {}, {}),
+        require(owner->start(&gimbal, {&card}, QList<double>(owner->beamCount(), 0.0), 0.0, 1, 2, false, {}, 0, 0),
                 "page restart for device cancellation failed");
         QSignalSpy finished(owner, &TaskBase::runChanged);
         card.close();
@@ -1857,7 +1857,7 @@ void taskPreflight()
         const QList<double> valid(task->beamCount(), 180.0);
         // 云台族基不是 QObject：任务以设备对象入参，在 C++ 内交叉转换验族。
         const auto attempt = [&](QObject *mount, QList<QObject *> cards, int hold, bool save, QUrl folder) {
-            return task->start(mount, cards, valid, 10.0, 1, hold, save, folder, {});
+            return task->start(mount, cards, valid, 10.0, 1, hold, save, folder, 0, 0);
         };
         require(!attempt(nullptr, {&card}, 2, false, {}) && !attempt(&unknownMount, {&card}, 2, false, {}),
                 "unregistered gimbal accepted");
@@ -1873,10 +1873,10 @@ void taskPreflight()
                 "rejected launch acquired devices or issued acquisition");
         QList<double> world(task->beamCount(), 180.0);
         world.back() = 0.0;
-        require(!task->start(&gimbal, {&card}, world, 10.0, 1, 2, false, {}, {}) && !task->running() && !gimbal.device().holder().has_value() && !card.device().holder().has_value(),
+        require(!task->start(&gimbal, {&card}, world, 10.0, 1, 2, false, {}, 0, 0) && !task->running() && !gimbal.device().holder().has_value() && !card.device().holder().has_value(),
                 "out-of-travel task was not rejected before running");
         require(receive->starts == 0, "preflight dispatched acquisition before checking all beams");
-        require(!task->start(&gimbal, {&card}, {}, 10.0, 1, 2, false, {}, {}) && !task->start(&gimbal, {&card}, world, std::numeric_limits<double>::quiet_NaN(), 1, 2, false, {}, {}),
+        require(!task->start(&gimbal, {&card}, {}, 10.0, 1, 2, false, {}, 0, 0) && !task->start(&gimbal, {&card}, world, std::numeric_limits<double>::quiet_NaN(), 1, 2, false, {}, 0, 0),
                 "malformed world angle request was accepted");
     }
     qInfo("PASS: every coroutine preflights all world targets and releases locks on rejection");
@@ -1896,7 +1896,7 @@ void taskDestruction(bool acquiring)
     gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
     require(card.open(ProbeParams{receive}) && spinUntil([&] { return card.device().isOpen() && gimbal.device().isOpen(); }),
             "destruction test devices not connected");
-    require(task->start(&gimbal, {&card}, QList<double>(task->beamCount(), 0.0), 0.0, 1, 2, false, {}, {}) && task->running(), "destruction test did not start");
+    require(task->start(&gimbal, {&card}, QList<double>(task->beamCount(), 0.0), 0.0, 1, 2, false, {}, 0, 0) && task->running(), "destruction test did not start");
     if (acquiring)
         require(spinUntil([&] { return receive->starts == 1; }), "destruction test did not reach acquisition");
     QPointer<TaskBase> weak(task.get());
@@ -1919,7 +1919,7 @@ void acquisitionTaskContext()
     gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
     require(card.open(ProbeParams{receive}) && spinUntil([&] { return card.device().isOpen() && gimbal.device().isOpen(); }), "task devices not connected");
     QObject::connect(&card, &RoutingDAQ::submitted, &task, [&](const auto &) { task.stop(); });
-    require(task.start(&gimbal, {&card}, {0.0}, 0.0, 1, 2, true, QUrl::fromLocalFile(QDir::currentPath()), {}), "real TaskBase rejected valid plan");
+    require(task.start(&gimbal, {&card}, {0.0}, 0.0, 1, 2, true, QUrl::fromLocalFile(QDir::currentPath()), 0, 0), "real TaskBase rejected valid plan");
     require(spinUntil([&] { return receive->starts == 1; }), "real TaskBase did not reach acquisition");
     receive->allowData.release(); acquire(receive->afterData);
     require(spinUntil([&] { return !task.running() && audit->snapshot().size() == 1; }), "task stop lost completed frame");
@@ -1970,9 +1970,9 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
     QList<double> worldAzimuths;
     for (int i = 0; i < task.beamCount(); ++i) worldAzimuths << 30.0 + i;
     double worldElevation = 0.0;
-    const auto start = [&] { return task.start(&gimbal, selected, worldAzimuths, worldElevation, accum, 2, save, folder, {}); };
+    const auto start = [&] { return task.start(&gimbal, selected, worldAzimuths, worldElevation, accum, 2, save, folder, 0, 0); };
     require(start() && a.device().holder().has_value(), "sequence start failed");
-    require(!contender.start(&gimbal, {&a, &b}, worldAzimuths, worldElevation, 1, 2, false, {}, {}) && !contender.running(), "competing task acquired occupied devices");
+    require(!contender.start(&gimbal, {&a, &b}, worldAzimuths, worldElevation, 1, 2, false, {}, 0, 0) && !contender.running(), "competing task acquired occupied devices");
     require(task.running() && a.device().holder().has_value(), "rejected contender disrupted running task");
     // 运行期间修改下次参数，当前协程仍须沿开始时的计划/保存快照采集。
     worldAzimuths[0] = 47.0;
@@ -2119,13 +2119,9 @@ void mcztParameterSnapshot()
             && !gimbal.withinTravel(0, -2.01), "preview no longer checks pure angle bounds");
     const PanTiltModel target(10, 20);
     const std::chrono::milliseconds hold = std::chrono::seconds(2);
-    require(!GMBParameters::speedsFromQml({{"panSpeed", 1.0}})
-            && !GMBParameters::speedsFromQml({{"panSpeed", NAN}, {"tiltSpeed", 1.0}}),
-            "partial/nonfinite speed request accepted");
-    const auto noSpeed = GMBParameters::speedsFromQml({});
-    require(noSpeed && !*noSpeed && !gimbal.paramsFor(target, hold, *noSpeed), "Mczt silently supplied cached/default speed");
-    const auto original = mcztCollector(gimbal, target, hold,
-                                        **GMBParameters::speedsFromQml({{"panSpeed", 12.34}, {"tiltSpeed", 1.26}}));
+    require(!gimbal.paramsFor(target, hold, GMBParameters::Speeds{NAN, 1.0}), "nonfinite speed request accepted");
+    require(!gimbal.paramsFor(target, hold, std::nullopt), "Mczt silently supplied cached/default speed");
+    const auto original = mcztCollector(gimbal, target, hold, GMBParameters::Speeds{12.34, 1.26});
     require(original && hasSpeedCodes(original->buildStart().front(), 123, 13), "speed quantization differs");
     const auto changed = mcztCollector(gimbal, target, hold, GMBParameters::Speeds{-100, 100});
     require(changed && hasSpeedCodes(changed->buildStart().front(), 1, 20), "speed bounds not applied before encoding");
@@ -2146,17 +2142,18 @@ void taskMotionSnapshot()
     require(gimbal.open(ProbeParams{receive}) && card.open(ProbeParams{cardReceive})
             && spinUntil([&] { return gimbal.device().isOpen() && card.device().isOpen(); }), "snapshot devices offline");
     int hold = 3;
-    QVariantMap input{{"panSpeed", 12.3}, {"tiltSpeed", 1.2}};
-    require(task.start(&gimbal, {&card}, QList<double>(task.beamCount(), 10.0), 20.0, 1, hold, false, {}, input), "snapshot task did not start");
+    double panSpeed = 12.3, tiltSpeed = 1.2;
+    require(task.start(&gimbal, {&card}, QList<double>(task.beamCount(), 10.0), 20.0, 1, hold, false, {}, panSpeed, tiltSpeed),
+            "snapshot task did not start");
     hold = 5;
-    input["panSpeed"] = 31.0; input["tiltSpeed"] = 1.8;
+    panSpeed = 31.0; tiltSpeed = 1.8;
     require(gimbal.orders.size() == task.beamCount()
             && std::ranges::all_of(gimbal.holds, [](auto value) { return value == std::chrono::seconds(3); })
             && std::ranges::all_of(gimbal.orders, [](const auto &p) { return hasSpeedCodes(p, 123, 12); }),
             "task did not forward a single launch snapshot to every collector");
     task.stop();
     gimbal.orders.clear(); gimbal.holds.clear();
-    require(task.start(&gimbal, {&card}, QList<double>(task.beamCount(), 10.0), 20.0, 1, hold, false, {}, input)
+    require(task.start(&gimbal, {&card}, QList<double>(task.beamCount(), 10.0), 20.0, 1, hold, false, {}, panSpeed, tiltSpeed)
             && std::ranges::all_of(gimbal.orders, [](const auto &p) { return hasSpeedCodes(p, 310, 18); }),
             "next launch reused the previous snapshot");
     require(std::ranges::all_of(gimbal.holds, [](auto value) { return value == std::chrono::seconds(5); }),

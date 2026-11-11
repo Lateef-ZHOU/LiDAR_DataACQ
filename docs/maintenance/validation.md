@@ -6,6 +6,11 @@
 
 # 维护操作
 
+## 2026-11-11：速度改为两个 double 参数（用户定）
+
+- 提交：TaskCore 89f1511、McztDevice 4f18621、SqafDevice 99053c2、SimGimbalDevice f30a288、FixedTask d16ebb0、CycleTask f898ece、SnakeTask 07ca36f；四张采集卡只更新固定版本。生命周期探针与 editor-submit.qml 同步新签名。
+- 验证：TaskCore 4/4、Mczt 1/1、Sqaf 2/2、SimGimbal 3/3、三个任务各 1/1，均 Release 零警告；主程序原 build Release 零警告，生命周期 8/8，all_qmllint 0 警告 0 错误 19 Info，8 秒冒烟与基线一致；simonly 9/9。未推送。
+
 ## 2026-11-11：begin 收归 FamilyDevice（用户定）
 
 - TaskCore ebb865f；下游官邸与任务只更新固定版本。
