@@ -290,8 +290,8 @@ public:
     bool hasSlipRing() const noexcept override { return true; }
 private:
 public:
-    std::optional<GMBMoveParameters> paramsFor(const PanTiltModel &target, std::chrono::milliseconds hold,
-        const std::optional<GMBMoveParameters::Speeds> &speeds) const override { return GMBMoveParameters(*this, target, hold, speeds); }
+    std::optional<GMBParameters> paramsFor(const PanTiltModel &target, std::chrono::milliseconds hold,
+        const std::optional<GMBParameters::Speeds> &speeds) const override { return GMBParameters(*this, target, hold, speeds); }
 private:
 };
 static_assert(std::is_abstract_v<MissingDecode>);
@@ -943,7 +943,7 @@ void sourceTypeChecks()
     checkFactory.template operator()<SimCardCollector>();
     // 两族 begin 都只收请求参数、由模板层造本型号 Collector，结构上不存在型号错配。
     static_assert(requires(DAQFamily &d, const DAQParameters &p) { d.begin(p, DoneFn<DAQCollector>{}, {}); });
-    static_assert(requires(GMBFamily &g, const GMBMoveParameters &p) { g.begin(p, DoneFn<GMBCollector>{}, {}); });
+    static_assert(requires(GMBFamily &g, const GMBParameters &p) { g.begin(p, DoneFn<GMBCollector>{}, {}); });
 }
 
 // 在线替换只由准入权限决定；未完成的旧请求不交付，定时策略完全取新请求。
@@ -2028,7 +2028,7 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
 // 用真实铭辰工厂成帧、受控 Handle 代替硬件，检查三种真实协程的启动参数边界。
 // 与族层 begin 相同：先经真实 paramsFor 校验量化，再以参数构造铭辰收集器（成帧在型号标签里）。
 std::shared_ptr<McztCollector> mcztCollector(const McztDevice &model, const PanTiltModel &target, const std::chrono::milliseconds hold,
-                                             const std::optional<GMBMoveParameters::Speeds> &speeds)
+                                             const std::optional<GMBParameters::Speeds> &speeds)
 {
     const auto p = model.paramsFor(target, hold, speeds);
     return p ? std::make_shared<McztCollector>(*p) : nullptr;
@@ -2057,8 +2057,8 @@ private:
     mutable McztDevice builder_{nullptr};
 public:
     // 协程发令前对每束预验一次：在此记录真实成帧，检验启动快照逐束一致。
-    std::optional<GMBMoveParameters> paramsFor(const PanTiltModel &target, std::chrono::milliseconds hold,
-        const std::optional<GMBMoveParameters::Speeds> &speeds) const override
+    std::optional<GMBParameters> paramsFor(const PanTiltModel &target, std::chrono::milliseconds hold,
+        const std::optional<GMBParameters::Speeds> &speeds) const override
     {
         if (const auto result = mcztCollector(builder_, target, hold, speeds))
         {
@@ -2086,15 +2086,15 @@ void mcztParameterSnapshot()
             && !gimbal.withinTravel(0, -2.01), "preview no longer checks pure angle bounds");
     const PanTiltModel target(10, 20);
     const std::chrono::milliseconds hold = std::chrono::seconds(2);
-    require(!GMBMoveParameters::speedsFromQml({{"panSpeed", 1.0}})
-            && !GMBMoveParameters::speedsFromQml({{"panSpeed", NAN}, {"tiltSpeed", 1.0}}),
+    require(!GMBParameters::speedsFromQml({{"panSpeed", 1.0}})
+            && !GMBParameters::speedsFromQml({{"panSpeed", NAN}, {"tiltSpeed", 1.0}}),
             "partial/nonfinite speed request accepted");
-    const auto noSpeed = GMBMoveParameters::speedsFromQml({});
+    const auto noSpeed = GMBParameters::speedsFromQml({});
     require(noSpeed && !*noSpeed && !gimbal.paramsFor(target, hold, *noSpeed), "Mczt silently supplied cached/default speed");
     const auto original = mcztCollector(gimbal, target, hold,
-                                        **GMBMoveParameters::speedsFromQml({{"panSpeed", 12.34}, {"tiltSpeed", 1.26}}));
+                                        **GMBParameters::speedsFromQml({{"panSpeed", 12.34}, {"tiltSpeed", 1.26}}));
     require(original && hasSpeedCodes(original->buildStart().front(), 123, 13), "speed quantization differs");
-    const auto changed = mcztCollector(gimbal, target, hold, GMBMoveParameters::Speeds{-100, 100});
+    const auto changed = mcztCollector(gimbal, target, hold, GMBParameters::Speeds{-100, 100});
     require(changed && hasSpeedCodes(changed->buildStart().front(), 1, 20), "speed bounds not applied before encoding");
     const auto retry = original->makeSelf();
     require(retry->buildStart() == original->buildStart() && hasSpeedCodes(retry->buildStart().front(), 123, 13),
