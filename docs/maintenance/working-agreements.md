@@ -1,5 +1,7 @@
 # 协作与设计约束
 
+2026-11-11 用户定：删除“零风速参考须落在频带内”的运行时判断：这是可静态判断的硬件配置问题，不在软件职责内。RadialWind::inBand 删除，径向风照常换算；radialReady 去掉“已标定”参数，四束可用判据只留距离轴一致，页面删去对应提示。硬件配置错误由硬件方负责，软件不自揽。
+
 2026-11-11 用户定：手动前往与任务启动改收两个速度 double（issueGoTo(pan, tilt, panSpeed, tiltSpeed)、start(..., panSpeed, tiltSpeed)），删除动态解析 speedsFromQml 与各页 moveParameters()；不带速度的型号（视强、虚拟云台）在 paramsFor 中忽略速度。GMBParameters::Speeds 保留。
 
 2026-11-11 用户定：收集器 = 参数 + 型号常量。造一只收集器所需的一切只来自 const Params& 与型号常量，不得有参数之外、需要随重试连带复制的输入（含测试替身）；需要可变时限、闸门等的测试，应让它们成为测试收集器自己的参数。

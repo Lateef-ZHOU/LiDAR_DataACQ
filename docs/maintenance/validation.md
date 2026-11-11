@@ -6,6 +6,11 @@
 
 # 维护操作
 
+## 2026-11-11：删除零风速参考在带内的运行时判断（用户定）
+
+- 提交：Algorithm 001c325、TaskCore c554c7b、cdl5Device e35e616、HfnlDevice 047f4a9、LidarQDevice 6a9272a、SimCardDevice 2e93ea2；三个云台与三个任务只更新固定版本。
+- 验证：Algorithm 1/1、TaskCore 4/4、cdl5Device 3/3、Hfnl 1/1、LidarQ 1/1、SimCard 2/2、三个任务各 1/1，均 Release 零警告；主程序原 build Release 零警告，生命周期 8/8，wind-profile 1/1，all_qmllint 0 警告 0 错误 19 Info，8 秒冒烟与基线一致；simonly 9/9。未推送。
+
 ## 2026-11-11：Device::start 直接收请求参数（用户定）
 
 - DeviceCore e5ede7d、TaskCore 8ba73dd；下游官邸与任务只更新固定版本。start 内部以参数构造收集器，删除空收集器判断；生命周期探针改为直接交请求参数。
