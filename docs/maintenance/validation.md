@@ -6,6 +6,11 @@
 
 # 维护操作
 
+## 2026-11-11：族基改名为 GMBFamily / DAQFamily（用户定）
+
+- 提交：Algorithm a7a3b8a、TaskCore db8e54b、McztDevice 0056a4c、SqafDevice 7e898f1、SimGimbalDevice 0ba62a5、cdl5Device 7815f6f、HfnlDevice 22cb2e4、LidarQDevice f7383b4、SimCardDevice 3ba3b45、FixedTask fa0530a、CycleTask e55787c、SnakeTask 7d4f912。代码与描述现状的文档统一改名；带日期的裁定与验证记录、prototypes/ 历史原型保留原名。改动的官邸与任务仓库同时把自身固定的依赖更新到当前提交。主程序 36831fe 只含改名，固定版本与本记录在其后一条提交（首次提交时 1Password 签名失败中断了依赖提交）。
+- 验证：Algorithm 1/1、TaskCore 4/4、Mczt 1/1、Sqaf 2/2、SimGimbal 3/3、cdl5Device 3/3、Hfnl 1/1、LidarQ 1/1、SimCard 2/2、三个任务各 1/1，均 Release 零警告；主程序原 build Release 零警告，laser_assembly 通过，生命周期 8/8，wind-profile 1/1，module-boundaries 1/1，8 秒冒烟与基线一致；simonly 9/9。未推送。
+
 ## 2026-11-10：Windows Release 2.4.0（用户定，移植测试）
 
 - 版本升为 2.4.0（用户定：架构未重新设计，按次版本）。按 Algorithm → HandleCore → ChartCore → DeviceCore → TaskCore → 四采集卡的顺序推送依赖，主程序与 simonly 随后推送。

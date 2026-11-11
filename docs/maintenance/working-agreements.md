@@ -1,5 +1,7 @@
 # 协作与设计约束
 
+2026-11-11 用户定：族基改名：GMBDeviceBase → GMBFamily，DAQDeviceBase → DAQFamily（继承 FamilyBase 后即族这一层，避免与 DeviceCore 的 DeviceBase 混淆）。取代同日 FamilyBase 条目中“改名待定”的说法。带日期的旧条目保留原名。
+
 2026-11-10 用户定（凑帧归官邸）：原始帧缓冲及判断凑齐的状态量都由官邸收集器维护；DAQCollector 只要求官邸实现 assemble(QByteArrayView, RxTime) -> optional<vector<DAQChannel>>，空表示未凑齐，settled 当且仅当已返回通道。RxTime 形参是为官邸按协议定帧时刻（如国耀取包序 1）。取代同日“族层持有缓冲、store/restart”的做法。
 
 2026-11-10 用户定（收包与解析分离）：DAQ 收集器收包期间不做解析与换算，只校验、去掉不属于数组元素的包头（帧内数组元素如 CDL5 帧头记录原样保留）并 store 放置字节；凑齐整帧由官邸 decode 解析为通道，DAQChannel 构造即处理，settled 为通道已存在。族层查越界、官邸查格式；解析后释放原始缓冲。
