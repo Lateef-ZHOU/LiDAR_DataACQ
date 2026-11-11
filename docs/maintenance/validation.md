@@ -6,6 +6,11 @@
 
 # 维护操作
 
+## 2026-11-11：begin 收归 FamilyDevice（用户定）
+
+- TaskCore ebb865f；下游官邸与任务只更新固定版本。
+- 验证：TaskCore 4/4、Mczt 1/1、Sqaf 2/2、SimGimbal 3/3、cdl5Device 3/3、Hfnl 1/1、LidarQ 1/1、SimCard 2/2、三个任务各 1/1，均 Release 零警告；主程序原 build Release 零警告，生命周期 8/8，8 秒冒烟与基线一致；simonly 9/9。未推送。
+
 ## 2026-11-11：机制专项改用 DeviceCore 层测试设备（用户定）
 
 - 生命周期探针删除 RoutingSetting（参数之外的静态输入）；RoutingCollector 回到“参数 + 型号常量”（不设看门狗、无闸门）。在线替换、旧完成与看门狗、排队完成、陈旧尝试、同步断联清理、重连前排队状态六个专项改用 TimedCore = Device<ProbeHandle, TimedCollector>，时限、进料闸门与随帧上下文都在 TimedRequest 参数里，看门狗按同一参数另造的重试斗与首斗一致。
