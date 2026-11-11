@@ -219,7 +219,7 @@ public:
     QList<QByteArray> buildStop() const override { return stopCommands_; }
     int timeoutMs() const override { return 0; }
 private:
-    void onFeed(const std::optional<QByteArray> &, RxTime) override {}
+    void onFeed(const QByteArray &, RxTime) override {}
     const QList<QByteArray> stopCommands_;
 };
 

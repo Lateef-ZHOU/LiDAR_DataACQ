@@ -6,6 +6,11 @@
 
 # 维护操作
 
+## 2026-11-11：谁消费谁判断——onData 判空，onFeed 收有效值（用户定）
+
+- 提交：DeviceCore cfb885c、TaskCore 35d6a73；下游官邸与任务只更新固定版本。生命周期探针 ProbeCollector 改签名。
+- 验证：DeviceCore 1/1、TaskCore 4/4、Mczt 1/1、Sqaf 2/2、SimGimbal 3/3、cdl5Device 3/3、Hfnl 1/1、LidarQ 1/1、SimCard 2/2、三个任务各 1/1，均 Release 零警告；主程序原 build Release 零警告，laser_assembly 通过，生命周期 8/8，wind-profile 1/1，module-boundaries 1/1，8 秒冒烟与基线一致；simonly 9/9。未推送。
+
 ## 2026-11-11：GMBParameters 改名与到位须连续在圈内（用户定）
 
 - 提交：TaskCore d2555b6、McztDevice 2711306、SqafDevice a80f86a、SimGimbalDevice 752418a、FixedTask 3a4bc95、CycleTask 759c444、SnakeTask 46a84d2、cdl5Device 1983480、HfnlDevice 404deb2、LidarQDevice 994c69d、SimCardDevice fd74a91。tests/collector-data 是旧原型接口（createPrototype）的历史专项、早已不在构建入口内，其“出圈不重置起点”的断言与新判据相反，未改。
