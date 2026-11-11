@@ -236,6 +236,7 @@ Q_SIGNALS:
 private:
     std::optional<QByteArray> onStream(const QByteArray &raw, RxTime at) override { return stream_(raw, at); }
     void PreDestruction() noexcept final { Device::PreDestruction(); }
+    QList<QByteArray> stopCommands() const override { return {}; } // 探针型号无独立停机命令
     const Stream stream_;
 };
 static_assert(std::derived_from<ProbeCore, ProbeHandle>);
@@ -292,8 +293,6 @@ public:
     std::optional<GMBMoveParameters> paramsFor(const PanTiltModel &target, std::chrono::milliseconds hold,
         const std::optional<GMBMoveParameters::Speeds> &speeds) const override { return GMBMoveParameters(*this, target, hold, speeds); }
 private:
-    bool issueGoTo(const std::optional<GMBMoveParameters> &) override { return false; }
-    bool issueStop() override { return false; }
 };
 static_assert(std::is_abstract_v<MissingDecode>);
 
@@ -755,6 +754,7 @@ public:
         if (accumSec < 0) return std::nullopt;
         return DAQParameters(*this, accumSec, std::move(pose), std::move(saveRoot), std::move(sessionDir), sync);
     }
+    QList<QByteArray> stopCommands() const override { return {}; } // 探针型号无独立停机命令
 Q_SIGNALS:
     void submitted(const std::shared_ptr<const RoutingCollector> &frame);
     void lockChanged(HandleCore::ResourcePhase) override;
@@ -2056,8 +2056,6 @@ private:
         GMBDevice::PreDestruction();
     }
     std::optional<PanTiltModel> decodeStream(const QByteArray &) override { return std::nullopt; }
-    bool issueGoTo(const std::optional<GMBMoveParameters> &) override { return false; }
-    bool issueStop() override { return false; }
     mutable McztDevice builder_{nullptr};
 public:
     // 协程发令前对每束预验一次：在此记录真实成帧，检验启动快照逐束一致。

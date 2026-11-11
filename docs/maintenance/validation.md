@@ -6,6 +6,11 @@
 
 # 维护操作
 
+## 2026-11-11：无条件停机、断联促停与手动前往走运行槽（用户定）
+
+- 提交：DeviceCore 5a36bf0、TaskCore 2a37a90、McztDevice e114e54、SqafDevice 6795bd9、SimGimbalDevice 320a56c、cdl5Device e38482d、HfnlDevice 5c96d07、LidarQDevice 8980fd3、SimCardDevice d1cc445、FixedTask 1a316f7、CycleTask 4a038ce、SnakeTask d721169。生命周期探针的 ProbeCore / RoutingDAQ 以空 stopCommands 保持原有停机计数；探针云台删除旧覆写。
+- 验证：DeviceCore 1/1、TaskCore 4/4、Mczt 1/1、Sqaf 2/2、SimGimbal 3/3、cdl5Device 3/3、Hfnl 1/1、LidarQ 1/1、SimCard 2/2、三个任务各 1/1，均 Release 零警告；主程序原 build Release 零警告，laser_assembly 通过，生命周期 8/8，wind-profile 1/1，module-boundaries 1/1，8 秒冒烟与基线一致；simonly 9/9。未连实物，云台与 CDL5 的停机命令实际下发未经硬件验证。未推送。
+
 ## 2026-11-11：参数只能经 paramsFor 造出（用户定）
 
 - 提交：TaskCore fd02f36、McztDevice 95c7c88、SqafDevice 0b86cac、SimGimbalDevice a4c9962、cdl5Device 1351a2c、HfnlDevice c978d14、LidarQDevice f6fed33、SimCardDevice 7a8938d、FixedTask 31a0f75、CycleTask edd3b14、SnakeTask d640213。生命周期探针以派生通行证的 daqParams 造测试参数；原“参数不合型号由 begin 拒收”的批量拒收用例改为由被他人占用的设备触发 begin 拒收；云台越界改为检查 paramsFor 造不出参数。
