@@ -6,6 +6,11 @@
 
 # 维护操作
 
+## 2026-11-11：机制专项改用 DeviceCore 层测试设备（用户定）
+
+- 生命周期探针删除 RoutingSetting（参数之外的静态输入）；RoutingCollector 回到“参数 + 型号常量”（不设看门狗、无闸门）。在线替换、旧完成与看门狗、排队完成、陈旧尝试、同步断联清理、重连前排队状态六个专项改用 TimedCore = Device<ProbeHandle, TimedCollector>，时限、进料闸门与随帧上下文都在 TimedRequest 参数里，看门狗按同一参数另造的重试斗与首斗一致。
+- 验证：virtual-lifecycle Release /W4 零警告，CTest 8/8。只改测试，生产代码未动。未推送。
+
 ## 2026-11-11：参数下放到 Collector，删除 makeSelf（用户定）
 
 - 提交：DeviceCore 5a9a420、TaskCore 114e28e、McztDevice 762d3c1、SqafDevice 26f298b、SimGimbalDevice 54c2ae8、cdl5Device f289bfe、HfnlDevice 2fa9902、LidarQDevice 18dde20、SimCardDevice 0f13274、FixedTask f6dba0f、CycleTask 35ade58、SnakeTask 89aab0f。生命周期探针：ProbeCollector 以 ProbeRequest（停机命令表）为参数；RoutingCollector 的看门狗时限与进料闸门改由作用域内的 RoutingSetting 设定，首斗与看门狗另造的重试斗读同一份设定；接入约束测试改为检查“能由本族参数构造”。

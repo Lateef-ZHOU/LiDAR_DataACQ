@@ -636,47 +636,24 @@ struct FeedGate { QSemaphore entered, proceed; };
 class RoutingCollector final : public DAQCollector
 {
 public:
-    // 看门狗重试只按参数另造新斗，故机制专项的时限与进料闸门由 RoutingSetting 在作用域内设定：
-    // 设定期间造出的首斗与重试斗读同一份设定，离开作用域恢复默认（不设表、无闸门）。
-    inline static int timeoutSetting = NoWatchdogMs;
-    inline static std::shared_ptr<FeedGate> gateSetting;
-    explicit RoutingCollector(const DAQParameters &parameters)
-        : DAQCollector(parameters, 1.55e-6), timeout_(timeoutSetting), gate_(gateSetting) {}
+    explicit RoutingCollector(const DAQParameters &parameters) : DAQCollector(parameters, 1.55e-6) {}
     const QByteArray &constFrame() const { return buf_; }
     QList<QByteArray> buildStart() const override { return {QByteArray("start")}; }
     QList<QByteArray> buildStop() const override { return {QByteArray("stop")}; }
-    int timeoutMs() const override { return timeout_; }
+    int timeoutMs() const override { return NoWatchdogMs; } // 测试型号常量：不设看门狗
 private:
     // 每包即一整帧；机制专项只审计完成次序，最小的一路通道（一门 × 四频点）即可判齐。
     std::optional<std::vector<DAQChannel>> assemble(QByteArrayView item, RxTime at) override
     {
-        if (gate_) { gate_->entered.release(); acquire(gate_->proceed); }
         buf_ = item.toByteArray();
         frameTime_ = at;
         std::vector<DAQChannel> channels;
         channels.emplace_back(QString(), LinearArray2D<double>(1, 4, 0, 1, 0, 1, {1, 2, 9, 2}), 1.5, wavelengthM());
         return channels;
     }
-    const int timeout_;
-    const std::shared_ptr<FeedGate> gate_;
     QByteArray buf_;
 };
 Q_DECLARE_METATYPE(std::shared_ptr<const RoutingCollector>)
-
-struct RoutingSetting
-{
-    RoutingSetting() = default;
-    RoutingSetting(const RoutingSetting &) = delete;
-    RoutingSetting &operator=(const RoutingSetting &) = delete;
-    ~RoutingSetting() { RoutingCollector::timeoutSetting = NoWatchdogMs; RoutingCollector::gateSetting.reset(); }
-    // 设定后造一只首斗；看门狗重试另造的新斗沿用同一设定。
-    std::shared_ptr<RoutingCollector> make(const int timeout, const DAQParameters &parameters, std::shared_ptr<FeedGate> gate = {}) const
-    {
-        RoutingCollector::timeoutSetting = timeout;
-        RoutingCollector::gateSetting = std::move(gate);
-        return std::make_shared<RoutingCollector>(parameters);
-    }
-};
 
 // 接入约束检查实际声明来源：正常继承及 using 均可，同名隐藏和追加重载不可；且必须能由本族参数构造。
 struct InheritedFeed : DAQCollector
@@ -718,16 +695,18 @@ static_assert(!std::same_as<LidarQ450x200Collector, LidarQ640x128Collector>);
 static_assert(GMBCollectorLike<SqafCollector> && GMBCollectorLike<McztCollector> && GMBCollectorLike<SimGimbalCollector>);
 static_assert(!std::same_as<SqafCollector, McztCollector> && !std::same_as<SqafCollector, SimGimbalCollector>);
 
-struct ConsumeAudit
+template <class C>
+struct FrameAudit
 {
     std::mutex mutex;
-    std::vector<std::shared_ptr<const RoutingCollector>> frames;
-    std::vector<std::shared_ptr<const RoutingCollector>> snapshot()
+    std::vector<std::shared_ptr<const C>> frames;
+    std::vector<std::shared_ptr<const C>> snapshot()
     {
         const std::lock_guard guard(mutex);
         return frames;
     }
 };
+using ConsumeAudit = FrameAudit<RoutingCollector>;
 // 机制专项的观测型号：直接继承族模板；为审计设备层的完成次序，覆写 onConsume 换下族层消费（显示、落盘、
 // 风廓线由 TaskCore 的 processing_contract 覆盖）。完成帧在主线程先入账、再发 submitted。
 class RoutingDAQ final : public DAQDevice<ProbeHandle, RoutingCollector>
@@ -768,6 +747,70 @@ private:
         Q_EMIT submitted(frame);
     }
     const std::shared_ptr<ConsumeAudit> audit_;
+};
+
+// 机制专项的请求：看门狗时限、进料闸门与随帧带回的上下文都在参数里，看门狗按同一参数另造的重试斗与首斗一致。
+struct TimedRequest
+{
+    int timeoutMs = NoWatchdogMs;
+    std::shared_ptr<FeedGate> gate;
+    QString sessionDir;
+    bool sync = false;
+    std::optional<WorldModel> pose;
+    std::optional<QDir> saveRoot;
+};
+TimedRequest timed(const int timeoutMs, TimedRequest request) { request.timeoutMs = timeoutMs; return request; }
+
+// 每口即一整帧；闸门在收包线程进料处阻塞，供专项卡住某次尝试。
+class TimedCollector final : public Collector<QByteArray, TimedRequest>
+{
+public:
+    explicit TimedCollector(const TimedRequest &request) : Collector(request) {}
+    bool settled() const override { return frame_.has_value(); }
+    const QByteArray &constFrame() const { return *frame_; }
+    QList<QByteArray> buildStart() const override { return {QByteArray("start")}; }
+    QList<QByteArray> buildStop() const override { return {QByteArray("stop")}; }
+    int timeoutMs() const override { return parameters.timeoutMs; }
+private:
+    void onFeed(const QByteArray &item, RxTime) override
+    {
+        if (parameters.gate) { parameters.gate->entered.release(); acquire(parameters.gate->proceed); }
+        frame_ = item;
+    }
+    std::optional<QByteArray> frame_;
+};
+Q_DECLARE_METATYPE(std::shared_ptr<const TimedCollector>)
+using TimedAudit = FrameAudit<TimedCollector>;
+
+// 看门狗 / 运行槽机制专项的设备：直接是 DeviceCore 的 Device，完成帧在主线程先入账、再发 submitted。
+class TimedCore final : public Device<ProbeHandle, TimedCollector>
+{
+    Q_OBJECT
+public:
+    explicit TimedCore(std::shared_ptr<TimedAudit> audit) : Device({}, {}, nullptr), audit_(std::move(audit)) {}
+    ~TimedCore() override { PreDestruction(); }
+Q_SIGNALS:
+    void submitted(const std::shared_ptr<const TimedCollector> &frame);
+    void lockChanged(HandleCore::ResourcePhase) override;
+private:
+    void PreDestruction() noexcept final
+    {
+        static_assert(FinalDevice<TimedCore, decltype(&TimedCore::PreDestruction)>);
+        Device::PreDestruction();
+    }
+    std::optional<QByteArray> onStream(const QByteArray &raw, RxTime) override { return raw; }
+    QList<QByteArray> stopCommands() const override { return {}; } // 探针型号无独立停机命令
+    void onConsume(const std::shared_ptr<const TimedCollector> &frame) override
+    {
+        require(QThread::currentThread() == QCoreApplication::instance()->thread(), "consume left the GUI thread");
+        require(frame && frame->settled(), "consume received unfinished collector");
+        {
+            const std::lock_guard guard(audit_->mutex);
+            audit_->frames.push_back(frame);
+        }
+        Q_EMIT submitted(frame);
+    }
+    const std::shared_ptr<TimedAudit> audit_;
 };
 
 // 没有处理线程：测试采集的完成帧在主线程消费；析构先撤测试协程，再停 Handle。
@@ -941,21 +984,20 @@ void onlineReplacement()
 {
     auto state = std::make_shared<ProbeState>();
     state->waitData = state->repeatData = true;
-    auto audit = std::make_shared<ConsumeAudit>();
-    RoutingDAQ owner(audit);
+    auto audit = std::make_shared<TimedAudit>();
+    TimedCore owner(audit);
     auto &core = owner;
     QString failure;
-    QObject::connect(&core, &RoutingDAQ::logMessage, &owner,
+    QObject::connect(&core, &TimedCore::logMessage, &owner,
                      [&](const QString &text) { failure = text; });
-    using NoCollector = std::shared_ptr<RoutingCollector>;
+    using NoCollector = std::shared_ptr<TimedCollector>;
     require(!core.start(NoCollector{}, [](auto) {}, {}) && failure.contains(QStringLiteral("未连接")),
             "admission must precede null prototype validation");
     require(core.open(ProbeParams{state}) && spinUntil([&] { return core.isOpen(); }), "replacement open failed");
     const auto lock = std::make_shared<DeviceLock>(QStringLiteral("replacement"));
     const auto other = std::make_shared<DeviceLock>(QStringLiteral("other"));
     require(core.tryLock(lock), "replacement lock failed");
-    const RoutingSetting routing;
-    const auto proto = [&](int ms) { return routing.make(ms, daqParams()); };
+    const auto proto = [](int ms) { return std::make_shared<TimedCollector>(TimedRequest{ms}); };
     int oldDone = 0, nextDone = 0;
     require(core.start(proto(200), [&](auto) { ++oldDone; }, lock), "first request failed");
     require(!core.start(NoCollector{}, [](auto) {}, other) && failure.contains(QStringLiteral("占用")), "foreign lock bypassed admission");
@@ -989,26 +1031,25 @@ void onlineReplacement()
 
 void oldCompletionWatchdog(bool timedNext, bool stopBeforeNext)
 {
-    const RoutingSetting routing;
     auto state = std::make_shared<ProbeState>();
     state->waitData = true;
-    auto audit = std::make_shared<ConsumeAudit>();
-    RoutingDAQ device(audit);
-    require(device.open(ProbeParams{state}) && spinUntil([&] { return device.device().isOpen(); }), "routing open failed");
+    auto audit = std::make_shared<TimedAudit>();
+    TimedCore device(audit);
+    require(device.open(ProbeParams{state}) && spinUntil([&] { return device.isOpen(); }), "routing open failed");
     int done = 0, submitted = 0;
-    QObject::connect(&device, &RoutingDAQ::submitted, &device, [&](const auto &) {
+    QObject::connect(&device, &TimedCore::submitted, &device, [&](const auto &) {
         require(QThread::currentThread() == device.thread(), "onConsume was not triggered on GUI");
         ++submitted;
     });
-    const auto context = daqParams(0, WorldModel(10, 20), QDir("."), "old-completed-frame", true);
-    require(device.start(routing.make(timedNext ? 1000 : 30, context), [&](auto frame) {
+    const TimedRequest context{NoWatchdogMs, {}, "old-completed-frame", true, WorldModel(10, 20), QDir(".")};
+    require(device.start(std::make_shared<TimedCollector>(timed(timedNext ? 1000 : 30, context)), [&](auto frame) {
         require(frame && submitted == 1, "completion preceded onConsume"); ++done;
     }, {}), "old run failed");
     state->allowData.release();
     acquire(state->afterData); // 完成已排队，GUI 尚未执行。
     require(submitted == 0 && done == 0, "completion did not cross GUI queue");
     if (stopBeforeNext) device.stop({});
-    require(device.start(routing.make(timedNext ? 30 : NoWatchdogMs, daqParams()), [](auto) {}, {}), "new run failed");
+    require(device.start(std::make_shared<TimedCollector>(TimedRequest{timedNext ? 30 : NoWatchdogMs}), [](auto) {}, {}), "new run failed");
     require(spinUntil([&] { return done == 1 && audit->snapshot().size() == 1; }), "completed frame lost on restart");
     if (timedNext)
         require(spinUntil([&] { return state->starts >= 3; }), "old completion stopped new watchdog");
@@ -1029,25 +1070,24 @@ void oldCompletionWatchdog(bool timedNext, bool stopBeforeNext)
 
 void queuedCompletionsWatchdog()
 {
-    const RoutingSetting routing;
     auto state = std::make_shared<ProbeState>();
     state->waitData = true;
     state->repeatData = true;
-    auto audit = std::make_shared<ConsumeAudit>();
-    RoutingDAQ device(audit);
-    require(device.open(ProbeParams{state}) && spinUntil([&] { return device.device().isOpen(); }), "queued completions open failed");
+    auto audit = std::make_shared<TimedAudit>();
+    TimedCore device(audit);
+    require(device.open(ProbeParams{state}) && spinUntil([&] { return device.isOpen(); }), "queued completions open failed");
     int submitted = 0, done = 0;
-    QObject::connect(&device, &RoutingDAQ::submitted, &device, [&](const auto &) { ++submitted; });
+    QObject::connect(&device, &TimedCore::submitted, &device, [&](const auto &) { ++submitted; });
     for (int i = 0; i < 2; ++i)
     {
-        const auto context = daqParams(0, std::nullopt, std::nullopt, QString::number(i));
-        require(device.start(routing.make(1000, context), [&, i](auto frame) {
+        const TimedRequest context{NoWatchdogMs, {}, QString::number(i)};
+        require(device.start(std::make_shared<TimedCollector>(timed(1000, context)), [&, i](auto frame) {
             require(frame && submitted == i + 1 && done == i,
                     "queued frames were lost, duplicated or notified before consumption");
             ++done;
             // 两次收包均已完成，首条消息见空槽；随后在完成回调中启动第三次采集。
             if (i == 0)
-                require(device.start(routing.make(30, daqParams()), [](auto) {}, {}),
+                require(device.start(std::make_shared<TimedCollector>(TimedRequest{30}), [](auto) {}, {}),
                         "completion callback could not start the next run");
         }, {}), "queued completion begin failed");
         state->allowData.release();
@@ -1067,16 +1107,15 @@ void queuedCompletionsWatchdog()
 
 void staleAttemptDoesNotConsume(bool replaceOnline = false)
 {
-    const RoutingSetting routing;
     auto state = std::make_shared<ProbeState>(); state->waitData = true;
-    auto audit = std::make_shared<ConsumeAudit>();
+    auto audit = std::make_shared<TimedAudit>();
     auto gate = std::make_shared<FeedGate>();
-    RoutingDAQ device(audit);
-    require(device.open(ProbeParams{state}) && spinUntil([&] { return device.device().isOpen(); }), "stale attempt open failed");
-    require(device.start(routing.make(30, daqParams(), gate), [](auto) {}, {}), "stale attempt begin failed");
+    TimedCore device(audit);
+    require(device.open(ProbeParams{state}) && spinUntil([&] { return device.isOpen(); }), "stale attempt open failed");
+    require(device.start(std::make_shared<TimedCollector>(TimedRequest{30, gate}), [](auto) {}, {}), "stale attempt begin failed");
     state->allowData.release(); acquire(gate->entered);
     if (replaceOnline)
-        require(device.start(routing.make(NoWatchdogMs, daqParams()), [](auto) {}, {}), "online replacement of blocked attempt failed");
+        require(device.start(std::make_shared<TimedCollector>(TimedRequest{NoWatchdogMs}), [](auto) {}, {}), "online replacement of blocked attempt failed");
     else
         require(spinUntil([&] { return state->starts >= 2; }), "watchdog did not replace blocked attempt");
     gate->proceed.release(); acquire(state->afterData);
@@ -1529,26 +1568,25 @@ void teardownSendFailures()
 
 void synchronousConnectionCleanup(bool oldHasRun, bool replaceConnection)
 {
-    const RoutingSetting routing;
-    auto audit = std::make_shared<ConsumeAudit>();
+    auto audit = std::make_shared<TimedAudit>();
     int oldCanceled = 0, newCanceled = 0, oldRang = 0, newRang = 0;
-    RoutingDAQ device(audit);
+    TimedCore device(audit);
     const auto openWithoutEvents = [&] {
         auto transport = std::make_shared<ProbeState>();
         transport->waitData = true;
         transport->repeatData = true; // close 唤醒后直接退出，不交付测试数据。
         require(device.open(ProbeParams{transport}), "queued-cleanup open rejected");
         acquire(transport->loopEntered);
-        require(device.device().isOpen(), "connection not published before loop");
+        require(device.isOpen(), "connection not published before loop");
         return transport;
     };
     openWithoutEvents();
     QCoreApplication::sendPostedEvents(&device, QEvent::MetaCall);
     auto oldLock = std::make_shared<DeviceLock>(QStringLiteral("old task"));
     oldLock->arm([&] { ++oldRang; });
-    require(device.device().tryLock(oldLock), "old task lock rejected");
+    require(device.tryLock(oldLock), "old task lock rejected");
     if (oldHasRun)
-        require(device.start(routing.make(NoWatchdogMs, daqParams()), [&](auto frame) {
+        require(device.start(std::make_shared<TimedCollector>(TimedRequest{NoWatchdogMs}), [&](auto frame) {
             require(!frame && QThread::currentThread() == device.thread(), "close result not canceled on owner thread");
             ++oldCanceled;
         }, oldLock), "old task rejected");
@@ -1556,20 +1594,20 @@ void synchronousConnectionCleanup(bool oldHasRun, bool replaceConnection)
         openWithoutEvents(); // 参数变化直接重连，占用不能阻止这条强制通道。
     else
         device.close();
-    require(device.device().isOpen() == replaceConnection && !device.device().holder().has_value()
+    require(device.isOpen() == replaceConnection && !device.holder().has_value()
             && oldCanceled == (oldHasRun ? 1 : 0) && oldRang == 1,
             "connection change did not synchronously clean old run and lock");
-    QSignalSpy status(&device, &RoutingDAQ::lockChanged);
+    QSignalSpy status(&device, &TimedCore::lockChanged);
     QCoreApplication::sendPostedEvents(&device, QEvent::MetaCall);
-    require(!device.device().holder().has_value() && oldCanceled == (oldHasRun ? 1 : 0) && oldRang == 1,
+    require(!device.holder().has_value() && oldCanceled == (oldHasRun ? 1 : 0) && oldRang == 1,
             "queued status update changed already settled old run");
     require(status.count() == 0, "connection completion must not pretend to change the lock");
     const auto next = openWithoutEvents();
     QCoreApplication::sendPostedEvents(&device, QEvent::MetaCall); // 正常用法：先处理完连接变化，再下单。
     auto newLock = std::make_shared<DeviceLock>(QStringLiteral("new task"));
     newLock->arm([&] { ++newRang; });
-    require(device.device().tryLock(newLock), "new task lock rejected after queued cleanup");
-    require(device.start(routing.make(30, daqParams()), [&](auto frame) {
+    require(device.tryLock(newLock), "new task lock rejected after queued cleanup");
+    require(device.start(std::make_shared<TimedCollector>(TimedRequest{30}), [&](auto frame) {
         require(!frame, "unfinished new task unexpectedly completed");
         ++newCanceled;
     }, newLock), "new task rejected after queued cleanup");
@@ -1579,16 +1617,15 @@ void synchronousConnectionCleanup(bool oldHasRun, bool replaceConnection)
     device.close();
     device.close();
     QCoreApplication::sendPostedEvents(&device, QEvent::MetaCall);
-    require(newCanceled == 1 && newRang == 1 && !device.device().holder().has_value(), "repeated close did not cancel exactly once");
+    require(newCanceled == 1 && newRang == 1 && !device.holder().has_value(), "repeated close did not cancel exactly once");
 }
 
 void reconnectBeforeQueuedStatus(bool timedNext)
 {
-    const RoutingSetting routing;
     // AboutToRelease 已同步处理；排队的旧 Released 不得撤销新单。
-    auto audit = std::make_shared<ConsumeAudit>();
+    auto audit = std::make_shared<TimedAudit>();
     int canceled = 0, rang = 0;
-    RoutingDAQ device(audit);
+    TimedCore device(audit);
     const auto openWithoutEvents = [&] {
         auto transport = std::make_shared<ProbeState>();
         transport->waitData = transport->repeatData = true;
@@ -1602,14 +1639,14 @@ void reconnectBeforeQueuedStatus(bool timedNext)
     const auto next = openWithoutEvents();
     auto lock = std::make_shared<DeviceLock>(QStringLiteral("new task before old notification"));
     lock->arm([&] { ++rang; });
-    require(device.device().tryLock(lock), "new connection not admitted before old notification");
-    require(device.start(routing.make(timedNext ? 30 : NoWatchdogMs, daqParams()), [&](auto frame) {
+    require(device.tryLock(lock), "new connection not admitted before old notification");
+    require(device.start(std::make_shared<TimedCollector>(TimedRequest{timedNext ? 30 : NoWatchdogMs}), [&](auto frame) {
         require(!frame, "unfinished task unexpectedly completed");
         ++canceled;
     }, lock), "late-disconnect new task rejected");
     require(next->starts == 1 && canceled == 0, "new task did not precede old notification");
     QCoreApplication::sendPostedEvents(&device, QEvent::MetaCall);
-    require(device.device().isOpen() && device.device().holder().has_value() && canceled == 0 && rang == 0 && next->stops == 0,
+    require(device.isOpen() && device.holder().has_value() && canceled == 0 && rang == 0 && next->stops == 0,
             "old status notification canceled new task");
     QTest::qWait(60);
     require((timedNext ? next->starts >= 2 : next->starts == 1) && canceled == 0 && audit->snapshot().empty(),

@@ -1,5 +1,7 @@
 # 协作与设计约束
 
+2026-11-11 用户定：收集器 = 参数 + 型号常量。造一只收集器所需的一切只来自 const Params& 与型号常量，不得有参数之外、需要随重试连带复制的输入（含测试替身）；需要可变时限、闸门等的测试，应让它们成为测试收集器自己的参数。
+
 2026-11-11 用户定：参数模板下放到 RunBase：Collector<FeedT, ParamsT> 持有公开的 const ParamsT parameters；CollectorLike 要求能由 const Params& 构造；删除所有 makeSelf，看门狗重试以 std::make_shared<CollectorT>(旧斗->parameters) 另造新斗。两族收集器删除各自的 parameters_ 与 parameters() 读口。
 
 2026-11-11 用户定：原则修正：“代客解引用害人害己”的说法作废，改为“谁消费谁判断”——数据有效性由它的消费者判断，而消费者不一定是最终业务方。Device 是 onStream 结果的消费者，在 onData 判空（空即这口不进料）；Collector::feed / onFeed 改收 const FeedT&，只收有效的一口。Device::start 对空收集器份额判空同属此例。此前引用该说法的旧条目以本条为准。
