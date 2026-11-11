@@ -6,6 +6,11 @@
 
 # 维护操作
 
+## 2026-11-11：Device::start 直接收请求参数（用户定）
+
+- DeviceCore e5ede7d、TaskCore 8ba73dd；下游官邸与任务只更新固定版本。start 内部以参数构造收集器，删除空收集器判断；生命周期探针改为直接交请求参数。
+- 验证：DeviceCore 1/1、TaskCore 4/4、七个官邸与三个任务全过，均 Release 零警告；主程序原 build Release 零警告，生命周期 8/8，8 秒冒烟与基线一致；simonly 9/9。未推送。
+
 ## 2026-11-11：速度改为两个 double 参数（用户定）
 
 - 提交：TaskCore 89f1511、McztDevice 4f18621、SqafDevice 99053c2、SimGimbalDevice f30a288、FixedTask d16ebb0、CycleTask f898ece、SnakeTask 07ca36f；四张采集卡只更新固定版本。生命周期探针与 editor-submit.qml 同步新签名。

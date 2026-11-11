@@ -409,7 +409,7 @@ void callbackShutdown(bool throughBase)
     auto lock = std::make_shared<DeviceLock>(QStringLiteral("probe"));
     lock->arm([&] { ++unlocked; });
     require(device->device().tryLock(lock), "lock failed");
-    require(device->device().start(std::make_shared<ProbeCollector>(), [&](auto result) {
+    require(device->device().start(ProbeRequest{}, [&](auto result) {
         require(!result && state->active == 1 && state->cleanups == 0 && state->membersDestroyed == 0,
                 "close must cancel before break without destroying callback dependencies");
         ++canceled;
@@ -990,18 +990,16 @@ void onlineReplacement()
     QString failure;
     QObject::connect(&core, &TimedCore::logMessage, &owner,
                      [&](const QString &text) { failure = text; });
-    using NoCollector = std::shared_ptr<TimedCollector>;
-    require(!core.start(NoCollector{}, [](auto) {}, {}) && failure.contains(QStringLiteral("未连接")),
+    require(!core.start(TimedRequest{}, [](auto) {}, {}) && failure.contains(QStringLiteral("未连接")),
             "admission must precede null prototype validation");
     require(core.open(ProbeParams{state}) && spinUntil([&] { return core.isOpen(); }), "replacement open failed");
     const auto lock = std::make_shared<DeviceLock>(QStringLiteral("replacement"));
     const auto other = std::make_shared<DeviceLock>(QStringLiteral("other"));
     require(core.tryLock(lock), "replacement lock failed");
-    const auto proto = [](int ms) { return std::make_shared<TimedCollector>(TimedRequest{ms}); };
+    const auto proto = [](int ms) { return TimedRequest{ms}; };
     int oldDone = 0, nextDone = 0;
     require(core.start(proto(200), [&](auto) { ++oldDone; }, lock), "first request failed");
-    require(!core.start(NoCollector{}, [](auto) {}, other) && failure.contains(QStringLiteral("占用")), "foreign lock bypassed admission");
-    require(!core.start(NoCollector{}, [](auto) {}, lock) && failure.contains(QStringLiteral("Collector")), "missing prototype not rejected");
+    require(!core.start(TimedRequest{}, [](auto) {}, other) && failure.contains(QStringLiteral("占用")), "foreign lock bypassed admission");
     require(state->starts == 1, "rejected replacement sent commands");
     require(core.start(proto(1000), [&](auto) { ++nextDone; }, lock), "same lock replacement rejected");
     QElapsedTimer elapsed; elapsed.start();
@@ -1042,14 +1040,14 @@ void oldCompletionWatchdog(bool timedNext, bool stopBeforeNext)
         ++submitted;
     });
     const TimedRequest context{NoWatchdogMs, {}, "old-completed-frame", true, WorldModel(10, 20), QDir(".")};
-    require(device.start(std::make_shared<TimedCollector>(timed(timedNext ? 1000 : 30, context)), [&](auto frame) {
+    require(device.start(timed(timedNext ? 1000 : 30, context), [&](auto frame) {
         require(frame && submitted == 1, "completion preceded onConsume"); ++done;
     }, {}), "old run failed");
     state->allowData.release();
     acquire(state->afterData); // 完成已排队，GUI 尚未执行。
     require(submitted == 0 && done == 0, "completion did not cross GUI queue");
     if (stopBeforeNext) device.stop({});
-    require(device.start(std::make_shared<TimedCollector>(TimedRequest{timedNext ? 30 : NoWatchdogMs}), [](auto) {}, {}), "new run failed");
+    require(device.start(TimedRequest{timedNext ? 30 : NoWatchdogMs}, [](auto) {}, {}), "new run failed");
     require(spinUntil([&] { return done == 1 && audit->snapshot().size() == 1; }), "completed frame lost on restart");
     if (timedNext)
         require(spinUntil([&] { return state->starts >= 3; }), "old completion stopped new watchdog");
@@ -1081,13 +1079,13 @@ void queuedCompletionsWatchdog()
     for (int i = 0; i < 2; ++i)
     {
         const TimedRequest context{NoWatchdogMs, {}, QString::number(i)};
-        require(device.start(std::make_shared<TimedCollector>(timed(1000, context)), [&, i](auto frame) {
+        require(device.start(timed(1000, context), [&, i](auto frame) {
             require(frame && submitted == i + 1 && done == i,
                     "queued frames were lost, duplicated or notified before consumption");
             ++done;
             // 两次收包均已完成，首条消息见空槽；随后在完成回调中启动第三次采集。
             if (i == 0)
-                require(device.start(std::make_shared<TimedCollector>(TimedRequest{30}), [](auto) {}, {}),
+                require(device.start(TimedRequest{30}, [](auto) {}, {}),
                         "completion callback could not start the next run");
         }, {}), "queued completion begin failed");
         state->allowData.release();
@@ -1112,10 +1110,10 @@ void staleAttemptDoesNotConsume(bool replaceOnline = false)
     auto gate = std::make_shared<FeedGate>();
     TimedCore device(audit);
     require(device.open(ProbeParams{state}) && spinUntil([&] { return device.isOpen(); }), "stale attempt open failed");
-    require(device.start(std::make_shared<TimedCollector>(TimedRequest{30, gate}), [](auto) {}, {}), "stale attempt begin failed");
+    require(device.start(TimedRequest{30, gate}, [](auto) {}, {}), "stale attempt begin failed");
     state->allowData.release(); acquire(gate->entered);
     if (replaceOnline)
-        require(device.start(std::make_shared<TimedCollector>(TimedRequest{NoWatchdogMs}), [](auto) {}, {}), "online replacement of blocked attempt failed");
+        require(device.start(TimedRequest{NoWatchdogMs}, [](auto) {}, {}), "online replacement of blocked attempt failed");
     else
         require(spinUntil([&] { return state->starts >= 2; }), "watchdog did not replace blocked attempt");
     gate->proceed.release(); acquire(state->afterData);
@@ -1546,7 +1544,7 @@ void teardownSendFailures()
         require(device->device().open(ProbeParams{state}) && spinUntil([&] { return device->device().isOpen(); }), "teardown probe open failed");
         int canceled = 0;
         const auto done = [&](auto frame) { require(!frame, "failed stop returned a completed frame"); ++canceled; };
-        const auto proto = std::make_shared<ProbeCollector>(ProbeRequest{{"stop"}});
+        const ProbeRequest proto{{"stop"}};
         require(device->device().start(proto, done, {}), "teardown probe start failed");
         logs.clear();
         if (mode == 0) state->sendSucceeds = false;
@@ -1586,7 +1584,7 @@ void synchronousConnectionCleanup(bool oldHasRun, bool replaceConnection)
     oldLock->arm([&] { ++oldRang; });
     require(device.tryLock(oldLock), "old task lock rejected");
     if (oldHasRun)
-        require(device.start(std::make_shared<TimedCollector>(TimedRequest{NoWatchdogMs}), [&](auto frame) {
+        require(device.start(TimedRequest{NoWatchdogMs}, [&](auto frame) {
             require(!frame && QThread::currentThread() == device.thread(), "close result not canceled on owner thread");
             ++oldCanceled;
         }, oldLock), "old task rejected");
@@ -1607,7 +1605,7 @@ void synchronousConnectionCleanup(bool oldHasRun, bool replaceConnection)
     auto newLock = std::make_shared<DeviceLock>(QStringLiteral("new task"));
     newLock->arm([&] { ++newRang; });
     require(device.tryLock(newLock), "new task lock rejected after queued cleanup");
-    require(device.start(std::make_shared<TimedCollector>(TimedRequest{30}), [&](auto frame) {
+    require(device.start(TimedRequest{30}, [&](auto frame) {
         require(!frame, "unfinished new task unexpectedly completed");
         ++newCanceled;
     }, newLock), "new task rejected after queued cleanup");
@@ -1640,7 +1638,7 @@ void reconnectBeforeQueuedStatus(bool timedNext)
     auto lock = std::make_shared<DeviceLock>(QStringLiteral("new task before old notification"));
     lock->arm([&] { ++rang; });
     require(device.tryLock(lock), "new connection not admitted before old notification");
-    require(device.start(std::make_shared<TimedCollector>(TimedRequest{timedNext ? 30 : NoWatchdogMs}), [&](auto frame) {
+    require(device.start(TimedRequest{timedNext ? 30 : NoWatchdogMs}, [&](auto frame) {
         require(!frame, "unfinished task unexpectedly completed");
         ++canceled;
     }, lock), "late-disconnect new task rejected");
