@@ -30,17 +30,17 @@ Windows 2.3.0 发布使用下表的 GitHub 固定提交。TCM232Device 公开仓
 
 | 仓库 | QML 模块 | 提供页面 | 固定提交 |
 |---|---|---|---|
-| [SqafDevice](https://github.com/Lateef-ZHOU/SqafDevice) | `Lidar.Sqaf` | `SqafModule` | `7e898f13c1aaa96d658550a42d3d12bffc580382` |
-| [McztDevice](https://github.com/Lateef-ZHOU/McztDevice) | `Lidar.Mczt` | `McztModule` | `0056a4c45a9a05a4763c6d5e1f640dbf5bf8f71a` |
-| [SimGimbalDevice](https://github.com/Lateef-ZHOU/SimGimbalDevice) | `Lidar.SimGimbal` | `SimGimbalModule` | `0ba62a51e5d031969fd6b688105be0e3d4a91df1` |
-| [HfnlDevice](https://github.com/Lateef-ZHOU/HfnlDevice) | `Lidar.Hfnl` | `HfnlModule` | `22cb2e40dea161c2b83fe70326f66ae38074a00f` |
-| [LidarQDevice](https://github.com/Lateef-ZHOU/LidarQDevice) | `Lidar.LidarQ` | `LidarQ450Module`, `LidarQ640Module` | `f7383b45e63a650f1d80c1aa65a9d83dceb7b81c` |
-| [SimCardDevice](https://github.com/Lateef-ZHOU/SimCardDevice) | `Lidar.SimCard` | `SimCardModule` | `3ba3b45243cf3c11e483172d7c378cdcfe86c4dd` |
-| [FixedTask](https://github.com/Lateef-ZHOU/FixedTask) | `Lidar.FixedTask` | `FixedTaskModule` | `fa0530af0bbc8d18731f5ce55c10e19e857c6395` |
-| [CycleTask](https://github.com/Lateef-ZHOU/CycleTask) | `Lidar.CycleTask` | `CycleTaskModule` | `e55787c8fb37568cea647194ca951350839873b0` |
-| [SnakeTask](https://github.com/Lateef-ZHOU/SnakeTask) | `Lidar.SnakeTask` | `SnakeTaskModule` | `7d4f912512764b06d2fbefb74e28b8ffcdae1651` |
+| [SqafDevice](https://github.com/Lateef-ZHOU/SqafDevice) | `Lidar.Sqaf` | `SqafModule` | `0b86caccd46bb95f4220444c6484c4932635dfac` |
+| [McztDevice](https://github.com/Lateef-ZHOU/McztDevice) | `Lidar.Mczt` | `McztModule` | `95c7c88768617cdb2194c21baa9ec0cdb5968127` |
+| [SimGimbalDevice](https://github.com/Lateef-ZHOU/SimGimbalDevice) | `Lidar.SimGimbal` | `SimGimbalModule` | `a4c99624ec63a3d78b1f6926a32ea114eca60763` |
+| [HfnlDevice](https://github.com/Lateef-ZHOU/HfnlDevice) | `Lidar.Hfnl` | `HfnlModule` | `c978d149e411e8b844868d43941147b33495e19a` |
+| [LidarQDevice](https://github.com/Lateef-ZHOU/LidarQDevice) | `Lidar.LidarQ` | `LidarQ450Module`, `LidarQ640Module` | `f6fed33545635109009271ba0a47ac8fdc71577d` |
+| [SimCardDevice](https://github.com/Lateef-ZHOU/SimCardDevice) | `Lidar.SimCard` | `SimCardModule` | `7a8938d3bcc89310411606813cea1e96bf3bf372` |
+| [FixedTask](https://github.com/Lateef-ZHOU/FixedTask) | `Lidar.FixedTask` | `FixedTaskModule` | `31a0f75592325346baf669d6c104f8c500caef09` |
+| [CycleTask](https://github.com/Lateef-ZHOU/CycleTask) | `Lidar.CycleTask` | `CycleTaskModule` | `edd3b14d6dca2a6fb08e615fea2b01001a7514bf` |
+| [SnakeTask](https://github.com/Lateef-ZHOU/SnakeTask) | `Lidar.SnakeTask` | `SnakeTaskModule` | `d640213c06ae29e86ef6ed5cbcc3755cc27c25ac` |
 | [RayshiningDevice](https://github.com/Lateef-ZHOU/RayshiningDevice) | `Lidar.Rayshining` | `LaserUdpModule`（串口 LaserModule 保留） | `c582b7fc96c9bec04cafad8dff22aca358f747f9` |
-| [cdl5Device](https://github.com/Lateef-ZHOU/cdl5Device) | `Lidar.Cdl5` | `Cdl5Module`（UDP） | `7815f6f45701a1f35fc924b147e44a8b8eebf747` |
+| [cdl5Device](https://github.com/Lateef-ZHOU/cdl5Device) | `Lidar.Cdl5` | `Cdl5Module`（UDP） | `1351a2c87fec744b0e2c6746e94b467c05e894a6` |
 | [TCM232Device](https://github.com/Lateef-ZHOU/TCM232Device) | `Lidar.Tcm232` | `Tcm232UdpModule`（另有串口 `Tcm232Module`） | `ecd5c9620155cafdc4c94a97b5b832f83dfc40e8` |
 
 每仓同时维护具体后端、型号 Collector/协议/处理逻辑、页面及控制区。SqafDevice 包含 Pelco-D 适配；LidarQDevice 共用模板但输出两个不同设备类型；SimCardDevice 保留历史窗口、随机序列和 SimCardWire 成帧，纯数学仍来自 Algorithm。
@@ -69,7 +69,7 @@ CDL5 是完整 DAQ 族成员，沿用 Collector、锁、重试、消费和取消
 | [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `4dfa8b4ff222414fd041d3c05eac3f24459604db` |
 | [UICore](https://github.com/Lateef-ZHOU/UICore) | `ac88c0c9fd037f2e2a62c62d033b05cf1814adfa` |
 | [ChartCore](https://github.com/Lateef-ZHOU/ChartCore) | `903d72c4448eb0999d9da9c9c6d49a8206ca8b48` |
-| [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `db8e54b99f4141b82e1dfec82209d42b2c12d756` |
+| [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `fd02f360ed6a9146851720e9ed77bb6f62e51b31` |
 
 现行值以对应 CMake 声明为准。各库的许可与验证入口以对应仓库为准。Qt 由消费环境提供，官邸界面基线为 Qt 6.11.2；硬件官邸的 Windows CI 使用显式启用的预装依赖 runner，不自动安装/分发 Npcap。
 

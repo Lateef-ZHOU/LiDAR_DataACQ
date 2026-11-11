@@ -86,7 +86,7 @@ int main(int argc, char **argv)
         for (int g = 0; g < gimbals.count(); ++g)
             if (turns.at(g) != gimbals.at(g)) return 11;
     }
-    if (!dynamic_cast<DAQFamily *>(cdl5) || Cdl5Collector::create({1})->settled()) return 12;
+    if (!dynamic_cast<DAQFamily *>(cdl5) || std::make_shared<Cdl5Collector>(*cdl5->paramsFor(1, std::nullopt, std::nullopt, {}, false))->settled()) return 12;
     for (int channel = 0; channel < 3; ++channel) {
         auto *radial = cdlPage->findChild<QObject *>(QString("radialADC%1").arg(channel));
         auto *barbs = cdlPage->findChild<WindBarbItem *>(QString("barbsADC%1").arg(channel));
