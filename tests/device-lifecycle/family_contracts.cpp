@@ -2,8 +2,8 @@
 #include "DAQDevice.h"
 #include "GMBDevice.h"
 #include <type_traits>
-static_assert(!std::derived_from<DAQDeviceBase, QObject>);
-static_assert(!std::derived_from<GMBDeviceBase, QObject>);
-static_assert(!std::derived_from<DAQDeviceBase, DeviceBase>);
-static_assert(!std::derived_from<GMBDeviceBase, DeviceBase>);
-static_assert(std::is_abstract_v<DAQDeviceBase> && std::is_abstract_v<GMBDeviceBase>);
+static_assert(!std::derived_from<DAQFamily, QObject>);
+static_assert(!std::derived_from<GMBFamily, QObject>);
+static_assert(!std::derived_from<DAQFamily, DeviceBase>);
+static_assert(!std::derived_from<GMBFamily, DeviceBase>);
+static_assert(std::is_abstract_v<DAQFamily> && std::is_abstract_v<GMBFamily>);

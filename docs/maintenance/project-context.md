@@ -42,7 +42,7 @@
 
 ## 官邸分仓前的接口收尾（2026-10-26 用户定）
 
-- 每个具体后端保留 final，通过自身 `qmlAttachedProperties(owner)` 由 Qt 附加对象机制按页面创建并缓存。QML 官邸持有精确类型只读引用，QObject parent 为页面；没有中央工厂、全局设备名单或额外所有权缓存。设备页面仅借出只读 GMBDeviceBase / DAQDeviceBase 的 `family` 引用供接入，不要求使用者认识具体页面类型。
+- 每个具体后端保留 final，通过自身 `qmlAttachedProperties(owner)` 由 Qt 附加对象机制按页面创建并缓存。QML 官邸持有精确类型只读引用，QObject parent 为页面；没有中央工厂、全局设备名单或额外所有权缓存。设备页面仅借出只读 GMBFamily / DAQFamily 的 `family` 引用供接入，不要求使用者认识具体页面类型。
 - 任务官邸独持累积时间、停稳、运动速度、世界角与保存设置，启动时固定快照，经族基 collectorFor 创建只读请求。任务不读取设备页设置、不计算所有卡的输入范围交集，也不在 C++ 缓存表单。参考任务输入为累积 1..3600 s、两轴任务速度 0.1..360 °/s（默认 10）；型号仍负责既有协议检查、量化或钳制，不携速度的定位协议不使用该参数。
 - TaskBase 登记族对象身份；撤单走锁/完成链，QObject 销毁通知移除登记，不保留设备页面映射；预览通过族的只读 withinTravel 与 mounting 查询，绝不创建 Collector。三个具体计划页、运行协程及本轮锁/取消/消费链保持独立。
 - TaskCore 的核心仍只需 Qt Core。AcqSaver 作为 DAQ 附加目标 Lidar::DAQSaving；TaskBase 作为 Lidar::TaskSupport；共用设置、运行控制、预览与族专用面板作为 Lidar::TaskUI。附加目标默认关闭，是可选参考实现，不要求其他任务官邸继承。保存路径、格式、独立线程与不排空策略保持。
@@ -133,7 +133,7 @@ DAQ 的生成入口同样命名为 collectorFor(accumSec, context)，与 GMB 统
 
 ### DAQ 启动参数与界面边界（2026-10-23 用户定）
 
-DAQDeviceBase 不再提供 prepare、accumMin 或 accumMax；具体官邸生成 acquisitionParameters 值，DAQControl 创建时接收，任务 QML 对已登记各卡取范围交集。界面约束不代替协议约束：国实、国耀、虚拟 Collector 在构造时将累积时间钳入型号范围，makeSelf 保留实际值。国实只用于看门狗，固定双包不变；国耀 buildStart 返回 AA 01 和大端 uint16 秒数，与手动下发共用编码。每次 begin 发参是软件路径变更，实卡重复设置的效果和首帧参数生效时刻仍待接机确认，不声称参数设置会重启一帧。
+DAQFamily 不再提供 prepare、accumMin 或 accumMax；具体官邸生成 acquisitionParameters 值，DAQControl 创建时接收，任务 QML 对已登记各卡取范围交集。界面约束不代替协议约束：国实、国耀、虚拟 Collector 在构造时将累积时间钳入型号范围，makeSelf 保留实际值。国实只用于看门狗，固定双包不变；国耀 buildStart 返回 AA 01 和大端 uint16 秒数，与手动下发共用编码。每次 begin 发参是软件路径变更，实卡重复设置的效果和首帧参数生效时刻仍待接机确认，不声称参数设置会重启一帧。
 
 DAQModule.qml 独持单卡累积时间、保存开关和目录 url，DAQControl 编辑官邸的同一份状态；控件不另存，C++ 也不缓存。型号 acquisitionParameters 仅交范围、默认累积值和当前工作目录的初始 URL，原默认目录不变。开始按钮调用 startTest(accumSec, save, folder)，后端在启用保存时校验非空本地 URL、转换 QDir，然后把累积秒数及可选目录按值交入协程；后续编辑只影响下一次启动。界面直接显示文件 URL，不拆解百分号编码，旧 saveDirText 与所有设置属性/写口/通知已删。国耀手动下发同样显式接收 sendParams(accumSec)，仍由协议层钳制并编码。设置变更日志由 QML 官邸发出，启动失败由实际检查层记录。单卡停止只保留公开 cancelTest()，函数体直接 testCoro_.reset()；空槽、已结束及运行中协程都走同一入口，不增加状态判断。QML 停止按钮调用 cancelTest 并记录操作日志，预析构使用同一取消逻辑；末端仅通过同名槽接入 Qt 元对象，旧 stopTest/onTestStop 删除。任务设置也已迁入各自 QML 官邸，见前述启动边界。onConsume 仍在具体构造函数直接接 worker。
 
@@ -175,7 +175,7 @@ makeSelf 的并发前提是实现只读不可变配置、不访问 worker 正在
 
 看门狗仅在 timeoutMs() > 0 时启用，非正值（包括 NoWatchdogMs）均不设表。重试通过 makeSelf、CAS 替换和 buildStart 开始新尝试，不发送 buildStop；停机命令仍只在撤单路径发送。命令表是否为空不决定是否启用看门狗，不以常发流等型号特征推断该策略。
 
-国耀 Collector/Device/处理工厂 以几何配置为模板参数，450×200 和 640×128 是不同类型，UDP 长度和包数由配置派生。需要 Q_OBJECT 的设备使用非模板末端类声明信号和属性，模板保留共享流程。三种云台分别使用带型号标签的 TypedGMBCollector，共享到位/驻留实现与 target()/measured() 读口，仍可进入同一个 GMBDeviceBase 接口。混合采集名单继续使用族基，不限制采集卡组合。
+国耀 Collector/Device/处理工厂 以几何配置为模板参数，450×200 和 640×128 是不同类型，UDP 长度和包数由配置派生。需要 Q_OBJECT 的设备使用非模板末端类声明信号和属性，模板保留共享流程。三种云台分别使用带型号标签的 TypedGMBCollector，共享到位/驻留实现与 target()/measured() 读口，仍可进入同一个 GMBFamily 接口。混合采集名单继续使用族基，不限制采集卡组合。
 
 收包线程先执行 `onStream`，再尝试给当前收集器喂料。因此云台空闲时仍更新角度。完成结果要以原子比较交换确认它仍是当前一轮，旧轮迟到结果不会完成新轮；完成回调回到主线程。普通停止则撤掉运行槽位、发送停止指令并以空结果通知等待者。撤单不以 isOpen 预判：始终将 buildStop 命令交给 Handle，连接或发送失败由 Handle 报告，并继续以空结果通知等待者。预析构进入 Handle.stop 时先同步撤单并发送，随后才促断等待；已撤销的运行槽不会再次发送。空命令表仍不发送、不报失败。Device 的 onStream 是必传回调：DAQ 原样交回字节，GMB 解码并返回位形，型号级 decodeStream 保持纯虚。
 

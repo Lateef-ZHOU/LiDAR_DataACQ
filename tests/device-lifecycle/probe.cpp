@@ -44,8 +44,8 @@ struct DeviceFixture : QObject
     LidarQ450x200Device q450{nullptr};
     LidarQ640x128Device q640{nullptr};
     SimCardDevice sim{gimbals()};
-    std::vector<std::reference_wrapper<GMBDeviceBase>> gimbals() { return {sqaf, mczt, simGimbal}; }
-    std::vector<std::reference_wrapper<DAQDeviceBase>> cards() { return {hfnl, q450, q640, sim}; }
+    std::vector<std::reference_wrapper<GMBFamily>> gimbals() { return {sqaf, mczt, simGimbal}; }
+    std::vector<std::reference_wrapper<DAQFamily>> cards() { return {hfnl, q450, q640, sim}; }
 };
 
 // 用确定性屏障卡住回调，避免靠睡眠碰运气重现退出竞态。
@@ -938,8 +938,8 @@ void sourceTypeChecks()
     checkFactory.template operator()<LidarQ640x128Collector>();
     checkFactory.template operator()<SimCardCollector>();
     // 两族 begin 都只收请求参数、由模板层造本型号 Collector，结构上不存在型号错配。
-    static_assert(requires(DAQDeviceBase &d, const DAQParameters &p) { d.begin(p, DoneFn<DAQCollector>{}, {}); });
-    static_assert(requires(GMBDeviceBase &g, const GMBMoveParameters &p) { g.begin(p, DoneFn<GMBCollector>{}, {}); });
+    static_assert(requires(DAQFamily &d, const DAQParameters &p) { d.begin(p, DoneFn<DAQCollector>{}, {}); });
+    static_assert(requires(GMBFamily &g, const GMBMoveParameters &p) { g.begin(p, DoneFn<GMBCollector>{}, {}); });
 }
 
 // 在线替换只由准入权限决定；未完成的旧请求不交付，定时策略完全取新请求。
@@ -1096,7 +1096,7 @@ DeviceCoro GroupAudit::run(LockRequest, RoutingDAQ &a, RoutingDAQ &b)
     const auto lock = co_await HeldLock{};
     require(lock != nullptr, "pair lock failed");
     requestLock = lock;
-    using Wait = RunAwaiter<DAQDeviceBase>;
+    using Wait = RunAwaiter<DAQFamily>;
     const auto frames = co_await Wait(lock, Wait::Orders{{a, DAQParameters{1, {}, {}, "A", false}},
                                                         {b, DAQParameters{1, {}, {}, "B", false}}});
     returned = true;
@@ -1149,8 +1149,8 @@ static_assert(!std::is_copy_constructible_v<DeviceCoro> && !std::is_move_constru
 template <typename T>
 constexpr bool fixedAwaiterIdentity = !std::is_copy_constructible_v<T> && !std::is_move_constructible_v<T>
     && !std::is_copy_assignable_v<T> && !std::is_move_assignable_v<T>;
-static_assert(fixedAwaiterIdentity<RunAwaiter<DAQDeviceBase>>);
-static_assert(fixedAwaiterIdentity<RunAwaiter<GMBDeviceBase>>);
+static_assert(fixedAwaiterIdentity<RunAwaiter<DAQFamily>>);
+static_assert(fixedAwaiterIdentity<RunAwaiter<GMBFamily>>);
 
 void weakWaitLifetime()
 {
@@ -1192,14 +1192,14 @@ struct CoroContractAudit
     std::weak_ptr<const DeviceLock> requestLock;
     std::vector<std::shared_ptr<const DAQCollector>> results;
 
-    DeviceCoro run(LockRequest request, RunAwaiter<DAQDeviceBase>::Orders orders)
+    DeviceCoro run(LockRequest request, RunAwaiter<DAQFamily>::Orders orders)
     {
         require(request.devs.empty() && request.holder.isEmpty(), "promise retained a duplicate lock request");
         const auto lock = co_await HeldLock{};
         if (!lock) { ++returns; co_return; }
         require(lock->holder() == QStringLiteral("coro contracts"), "moved request lost its holder name");
         requestLock = lock;
-        const auto frames = co_await RunAwaiter<DAQDeviceBase>(lock, std::move(orders));
+        const auto frames = co_await RunAwaiter<DAQFamily>(lock, std::move(orders));
         ++returns;
         success = !frames.empty();
         for (const auto &frame : frames) results.push_back(frame.result);
@@ -1219,7 +1219,7 @@ struct SingleAwaiterAudit
         const auto lock = co_await held;
         require(lock && lock.use_count() == 3, "HeldLock retained an extra lock share after handoff");
         requestLock = lock;
-        const auto frames = co_await RunAwaiter<DAQDeviceBase>(lock, card, std::move(request));
+        const auto frames = co_await RunAwaiter<DAQFamily>(lock, card, std::move(request));
         ++returns;
         success = !frames.empty();
         if (success)
@@ -1358,7 +1358,7 @@ void coroutineContracts()
         RoutingDAQ card(consumed);
         require(card.open(ProbeParams{state}) && spinUntil([&] { return card.device().isOpen(); }), "coro fixture did not open");
         CoroContractAudit audit;
-        RunAwaiter<DAQDeviceBase>::Orders orders;
+        RunAwaiter<DAQFamily>::Orders orders;
         if (mode != 2) orders.push_back({card, DAQParameters{1, {}}});
         auto group = std::unique_ptr<DeviceCoro>(new DeviceCoro(
             audit.run(LockRequest{QStringLiteral("coro contracts"), {card.device()}}, std::move(orders))));
@@ -1416,7 +1416,7 @@ void coroutineContracts()
 
 void nullCollectorCleanup()
 {
-    using Wait = RunAwaiter<DAQDeviceBase>;
+    using Wait = RunAwaiter<DAQFamily>;
     // 单个不合型号的请求、先启动 A 再拒收 B、先拒收 B 因而不启动 A。
     for (int mode = 0; mode < 3; ++mode)
     {
@@ -1437,7 +1437,7 @@ void nullCollectorCleanup()
         }
         NullCollectorAudit audit;
         {
-            DeviceCoro group(audit.run<DAQDeviceBase>(LockRequest{"null collector", {a.device(), b.device()}}, std::move(orders)));
+            DeviceCoro group(audit.run<DAQFamily>(LockRequest{"null collector", {a.device(), b.device()}}, std::move(orders)));
             require(group.done() && audit.returns == 1 && !audit.success,
                     "null collector rejection did not return failure exactly once");
             require(!a.device().holder().has_value() && !b.device().holder().has_value(), "null collector rejection retained locks");
@@ -1455,7 +1455,7 @@ void nullCollectorCleanup()
     require(gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault)
                 && spinUntil([&] { return gimbal.device().isOpen(); }), "null gimbal fixture failed to open");
     NullCollectorAudit gimbalAudit;
-    DeviceCoro movement(gimbalAudit.run<GMBDeviceBase>(LockRequest{"null gimbal", {gimbal.device()}}, {{gimbal, GMBMoveParameters{PanTiltModel(0, -45), {}, {}}}}));
+    DeviceCoro movement(gimbalAudit.run<GMBFamily>(LockRequest{"null gimbal", {gimbal.device()}}, {{gimbal, GMBMoveParameters{PanTiltModel(0, -45), {}, {}}}}));
     require(movement.done() && gimbalAudit.returns == 1 && !gimbalAudit.success && !gimbal.device().holder().has_value(),
             "null gimbal collector did not reject and release its lock");
 
@@ -1473,7 +1473,7 @@ void nullCollectorCleanup()
     }, owner), "foreign lock fixture failed to start");
     NullCollectorAudit foreignAudit;
     {
-        DeviceCoro rejected(foreignAudit.run<DAQDeviceBase>(LockRequest{"other owner", {b.device()}}, {{a, {}}}));
+        DeviceCoro rejected(foreignAudit.run<DAQFamily>(LockRequest{"other owner", {b.device()}}, {{a, {}}}));
         require(rejected.done() && foreignAudit.returns == 1 && !foreignAudit.success,
                 "foreign null request failed to return rejection");
     }
@@ -1708,7 +1708,7 @@ void lockHolderOwnership()
 void mountingLockChecks()
 {
     SimGimbalDevice gimbal{nullptr};
-    GMBDeviceBase &family = gimbal;
+    GMBFamily &family = gimbal;
     const DeviceBase &device = family.device();
     const auto owner = std::make_shared<DeviceLock>(QStringLiteral("mounting test"));
     const auto other = std::make_shared<DeviceLock>(QStringLiteral("other task"));
@@ -1812,9 +1812,9 @@ void taskPreflight()
         task->addGimbal(&gimbal); task->addCard(&card);
         SimGimbalDevice unknownMount(nullptr);
         RoutingDAQ unknownCard(std::make_shared<ConsumeAudit>());
-        static_assert(!std::is_convertible_v<QObject *, GMBDeviceBase *>);
-        static_assert(!std::is_convertible_v<DAQDeviceBase *, GMBDeviceBase *>);
-        static_assert(!std::is_convertible_v<GMBDeviceBase *, DAQDeviceBase *>);
+        static_assert(!std::is_convertible_v<QObject *, GMBFamily *>);
+        static_assert(!std::is_convertible_v<DAQFamily *, GMBFamily *>);
+        static_assert(!std::is_convertible_v<GMBFamily *, DAQFamily *>);
         const QList<double> valid(task->beamCount(), 180.0);
         // 云台族基不是 QObject：任务以设备对象入参，在 C++ 内交叉转换验族。
         const auto attempt = [&](QObject *mount, QList<QObject *> cards, int hold, bool save, QUrl folder) {
