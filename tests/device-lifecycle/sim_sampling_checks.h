@@ -151,7 +151,7 @@ inline void samplingShutdownAndStaleFrame()
     require(spinUntil([&] { return entered.available() > 0; }), "worker did not reach delivery barrier");
     // 旧结果已经算好但尚未喂斗，主线程取消并开始新一轮；旧结果随后必须被新斗拒绝。
     require(handle->send(active->buildStop().first()), "in-flight cancel failed");
-    auto retry = active->makeSelf(); receiving.store(retry);
+    auto retry = std::make_shared<SimCardCollector>(active->parameters); receiving.store(retry);
     require(handle->send(retry->buildStart().first()), "in-flight retry failed");
     std::jthread unblock([&] { QThread::msleep(60); release.release(); });
     QElapsedTimer elapsed; elapsed.start();

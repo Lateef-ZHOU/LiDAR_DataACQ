@@ -1,5 +1,7 @@
 # 协作与设计约束
 
+2026-11-11 用户定：参数模板下放到 RunBase：Collector<FeedT, ParamsT> 持有公开的 const ParamsT parameters；CollectorLike 要求能由 const Params& 构造；删除所有 makeSelf，看门狗重试以 std::make_shared<CollectorT>(旧斗->parameters) 另造新斗。两族收集器删除各自的 parameters_ 与 parameters() 读口。
+
 2026-11-11 用户定：原则修正：“代客解引用害人害己”的说法作废，改为“谁消费谁判断”——数据有效性由它的消费者判断，而消费者不一定是最终业务方。Device 是 onStream 结果的消费者，在 onData 判空（空即这口不进料）；Collector::feed / onFeed 改收 const FeedT&，只收有效的一口。Device::start 对空收集器份额判空同属此例。此前引用该说法的旧条目以本条为准。
 
 2026-11-11 用户定：GMBMoveParameters 改名 GMBParameters；云台到位判据改为须连续在圈内：距离大于容差即清空起点与末次时刻、重新计时，落在容差边界上算在圈内。

@@ -209,18 +209,18 @@ private:
     std::vector<PcapParams> opened_;
 };
 
-class ProbeCollector final : public Collector<QByteArray>
+// 探针请求：只带本次的停机命令表。
+struct ProbeRequest { QList<QByteArray> stopCommands; };
+class ProbeCollector final : public Collector<QByteArray, ProbeRequest>
 {
 public:
-    explicit ProbeCollector(QList<QByteArray> stopCommands = {}) : stopCommands_(std::move(stopCommands)) {}
-    std::shared_ptr<ProbeCollector> makeSelf() const { return std::make_shared<ProbeCollector>(stopCommands_); }
+    explicit ProbeCollector(const ProbeRequest &request = {}) : Collector(request) {}
     bool settled() const override { return false; }
     QList<QByteArray> buildStart() const override { return {}; }
-    QList<QByteArray> buildStop() const override { return stopCommands_; }
+    QList<QByteArray> buildStop() const override { return parameters.stopCommands; }
     int timeoutMs() const override { return 0; }
 private:
     void onFeed(const QByteArray &, RxTime) override {}
-    const QList<QByteArray> stopCommands_;
 };
 
 // 机制探针：收包钩子转给所属 ProbeDevice 交入的测试闭包，以观测回调与析构的先后。
@@ -636,12 +636,12 @@ struct FeedGate { QSemaphore entered, proceed; };
 class RoutingCollector final : public DAQCollector
 {
 public:
-    explicit RoutingCollector(const DAQParameters &parameters) : RoutingCollector(NoWatchdogMs, parameters) {}
-    RoutingCollector(int timeout, const DAQParameters &parameters, std::shared_ptr<FeedGate> gate = {})
-        : DAQCollector(parameters, 1.55e-6), accumulation(parameters.accumSec), timeout_(timeout), gate_(std::move(gate)) {}
-    const int accumulation;
-    std::shared_ptr<RoutingCollector> makeSelf() const
-    { return std::make_shared<RoutingCollector>(timeout_, parameters(), gate_); }
+    // 看门狗重试只按参数另造新斗，故机制专项的时限与进料闸门由 RoutingSetting 在作用域内设定：
+    // 设定期间造出的首斗与重试斗读同一份设定，离开作用域恢复默认（不设表、无闸门）。
+    inline static int timeoutSetting = NoWatchdogMs;
+    inline static std::shared_ptr<FeedGate> gateSetting;
+    explicit RoutingCollector(const DAQParameters &parameters)
+        : DAQCollector(parameters, 1.55e-6), timeout_(timeoutSetting), gate_(gateSetting) {}
     const QByteArray &constFrame() const { return buf_; }
     QList<QByteArray> buildStart() const override { return {QByteArray("start")}; }
     QList<QByteArray> buildStop() const override { return {QByteArray("stop")}; }
@@ -663,64 +663,54 @@ private:
 };
 Q_DECLARE_METATYPE(std::shared_ptr<const RoutingCollector>)
 
-class WrongFactory : public DAQCollector
+struct RoutingSetting
 {
-public:
-    std::shared_ptr<DAQCollector> makeSelf() const;
+    RoutingSetting() = default;
+    RoutingSetting(const RoutingSetting &) = delete;
+    RoutingSetting &operator=(const RoutingSetting &) = delete;
+    ~RoutingSetting() { RoutingCollector::timeoutSetting = NoWatchdogMs; RoutingCollector::gateSetting.reset(); }
+    // 设定后造一只首斗；看门狗重试另造的新斗沿用同一设定。
+    std::shared_ptr<RoutingCollector> make(const int timeout, const DAQParameters &parameters, std::shared_ptr<FeedGate> gate = {}) const
+    {
+        RoutingCollector::timeoutSetting = timeout;
+        RoutingCollector::gateSetting = std::move(gate);
+        return std::make_shared<RoutingCollector>(parameters);
+    }
 };
-// 接入约束检查实际声明来源：正常继承及 using 均可，同名隐藏和追加重载不可。
+
+// 接入约束检查实际声明来源：正常继承及 using 均可，同名隐藏和追加重载不可；且必须能由本族参数构造。
 struct InheritedFeed : DAQCollector
 {
-    std::shared_ptr<InheritedFeed> makeSelf() const;
+    explicit InheritedFeed(const DAQParameters &);
+    QList<QByteArray> buildStart() const override;
+    int timeoutMs() const override;
+private:
+    std::optional<std::vector<DAQChannel>> assemble(QByteArrayView, RxTime) override;
 };
 struct UsingFeed : InheritedFeed
 {
+    using InheritedFeed::InheritedFeed;
     using InheritedFeed::feed;
-    std::shared_ptr<UsingFeed> makeSelf() const;
 };
 struct HiddenFeed : InheritedFeed
 {
+    using InheritedFeed::InheritedFeed;
     bool feed(const QByteArray &, RxTime);
-    std::shared_ptr<HiddenFeed> makeSelf() const;
 };
 struct OverloadedFeed : InheritedFeed
 {
+    using InheritedFeed::InheritedFeed;
     using InheritedFeed::feed;
     bool feed(QByteArray &&, RxTime);
-    std::shared_ptr<OverloadedFeed> makeSelf() const;
+};
+struct MissingConstructor : InheritedFeed
+{
+    MissingConstructor();
 };
 static_assert(CollectorLike<InheritedFeed> && CollectorLike<UsingFeed>);
 static_assert(!CollectorLike<HiddenFeed> && !CollectorLike<OverloadedFeed>);
 static_assert(!CollectorLike<int>);
-static_assert(!DAQCollectorLike<WrongFactory>);
-// 静态工厂必须按本族参数调用，并精确交出可写自身；makeSelf 仍单独检查。
-struct MissingFactory : DAQCollector
-{
-    std::shared_ptr<MissingFactory> makeSelf() const;
-};
-struct MemberFactory : DAQCollector
-{
-    std::shared_ptr<MemberFactory> makeSelf() const;
-    std::shared_ptr<MemberFactory> create(const DAQParameters &);
-};
-struct ConstFactory : DAQCollector
-{
-    std::shared_ptr<ConstFactory> makeSelf() const;
-    static std::shared_ptr<const ConstFactory> create(const DAQParameters &);
-};
-struct ForeignFactory : DAQCollector
-{
-    std::shared_ptr<ForeignFactory> makeSelf() const;
-    static std::shared_ptr<DAQCollector> create(const DAQParameters &);
-};
-struct WrongFactoryArguments : DAQCollector
-{
-    std::shared_ptr<WrongFactoryArguments> makeSelf() const;
-    static std::shared_ptr<WrongFactoryArguments> create();
-};
-static_assert(!DAQCollectorLike<MissingFactory> && !DAQCollectorLike<MemberFactory>);
-static_assert(!DAQCollectorLike<ConstFactory> && !DAQCollectorLike<ForeignFactory>);
-static_assert(!DAQCollectorLike<WrongFactoryArguments>);
+static_assert(!DAQCollectorLike<DAQCollector> && !DAQCollectorLike<MissingConstructor>);
 static_assert(DAQCollectorLike<RoutingCollector>);
 static_assert(DAQCollectorLike<HfnlCollector> && DAQCollectorLike<SimCardCollector>);
 static_assert(DAQCollectorLike<LidarQ450x200Collector> && DAQCollectorLike<LidarQ640x128Collector>);
@@ -857,9 +847,9 @@ void acquisitionStartAndSaveSnapshot()
             acquire(state->afterData);
             require(spinUntil([&] { return audit->snapshot().size() == count + 1; }), "test frame not consumed");
             const auto frame = audit->snapshot().back();
-            require(frame->accumulation == expectedAccumulation && frame->parameters().sessionDir == expectedSession
-                    && frame->parameters().saveRoot.has_value() == save
-                    && (!save || QUrl::fromLocalFile(frame->parameters().saveRoot->absolutePath()) == expectedDirectory),
+            require(frame->parameters.accumSec == expectedAccumulation && frame->parameters.sessionDir == expectedSession
+                    && frame->parameters.saveRoot.has_value() == save
+                    && (!save || QUrl::fromLocalFile(frame->parameters.saveRoot->absolutePath()) == expectedDirectory),
                     "test loop did not retain clicked accumulation and save snapshot");
         }
         card.cancelTest();
@@ -923,18 +913,18 @@ void retiringBorrowedDevice()
 
 void sourceTypeChecks()
 {
-    // 型号公开构造按请求参数造出完整、可写、带上下文的新斗；makeSelf 另造独立的重试斗。
+    // 型号公开构造按请求参数造出完整、可写、带上下文的新斗；看门狗以同一参数另造独立的重试斗。
     const auto checkFactory = []<typename C>() {
         const auto context = daqParams(0, WorldModel(10, 20), QDir("."), QStringLiteral("factory-context"), true);
         const auto frame = std::make_shared<C>(daqParams(3, context.pose, context.saveRoot, context.sessionDir, context.sync));
         require(frame && !frame->settled(), "family factory did not return a fresh collector");
-        const auto &received = frame->parameters();
+        const auto &received = frame->parameters;
         require(received.pose && received.pose->azimuth() == 10 && received.pose->elevation() == 20
                 && received.saveRoot == context.saveRoot && received.sessionDir == context.sessionDir && received.sync,
                 "family factory lost acquisition context");
-        const auto runtime = frame->makeSelf();
+        const auto runtime = std::make_shared<C>(frame->parameters);
         require(runtime && runtime.get() != frame.get() && !runtime->settled()
-                && runtime->parameters().sessionDir == context.sessionDir,
+                && runtime->parameters.sessionDir == context.sessionDir,
                 "family factory could not create an independent retry collector");
     };
     checkFactory.template operator()<HfnlCollector>();
@@ -964,7 +954,8 @@ void onlineReplacement()
     const auto lock = std::make_shared<DeviceLock>(QStringLiteral("replacement"));
     const auto other = std::make_shared<DeviceLock>(QStringLiteral("other"));
     require(core.tryLock(lock), "replacement lock failed");
-    const auto proto = [](int ms) { return std::make_shared<RoutingCollector>(ms, daqParams()); };
+    const RoutingSetting routing;
+    const auto proto = [&](int ms) { return routing.make(ms, daqParams()); };
     int oldDone = 0, nextDone = 0;
     require(core.start(proto(200), [&](auto) { ++oldDone; }, lock), "first request failed");
     require(!core.start(NoCollector{}, [](auto) {}, other) && failure.contains(QStringLiteral("占用")), "foreign lock bypassed admission");
@@ -998,6 +989,7 @@ void onlineReplacement()
 
 void oldCompletionWatchdog(bool timedNext, bool stopBeforeNext)
 {
+    const RoutingSetting routing;
     auto state = std::make_shared<ProbeState>();
     state->waitData = true;
     auto audit = std::make_shared<ConsumeAudit>();
@@ -1009,14 +1001,14 @@ void oldCompletionWatchdog(bool timedNext, bool stopBeforeNext)
         ++submitted;
     });
     const auto context = daqParams(0, WorldModel(10, 20), QDir("."), "old-completed-frame", true);
-    require(device.start(std::make_shared<RoutingCollector>(timedNext ? 1000 : 30, context), [&](auto frame) {
+    require(device.start(routing.make(timedNext ? 1000 : 30, context), [&](auto frame) {
         require(frame && submitted == 1, "completion preceded onConsume"); ++done;
     }, {}), "old run failed");
     state->allowData.release();
     acquire(state->afterData); // 完成已排队，GUI 尚未执行。
     require(submitted == 0 && done == 0, "completion did not cross GUI queue");
     if (stopBeforeNext) device.stop({});
-    require(device.start(std::make_shared<RoutingCollector>(timedNext ? 30 : NoWatchdogMs, daqParams()), [](auto) {}, {}), "new run failed");
+    require(device.start(routing.make(timedNext ? 30 : NoWatchdogMs, daqParams()), [](auto) {}, {}), "new run failed");
     require(spinUntil([&] { return done == 1 && audit->snapshot().size() == 1; }), "completed frame lost on restart");
     if (timedNext)
         require(spinUntil([&] { return state->starts >= 3; }), "old completion stopped new watchdog");
@@ -1027,9 +1019,9 @@ void oldCompletionWatchdog(bool timedNext, bool stopBeforeNext)
         require(state->starts == 2, "old timer retried a no-watchdog run");
     }
     const auto frames = audit->snapshot();
-    require(frames[0]->parameters().sessionDir == context.sessionDir && frames[0]->parameters().sync
-            && frames[0]->parameters().pose && frames[0]->parameters().saveRoot && frames[0]->constFrame() == "frame",
-            "makeSelf lost frame context or payload");
+    require(frames[0]->parameters.sessionDir == context.sessionDir && frames[0]->parameters.sync
+            && frames[0]->parameters.pose && frames[0]->parameters.saveRoot && frames[0]->constFrame() == "frame",
+            "retry lost frame context or payload");
     device.stop({});
     QCoreApplication::processEvents();
     require(submitted == 1 && audit->snapshot().size() == 1, "unfinished run consumed or completed frame duplicated");
@@ -1037,6 +1029,7 @@ void oldCompletionWatchdog(bool timedNext, bool stopBeforeNext)
 
 void queuedCompletionsWatchdog()
 {
+    const RoutingSetting routing;
     auto state = std::make_shared<ProbeState>();
     state->waitData = true;
     state->repeatData = true;
@@ -1048,13 +1041,13 @@ void queuedCompletionsWatchdog()
     for (int i = 0; i < 2; ++i)
     {
         const auto context = daqParams(0, std::nullopt, std::nullopt, QString::number(i));
-        require(device.start(std::make_shared<RoutingCollector>(1000, context), [&, i](auto frame) {
+        require(device.start(routing.make(1000, context), [&, i](auto frame) {
             require(frame && submitted == i + 1 && done == i,
                     "queued frames were lost, duplicated or notified before consumption");
             ++done;
             // 两次收包均已完成，首条消息见空槽；随后在完成回调中启动第三次采集。
             if (i == 0)
-                require(device.start(std::make_shared<RoutingCollector>(30, daqParams()), [](auto) {}, {}),
+                require(device.start(routing.make(30, daqParams()), [](auto) {}, {}),
                         "completion callback could not start the next run");
         }, {}), "queued completion begin failed");
         state->allowData.release();
@@ -1068,21 +1061,22 @@ void queuedCompletionsWatchdog()
     QCoreApplication::processEvents();
     const auto frames = audit->snapshot();
     require(submitted == 2 && done == 2 && frames.size() == 2
-            && frames[0]->parameters().sessionDir == "0" && frames[1]->parameters().sessionDir == "1",
+            && frames[0]->parameters.sessionDir == "0" && frames[1]->parameters.sessionDir == "1",
             "queued completions lost identity or consumed an unfinished retry");
 }
 
 void staleAttemptDoesNotConsume(bool replaceOnline = false)
 {
+    const RoutingSetting routing;
     auto state = std::make_shared<ProbeState>(); state->waitData = true;
     auto audit = std::make_shared<ConsumeAudit>();
     auto gate = std::make_shared<FeedGate>();
     RoutingDAQ device(audit);
     require(device.open(ProbeParams{state}) && spinUntil([&] { return device.device().isOpen(); }), "stale attempt open failed");
-    require(device.start(std::make_shared<RoutingCollector>(30, daqParams(), gate), [](auto) {}, {}), "stale attempt begin failed");
+    require(device.start(routing.make(30, daqParams(), gate), [](auto) {}, {}), "stale attempt begin failed");
     state->allowData.release(); acquire(gate->entered);
     if (replaceOnline)
-        require(device.start(std::make_shared<RoutingCollector>(NoWatchdogMs, daqParams()), [](auto) {}, {}), "online replacement of blocked attempt failed");
+        require(device.start(routing.make(NoWatchdogMs, daqParams()), [](auto) {}, {}), "online replacement of blocked attempt failed");
     else
         require(spinUntil([&] { return state->starts >= 2; }), "watchdog did not replace blocked attempt");
     gate->proceed.release(); acquire(state->afterData);
@@ -1513,7 +1507,7 @@ void teardownSendFailures()
         require(device->device().open(ProbeParams{state}) && spinUntil([&] { return device->device().isOpen(); }), "teardown probe open failed");
         int canceled = 0;
         const auto done = [&](auto frame) { require(!frame, "failed stop returned a completed frame"); ++canceled; };
-        const auto proto = std::make_shared<ProbeCollector>(QList<QByteArray>{"stop"});
+        const auto proto = std::make_shared<ProbeCollector>(ProbeRequest{{"stop"}});
         require(device->device().start(proto, done, {}), "teardown probe start failed");
         logs.clear();
         if (mode == 0) state->sendSucceeds = false;
@@ -1535,6 +1529,7 @@ void teardownSendFailures()
 
 void synchronousConnectionCleanup(bool oldHasRun, bool replaceConnection)
 {
+    const RoutingSetting routing;
     auto audit = std::make_shared<ConsumeAudit>();
     int oldCanceled = 0, newCanceled = 0, oldRang = 0, newRang = 0;
     RoutingDAQ device(audit);
@@ -1553,7 +1548,7 @@ void synchronousConnectionCleanup(bool oldHasRun, bool replaceConnection)
     oldLock->arm([&] { ++oldRang; });
     require(device.device().tryLock(oldLock), "old task lock rejected");
     if (oldHasRun)
-        require(device.start(std::make_shared<RoutingCollector>(NoWatchdogMs, daqParams()), [&](auto frame) {
+        require(device.start(routing.make(NoWatchdogMs, daqParams()), [&](auto frame) {
             require(!frame && QThread::currentThread() == device.thread(), "close result not canceled on owner thread");
             ++oldCanceled;
         }, oldLock), "old task rejected");
@@ -1574,7 +1569,7 @@ void synchronousConnectionCleanup(bool oldHasRun, bool replaceConnection)
     auto newLock = std::make_shared<DeviceLock>(QStringLiteral("new task"));
     newLock->arm([&] { ++newRang; });
     require(device.device().tryLock(newLock), "new task lock rejected after queued cleanup");
-    require(device.start(std::make_shared<RoutingCollector>(30, daqParams()), [&](auto frame) {
+    require(device.start(routing.make(30, daqParams()), [&](auto frame) {
         require(!frame, "unfinished new task unexpectedly completed");
         ++newCanceled;
     }, newLock), "new task rejected after queued cleanup");
@@ -1589,6 +1584,7 @@ void synchronousConnectionCleanup(bool oldHasRun, bool replaceConnection)
 
 void reconnectBeforeQueuedStatus(bool timedNext)
 {
+    const RoutingSetting routing;
     // AboutToRelease 已同步处理；排队的旧 Released 不得撤销新单。
     auto audit = std::make_shared<ConsumeAudit>();
     int canceled = 0, rang = 0;
@@ -1607,7 +1603,7 @@ void reconnectBeforeQueuedStatus(bool timedNext)
     auto lock = std::make_shared<DeviceLock>(QStringLiteral("new task before old notification"));
     lock->arm([&] { ++rang; });
     require(device.device().tryLock(lock), "new connection not admitted before old notification");
-    require(device.start(std::make_shared<RoutingCollector>(timedNext ? 30 : NoWatchdogMs, daqParams()), [&](auto frame) {
+    require(device.start(routing.make(timedNext ? 30 : NoWatchdogMs, daqParams()), [&](auto frame) {
         require(!frame, "unfinished task unexpectedly completed");
         ++canceled;
     }, lock), "late-disconnect new task rejected");
@@ -1891,8 +1887,8 @@ void acquisitionTaskContext()
     receive->allowData.release(); acquire(receive->afterData);
     require(spinUntil([&] { return !task.running() && audit->snapshot().size() == 1; }), "task stop lost completed frame");
     const auto frame = audit->snapshot().front();
-    require(frame->parameters().pose && frame->parameters().saveRoot && !frame->parameters().sync
-            && frame->parameters().sessionDir == AcqSaver::sessionDir(task.startedAt(), card.objectName()),
+    require(frame->parameters.pose && frame->parameters.saveRoot && !frame->parameters.sync
+            && frame->parameters.sessionDir == AcqSaver::sessionDir(task.startedAt(), card.objectName()),
             "TaskBase did not snapshot consume context before acquisition");
 }
 
@@ -1961,12 +1957,12 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
         require(ab->snapshot().size() == i && acquired.size() == i + 1 && task.running(),
                 "task advanced before all cards completed");
         const auto frameA = aa->snapshot().back();
-        require(frameA->parameters().pose && frameA->parameters().saveRoot
-                && frameA->parameters().sync == syncs[i] && frameA->accumulation == 7
-                && frameA->parameters().saveRoot->absolutePath() == originalFolder, "A lost launch snapshot context");
-        require(PanTiltModel::distance(gimbal.gimbalOf(*frameA->parameters().pose),
+        require(frameA->parameters.pose && frameA->parameters.saveRoot
+                && frameA->parameters.sync == syncs[i] && frameA->parameters.accumSec == 7
+                && frameA->parameters.saveRoot->absolutePath() == originalFolder, "A lost launch snapshot context");
+        require(PanTiltModel::distance(gimbal.gimbalOf(*frameA->parameters.pose),
                                       PanTiltModel(expected[i], 0)) < 0.1, "wrong beam pose delivered to worker");
-        const QString currentSession = frameA->parameters().sessionDir.chopped(2); // 去掉 _A。
+        const QString currentSession = frameA->parameters.sessionDir.chopped(2); // 去掉 _A。
         if (i != 0 && syncs[i - 1])
         {
             require(currentSession != session && currentSession >= nextSessionMin && currentSession <= nextSessionMax,
@@ -1982,7 +1978,7 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
         }), "task did not advance after whole group completed");
         nextSessionMax = QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss");
         const auto frameB = ab->snapshot().back();
-        require(frameB->parameters().sync == syncs[i] && frameB->parameters().sessionDir == session + "_B",
+        require(frameB->parameters.sync == syncs[i] && frameB->parameters.sessionDir == session + "_B",
                 "cards disagree about sync or session");
     }
     if (std::is_same_v<Task, FixedTask>)
@@ -2015,10 +2011,10 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
         task.stop();
     require(spinUntil([&] { return !task.running() && aa->snapshot().size() == completed + 1; }),
             "cancel/failure lost completed A");
-    require(aa->snapshot().back()->accumulation == 11 && aa->snapshot().back()->parameters().saveRoot
-            && aa->snapshot().back()->parameters().saveRoot->absolutePath() == folder.toLocalFile(),
+    require(aa->snapshot().back()->parameters.accumSec == 11 && aa->snapshot().back()->parameters.saveRoot
+            && aa->snapshot().back()->parameters.saveRoot->absolutePath() == folder.toLocalFile(),
             "restart did not adopt the new accumulation and folder snapshot");
-    require(!aa->snapshot().back()->parameters().sync && ab->snapshot().size() == completed,
+    require(!aa->snapshot().back()->parameters.sync && ab->snapshot().size() == completed,
             "restart initial beam synced or unfinished B was consumed");
     require(a.device().holder() == std::nullopt && b.device().holder() == std::nullopt && gimbal.device().holder() == std::nullopt, "failure left device locks held");
     qInfo("PASS: task type %s, %zu beams, sync/session boundaries, lock rejection, cancel and restart",
@@ -2096,7 +2092,7 @@ void mcztParameterSnapshot()
     require(original && hasSpeedCodes(original->buildStart().front(), 123, 13), "speed quantization differs");
     const auto changed = mcztCollector(gimbal, target, hold, GMBParameters::Speeds{-100, 100});
     require(changed && hasSpeedCodes(changed->buildStart().front(), 1, 20), "speed bounds not applied before encoding");
-    const auto retry = original->makeSelf();
+    const auto retry = std::make_shared<McztCollector>(original->parameters);
     require(retry->buildStart() == original->buildStart() && hasSpeedCodes(retry->buildStart().front(), 123, 13),
             "retry rebuilt commands from later settings");
 }

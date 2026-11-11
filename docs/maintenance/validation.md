@@ -6,6 +6,11 @@
 
 # 维护操作
 
+## 2026-11-11：参数下放到 Collector，删除 makeSelf（用户定）
+
+- 提交：DeviceCore 5a9a420、TaskCore 114e28e、McztDevice 762d3c1、SqafDevice 26f298b、SimGimbalDevice 54c2ae8、cdl5Device f289bfe、HfnlDevice 2fa9902、LidarQDevice 18dde20、SimCardDevice 0f13274、FixedTask f6dba0f、CycleTask 35ade58、SnakeTask 89aab0f。生命周期探针：ProbeCollector 以 ProbeRequest（停机命令表）为参数；RoutingCollector 的看门狗时限与进料闸门改由作用域内的 RoutingSetting 设定，首斗与看门狗另造的重试斗读同一份设定；接入约束测试改为检查“能由本族参数构造”。
+- 验证：DeviceCore 1/1、TaskCore 4/4、Mczt 1/1、Sqaf 2/2、SimGimbal 3/3、cdl5Device 3/3、Hfnl 1/1、LidarQ 1/1、SimCard 2/2、三个任务各 1/1，均 Release 零警告；主程序原 build Release 零警告，laser_assembly 通过，生命周期 8/8，wind-profile 1/1，module-boundaries 1/1，8 秒冒烟与基线一致；simonly 9/9。未推送。
+
 ## 2026-11-11：谁消费谁判断——onData 判空，onFeed 收有效值（用户定）
 
 - 提交：DeviceCore cfb885c、TaskCore 35d6a73；下游官邸与任务只更新固定版本。生命周期探针 ProbeCollector 改签名。
