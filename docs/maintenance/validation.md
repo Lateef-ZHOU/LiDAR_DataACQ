@@ -6,6 +6,15 @@
 
 # 维护操作
 
+## 2026-11-12：删除驻留派生值和重复保存判断（用户定）
+
+- TaskCore 删除 GMBCollector 的 hold_，settled 直接以 max(parameters.hold, kMinHold) 判定，保留最小驻留约束。DAQDevice 的两个保存调用不再重复判断 saveRoot，AcqSaver 入口判断保持。
+- 纠正 FamilyBase 请求提交时机、TaskBase 参数校验两条旧注释，并同步保存边界说明。运行、保存、重试与取消逻辑不变，之前两项待办未改。
+- Windows Release：TaskCore 增量构建及公开头独立编译通过，CTest 5/5；既有测试覆盖最小/较长驻留、重试与重新进圈计时、停止回报和完成冻结，以及处理消费、JSON 保存和 QML。主程序原 build 增量构建通过，两份构建均无编译警告；配置保留既有 Qt 可选组件缺项提示。
+- 原启动入口的 build/Release/LiDAR_DataACQ.exe 已更新。8 秒离屏冒烟存活，仅有既有 `FT_New_Face failed with index 0 : 2`，新增 stderr 为零；只结束本次冒烟进程，未做自然退出、Linux 或实物验证。
+- 本地固定 TaskCore `01c1a9b2d97149720e904d5f5414144ccbc6f4af`，继续相邻源码覆盖，不声称新提交可从远端拉取。未推送，不发 Release。
+- 证据：TaskCore/build-params/hold-save-cleanup-build.log、hold-save-cleanup-test.log；主程序 build/hold-save-cleanup-build.log、build/smoke-hold-save-cleanup.json 及 stdout/stderr。
+
 ## 2026-11-12：完成帧保存入口与头文件整理（用户定）
 
 - TaskCore 的 AcqSaver::saveFrame 改为 `shared_ptr<const C>`，直接移交只读份额给保存线程；删除 remove_const、Collector 别名和多余转换。保存测试在收齐后转交只读份额，并在编译期检查只读调用可用、可写份额不能直接推导调用。

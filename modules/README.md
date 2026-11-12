@@ -1,6 +1,6 @@
 # 模块与官邸
 
-2026-11-12 本地整理：TaskCore 固定为 `6e2ab390987eec3b3f3cd6638ba483104775395e`，收紧 AcqSaver 完成帧只读入口并整理头文件。日常构建继续使用相邻源码覆盖；本轮未推送，不代表此提交可从远端拉取。
+2026-11-12 本地整理：TaskCore 固定为 `01c1a9b2d97149720e904d5f5414144ccbc6f4af`，删除驻留派生值和 DAQDevice 的重复保存判断，保留最小驻留与 AcqSaver 入口判断，并纠正请求提交注释。日常构建继续使用相邻源码覆盖；本轮未推送，不代表此提交可从远端拉取。
 
 2026-11-09 DAQ 族第二步（已推送 master，2026-11-09）：DeviceCore `6196f25`、TaskCore `5748915`、cdl5Device `c3f4882`、HfnlDevice `a7eb3ca`、LidarQDevice `b525a49`、SimCardDevice `27a33e3`——DAQ 请求改为 DAQParameters，型号 create 造完整收集器，删除 collectorFor、只读原型与 Device 旧 start 重载。
 

@@ -1,5 +1,7 @@
 # 协作与设计约束
 
+2026-11-12 用户定：删除 GMBCollector 派生出的 hold_，settled 直接取 parameters.hold 与 kMinHold 的较大值，保持最小驻留约束。DAQDevice 不重复判断 saveRoot，统一由 AcqSaver 入口决定是否启动保存线程。纠正 begin 提交时机与参数校验的旧注释；运行、保存、重试和取消链不变，此前两项待办继续搁置。
+
 2026-11-12 用户定：AcqSaver::saveFrame 只接受满足 DAQCollectorLike 的 `shared_ptr<const C>`；删除可写份额兼容和 remove_const 类型处理，测试收齐后再交只读份额。保存格式、独立线程、重试和取消链不变，不增加退出排空；此前两项待办继续搁置。
 
 2026-11-12 用户定：一个协程管理多个设备，任一参与设备被外部促停即结束整项协程，不切换设备继续运行。保留 TaskBase 销毁通知里的 cancelRun 和原锁/完成取消链。删除无用户的 Device::CollectorType 与 GMBCollector::target，目标直接读 parameters.target；旧 GMB 测试迁到 TaskCore 的参数构造接口。单卡 runTest 只接收已校验的 DAQParameters；连续驻留首末时刻改用一个 optional<pair>，保持出圈清空、圈内样本推进、重试从零和完成冻结语义。GMBCollector 的五个不可变配置收为 private；生命周期测试名称与断言文案按现行请求参数接口统一，保留有效场景，不再用旧原型或处理线程说明描述现状。此前两项运行待办不变。
