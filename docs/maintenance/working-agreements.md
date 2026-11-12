@@ -1,5 +1,7 @@
 # 协作与设计约束
 
+2026-11-12 用户定：通道改为概念：DAQChannelLike（静态 name / wavelengthM / zeroWindMHz + spectrum / radialWind / cnr），族层标准实现 DAQChannel<Spec>（继承规格常量、构造即算径向风 / CNR，无虚函数）。收集器分两层：非模板族基 DAQCollector 只给参数与帧时刻；TypedDAQCollector<Channels...> 持有 optional<tuple<Channels...>>。DAQDevice 与 AcqSaver 按元组下标编译期展开，四束反演取同一路即同一类型，删除运行时轴一致检查与按下标取过去帧通道的越界隐患。取代同日“抽象基类 + TypedDAQChannel<Spec> 虚函数”的做法。
+
 2026-11-12 用户定：通道规格收紧为类型：DAQChannel 改为抽象基类，名称、零风速参考、激光波长由虚函数读取，功率谱两条轴只能取自规格；官邸以静态常量写一份 Spec（DAQChannelSpec 概念约束），由 TypedDAQChannel<Spec> 实现虚函数并在构造时算径向风 / CNR，型号只交数值。一帧通道为 DAQChannels = vector<shared_ptr<const DAQChannel>>；激光波长下放到 Spec，DAQCollector 不再持有。CDL5 起始 bin 改为常量 FirstBin，帧头不符即拒收该帧。
 
 2026-11-11 用户定：删除“零风速参考须落在频带内”的运行时判断：这是可静态判断的硬件配置问题，不在软件职责内。RadialWind::inBand 删除，径向风照常换算；radialReady 去掉“已标定”参数，四束可用判据只留距离轴一致，页面删去对应提示。硬件配置错误由硬件方负责，软件不自揽。

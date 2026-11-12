@@ -6,6 +6,11 @@
 
 # 维护操作
 
+## 2026-11-12：通道改为概念、收集器持有通道元组（用户定）
+
+- 提交：TaskCore 8e0b9e1、cdl5Device 4378870、HfnlDevice 488d9ef、LidarQDevice 1b4dd23、SimCardDevice 0cbab42；三个云台与三个任务只更新固定版本。
+- 验证（MSVC 19.52.37029）：TaskCore 4/4、cdl5Device 3/3、Hfnl 1/1、LidarQ 1/1、SimCard 2/2、三个任务各 1/1，均 Release 零警告；主程序原 build Release 零警告，生命周期 8/8，wind-profile 1/1，module-boundaries 1/1，8 秒冒烟与基线一致；simonly 9/9。未推送。
+
 ## 2026-11-12：通道规格收紧为类型（用户定）
 
 - 提交：TaskCore 6b42580、cdl5Device 0ff70c4、HfnlDevice bd82ab8、LidarQDevice 71c2165、SimCardDevice 4265f2f；三个云台与三个任务只更新固定版本。

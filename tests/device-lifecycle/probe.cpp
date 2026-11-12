@@ -641,34 +641,34 @@ struct RoutingChannelSpec
     static constexpr int rows = 1, columns = 4;
     static constexpr double rangeStartM = 0, rangeStepM = 1, frequencyStartMHz = 0, frequencyStepMHz = 1;
 };
-class RoutingCollector final : public DAQCollector
+class RoutingCollector final : public TypedDAQCollector<DAQChannel<RoutingChannelSpec>>
 {
 public:
-    explicit RoutingCollector(const DAQParameters &parameters) : DAQCollector(parameters) {}
+    explicit RoutingCollector(const DAQParameters &parameters) : TypedDAQCollector(parameters) {}
     const QByteArray &constFrame() const { return buf_; }
     QList<QByteArray> buildStart() const override { return {QByteArray("start")}; }
     QList<QByteArray> buildStop() const override { return {QByteArray("stop")}; }
     int timeoutMs() const override { return NoWatchdogMs; } // 测试型号常量：不设看门狗
 private:
     // 每包即一整帧；机制专项只审计完成次序，最小的一路通道（一门 × 四频点）即可判齐。
-    std::optional<DAQChannels> assemble(QByteArrayView item, RxTime at) override
+    std::optional<Frame> assemble(QByteArrayView item, RxTime at) override
     {
         buf_ = item.toByteArray();
         frameTime_ = at;
-        return DAQChannels{std::make_shared<TypedDAQChannel<RoutingChannelSpec>>(std::vector<double>{1, 2, 9, 2})};
+        return Frame{DAQChannel<RoutingChannelSpec>(std::vector<double>{1, 2, 9, 2})};
     }
     QByteArray buf_;
 };
 Q_DECLARE_METATYPE(std::shared_ptr<const RoutingCollector>)
 
 // 接入约束检查实际声明来源：正常继承及 using 均可，同名隐藏和追加重载不可；且必须能由本族参数构造。
-struct InheritedFeed : DAQCollector
+struct InheritedFeed : TypedDAQCollector<DAQChannel<RoutingChannelSpec>>
 {
     explicit InheritedFeed(const DAQParameters &);
     QList<QByteArray> buildStart() const override;
     int timeoutMs() const override;
 private:
-    std::optional<DAQChannels> assemble(QByteArrayView, RxTime) override;
+    std::optional<Frame> assemble(QByteArrayView, RxTime) override;
 };
 struct UsingFeed : InheritedFeed
 {
