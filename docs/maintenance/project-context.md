@@ -23,6 +23,8 @@ GMBCollector 独持四个 private const 配置：容差、启动命令、停止�
 
 完成帧保存入口 AcqSaver::saveFrame 只接收 `shared_ptr<const C>`，直接移交只读份额给独立保存线程，不兼容可写份额的模板推导。DAQDevice 直接调用两个保存入口，saveRoot 为空时由 AcqSaver 返回，不启动写盘线程。JSON 格式与保存行为不变，风廓线入口仍接收只读 DAQCollector 及结果通道。
 
+RunAwaiter 成功汇总会复制设备引用、按值请求参数和只读 Collector 份额，再移动交给协程；不复制 Collector 内的采集数组。Collector::feed 在 settled 为真时不再调用 onFeed，统一冻结完成结果。DAQDevice 直接包含 FamilyBase.h，不依赖等待器的间接包含。
+
 末端析构体先执行预析构；DAQ 取消单卡协程后接续 Device 关闭 Handle，AboutToRelease 同步撤单、释锁，随后等收包线程退出并幂等清理。两项本轮只记录的待办为“手动运动切换残留定位重试”和“收包线程计算耗时余量”。
 
 ## 历次结构记录

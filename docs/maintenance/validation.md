@@ -6,6 +6,15 @@
 
 # 维护操作
 
+## 2026-11-12：直接依赖与等待器、完成冻结说明整理（用户定）
+
+- DeviceCore 删除 RunBase 未使用的 optional 包含；TaskCore 删除 GMBCollector 的 memory、DAQDevice 的 QVector 包含，DAQDevice 显式包含 FamilyBase.h。纠正等待器复制请求参数/结果份额及 Collector::feed 完成冻结的旧注释，同步两库 README 和技术说明。
+- 四个生产头去除包含、行注释和空白后，与各仓修改前提交一致。运行、保存、重试与取消逻辑不变，之前两项待办未改；未新增测试或运行状态。
+- Windows Release：DeviceCore、TaskCore 增量构建及公开头独立编译通过，CTest 分别 1/1、5/5。主程序原 build 增量构建通过，三份构建均无编译警告；配置保留既有 Qt 可选组件缺项提示。
+- 原启动入口的 build/Release/LiDAR_DataACQ.exe 已更新。8 秒离屏冒烟存活，仅有既有 `FT_New_Face failed with index 0 : 2`，新增 stderr 为零；只结束本次冒烟进程，未做自然退出、Linux 或实物验证。
+- 本地依赖顺序：DeviceCore `2686df4ad1da92fcc4b4bde582cbeffc46a30040` → TaskCore `6433d81c793cee227adce7ca2e355197e4965202` → 主程序固定版本。使用相邻源码覆盖，未验证远端拉取；未推送，不发 Release。
+- 证据：两库 build-params/header-contract-cleanup-build.log、header-contract-cleanup-test.log；主程序 build/header-contract-cleanup-build.log、header-contract-source-audit.json、smoke-header-contract-cleanup.json 及 stdout/stderr。
+
 ## 2026-11-12：删除驻留派生值和重复保存判断（用户定）
 
 - TaskCore 删除 GMBCollector 的 hold_，settled 直接以 max(parameters.hold, kMinHold) 判定，保留最小驻留约束。DAQDevice 的两个保存调用不再重复判断 saveRoot，AcqSaver 入口判断保持。
