@@ -21,6 +21,8 @@ GMBCollector 独持五个 private const 配置：容差、驻留时间、启动�
 
 官邸 paramsFor 生成不可变请求，FamilyDevice::begin 交 Device::start 按参数构造 Collector，重试同样构造新实例。DAQ 型号在 assemble 中凑帧并解析为通道元组，DAQChannel<Spec> 构造时在收包线程计算径向风/CNR；主线程消费时发信号、提交独立线程保存、维护四束环并反演风廓线。收包计算耗时计入看门狗，待验证事项见待办。
 
+完成帧保存入口 AcqSaver::saveFrame 只接收 `shared_ptr<const C>`，直接移交只读份额给独立保存线程，不兼容可写份额的模板推导。JSON 格式与保存行为不变，风廓线入口仍接收只读 DAQCollector 及结果通道。
+
 末端析构体先执行预析构；DAQ 取消单卡协程后接续 Device 关闭 Handle，AboutToRelease 同步撤单、释锁，随后等收包线程退出并幂等清理。两项本轮只记录的待办为“手动运动切换残留定位重试”和“收包线程计算耗时余量”。
 
 ## 历次结构记录

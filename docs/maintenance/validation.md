@@ -6,6 +6,15 @@
 
 # 维护操作
 
+## 2026-11-12：完成帧保存入口与头文件整理（用户定）
+
+- TaskCore 的 AcqSaver::saveFrame 改为 `shared_ptr<const C>`，直接移交只读份额给保存线程；删除 remove_const、Collector 别名和多余转换。保存测试在收齐后转交只读份额，并在编译期检查只读调用可用、可写份额不能直接推导调用。
+- 清理 AcqSaver.h 的 span、type_traits、QVector 与 GMBDevice.h 的 cmath、QVariantMap，补齐元组、字节、IO、Qt 列表等直接依赖，保存测试同步补齐依赖。保存格式、独立线程、重试和取消逻辑均不改，之前两项待办保持。
+- Windows Release：TaskCore 增量构建及公开头独立编译通过，CTest 5/5（包括帧与风廓线 JSON、处理消费链、驻留及 QML）；主程序原 build 增量构建通过，两份构建均无编译警告。重新配置仍有既有 Qt6TaskTree / Qt6QmlAssetDownloaderPrivate 缺项提示，不影响本次构建。
+- 8 秒离屏冒烟存活，stderr 只有原有 FT_New_Face 提示，新增为零。原入口仍指向本次更新的 build/Release/LiDAR_DataACQ.exe；没有新增启动入口。
+- 主程序固定本地 TaskCore `6e2ab390987eec3b3f3cd6638ba483104775395e`，继续相邻源码覆盖，未验证远端拉取。证据：TaskCore/build-params/readonly-save-build.log、readonly-save-test.log；主程序 build/readonly-save-build.log、smoke-readonly-save.json 及 stdout/stderr。
+- 未做 Linux、实物或自然退出验证；本轮仅本地提交，不推送、不发 Release。
+
 ## 2026-11-12：GMB 私有配置与生命周期测试名称整理（用户定）
 
 - TaskCore 的 GMBCollector 将容差、驻留时间、启动命令、停止命令和看门狗时限五个 const 成员收为 private；型号继续在构造时交入，未改判定、重试或取消逻辑。

@@ -1,5 +1,7 @@
 # 模块与官邸
 
+2026-11-12 本地整理：TaskCore 固定为 `6e2ab390987eec3b3f3cd6638ba483104775395e`，收紧 AcqSaver 完成帧只读入口并整理头文件。日常构建继续使用相邻源码覆盖；本轮未推送，不代表此提交可从远端拉取。
+
 2026-11-09 DAQ 族第二步（已推送 master，2026-11-09）：DeviceCore `6196f25`、TaskCore `5748915`、cdl5Device `c3f4882`、HfnlDevice `a7eb3ca`、LidarQDevice `b525a49`、SimCardDevice `27a33e3`——DAQ 请求改为 DAQParameters，型号 create 造完整收集器，删除 collectorFor、只读原型与 Device 旧 start 重载。
 
 2026-11-09 DAQ 族第一步（已推送 master，2026-11-09）：TaskCore `ed49620`、cdl5Device `b9568a8`、HfnlDevice `84a840c`、LidarQDevice `4dc2346`、SimCardDevice `4fcf0f5`——删除 DAQ 处理线程，官邸直接继承族模板并只给通道规格，族层统一处理、显示、落盘（每帧一个 JSON）与风廓线；TaskCore 并入 AcqSaver，删除 TASKCORE_WITH_DAQ_SAVING。
