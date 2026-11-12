@@ -32,7 +32,6 @@ target_link_libraries(cdl5_collector_probe PRIVATE Lidar::TaskCore Qt6::Core)
 
 enable_testing()
 add_test(NAME collector_data COMMAND collector_data_probe)
-add_test(NAME gmb_collector_dwell COMMAND collector_data_probe --gmb-dwell)
 add_test(NAME cdl5_collector COMMAND cdl5_collector_probe)
-set_tests_properties(collector_data gmb_collector_dwell cdl5_collector PROPERTIES TIMEOUT 30
+set_tests_properties(collector_data cdl5_collector PROPERTIES TIMEOUT 30
     ENVIRONMENT "PATH=C:/CPPLibrary/Qt/6.11.2/msvc2022_64/bin\;$ENV{PATH}")

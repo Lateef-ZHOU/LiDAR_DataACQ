@@ -6,6 +6,15 @@
 
 # 维护操作
 
+## 2026-11-12：Device / Task 审查收尾（用户定）
+
+- 任一参与设备被外部促停即结束整项协程是既定设计；TaskBase 的 cancelRun、锁/完成链和销毁登记逻辑均不改。此前“手动运动切换残留定位重试”和“收包线程计算耗时余量”两项待办保持。
+- DeviceCore 删除无用户的 CollectorType；TaskCore 删除 GMBCollector::target，调用方直接读 parameters.target。单卡 runTest 接收已校验的 DAQParameters；驻留首末时刻合为 optional<pair>，保持连续驻留、重试和完成冻结语义。
+- GMB 旧原型测试迁入 TaskCore 的 gmb_collector_contract，使用当前参数构造接口，删除主程序旧 GMB 测试及 --gmb-dwell 入口。主程序 collector-data 剩余 DAQ 原型测试仍为旧接口，README 已明确不属于本轮验证入口；未声称该历史套件通过。
+- Windows Release 验证：DeviceCore 增量构建、公开头编译及 CTest 1/1 通过；TaskCore 增量构建、公开头编译及 CTest 5/5 通过（含驻留 4.22 秒、单卡有效参数连续采集与取消）。主程序原 build 增量构建通过，以上构建均无编译警告；8 秒离屏冒烟存活，仅保留原有 FT_New_Face 提示，无新增 stderr。
+- 本地依赖顺序：DeviceCore 37ccc279505f75390c92eefef960675ccff37307 → TaskCore d1792a82b3112a3e03cba3217c83e2164bd8678a → 主程序固定版本。使用相邻源码覆盖；这些新提交尚未推送，不称远端可拉取。
+- 证据：两个库 build-params/review-cleanup-build.log、review-cleanup-test.log；主程序 build/review-device-task-build.log、build/smoke-device-task-review.json 及 stdout/stderr。原启动入口及其 build/Release/LiDAR_DataACQ.exe 已原地更新。未做 Linux、实物或自然退出验证，不推送、不发 Release。
+
 ## 2026-11-12：纠正结构注释并登记审查待办（用户定）
 
 - 本地库提交：DeviceCore 14c4ed5、TaskCore 20b6715；只改注释和 README，不修改主程序固定依赖或本地源码覆盖。

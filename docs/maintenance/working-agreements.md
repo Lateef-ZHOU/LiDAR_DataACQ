@@ -1,5 +1,7 @@
 # 协作与设计约束
 
+2026-11-12 用户定：一个协程管理多个设备，任一参与设备被外部促停即结束整项协程，不切换设备继续运行。保留 TaskBase 销毁通知里的 cancelRun 和原锁/完成取消链。删除无用户的 Device::CollectorType 与 GMBCollector::target，目标直接读 parameters.target；旧 GMB 测试迁到 TaskCore 的参数构造接口。单卡 runTest 只接收已校验的 DAQParameters；连续驻留首末时刻改用一个 optional<pair>，保持出圈清空、圈内样本推进、重试从零和完成冻结语义。此前两项运行待办不变。
+
 2026-11-12 用户定：通道改为概念：DAQChannelLike（静态 name / wavelengthM / zeroWindMHz + spectrum / radialWind / cnr），族层标准实现 DAQChannel<Spec>（继承规格常量、构造即算径向风 / CNR，无虚函数）。收集器分两层：非模板族基 DAQCollector 只给参数与帧时刻；TypedDAQCollector<Channels...> 持有 optional<tuple<Channels...>>。DAQDevice 与 AcqSaver 按元组下标编译期展开，四束反演取同一路即同一类型，删除运行时轴一致检查与按下标取过去帧通道的越界隐患。取代同日“抽象基类 + TypedDAQChannel<Spec> 虚函数”的做法。
 
 2026-11-12 用户定：通道规格收紧为类型：DAQChannel 改为抽象基类，名称、零风速参考、激光波长由虚函数读取，功率谱两条轴只能取自规格；官邸以静态常量写一份 Spec（DAQChannelSpec 概念约束），由 TypedDAQChannel<Spec> 实现虚函数并在构造时算径向风 / CNR，型号只交数值。一帧通道为 DAQChannels = vector<shared_ptr<const DAQChannel>>；激光波长下放到 Spec，DAQCollector 不再持有。CDL5 起始 bin 改为常量 FirstBin，帧头不符即拒收该帧。

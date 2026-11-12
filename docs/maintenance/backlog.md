@@ -505,6 +505,8 @@ AcqSaver 将接收两个目录和两个开关，路径加设备层；半截文�
 
 ### 2026-11-04：Device 的 CollectorType 暂留（用户定，已结项）
 
+2026-11-12 后续：FamilyDevice 已改为返回 DeviceBase&，族模板也已显式接收 Collector 类型；原协变取型路径不再使用。按用户新裁定删除无用户的 CollectorType，不增加替代别名、类型提取或转发层。以下保留原临时裁定的依据。
+
 意图：按用户要求删除 Device 三个简单类型别名。HandleType、FeedType 已删除；CollectorType 是 DAQ/GMB 族模板当前的取型出口。改为显式 Collector 模板参数时，MSVC 对含结构体非类型模板参数的 Collector 与协变 device() 返回组合报 C2062；不依赖 Qt 的复现见主程序 build/covariance-probe.cpp。已恢复原族接口，未保留失败实现。用户确认：暂留 CollectorType，避免扩大改动；本项不再作为待决事项推进，不增加编译期类型提取，不调整 device() 协变接口。
 
 

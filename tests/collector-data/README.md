@@ -1,5 +1,13 @@
 # Collector 工厂、直接解析 double 与共享验证
 
+## 当前入口（2026-11-12）
+
+GMB 的目标与驻留测试已迁入 `TaskCore/tests/gmb_collector.cpp`，CTest 名为 `gmb_collector_contract`。使用已校验的 GMBParameters 直接构造实例；重试从 parameters 构造新实例，目标从 parameters.target 读取。覆盖出圈重置连续驻留、重试从零、停止回报不自行完成及完成冻结。旧 createPrototype/makeSelf/target() 测试和 `--gmb-dwell` 入口已删除。
+
+下面的 DAQ 原型测试及性能数据保留历史依据；probe.cpp 中剩余 DAQ 测试仍依赖旧接口，不是当前版本的验证入口。本轮未运行该历史程序。现行通道处理、保存与实例生命周期分别由 TaskCore 的 processing_contract、saving_contract 和本项目 device-lifecycle 覆盖。
+
+## 历史接口与验证记录
+
 Handle 仍交 `QByteArray`，Collector 收到每包后直接解码到自己的 double 数组。国实的 `HfnlFrame` 包含 `hom` / `cdl`，国耀两规格及虚拟卡各保存一份 `QVector<double>`。族基不提供统一谱读口；具体 `constFrame()` 返回 const 引用，未完成时为空。引用不能超过 Collector 寿命；需要跨队列或延长寿命时按值复制 QVector，保留隐式共享份额。完成后 feed 不再修改该帧。
 
 ## 数据与共享测试
@@ -14,7 +22,7 @@ Handle 仍交 `QByteArray`，Collector 收到每包后直接解码到自己的 d
 & (Join-Path (Split-Path $lidarCmake) 'ctest.exe') --test-dir build/collector-data -C Release --output-on-failure
 ```
 
-只运行云台驻留边界时，为 CTest 加 `-R '^gmb_collector_dwell$'`。该用例直接实例化生产 TypedGMBCollector，使用真实单调钟和公共 feed/makeSelf 接口，约需 4.2 秒；不修改生产时钟、状态或型号协议。
+旧云台驻留入口已删除，现行验证入口见上方说明。
 
 测试不连接硬件、不写采集文件，Release 使用 `/W4 /WX`。覆盖：
 

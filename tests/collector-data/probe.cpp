@@ -2,16 +2,10 @@
 #include "HfnlRunSide.h"
 #include "LidarQRunSide.h"
 #include "SimCardRunSide.h"
-#include "GMBCollector.h"
-#include "SqafRunSide.h"
-#include "McztRunSide.h"
-#include "SimGimbalRunSide.h"
 #include <QCoreApplication>
-#include <QStringList>
 #include <array>
 #include <chrono>
 #include <limits>
-#include <thread>
 #include <type_traits>
 
 namespace {
@@ -47,16 +41,6 @@ template<class C> constexpr bool daqFactoryContract =
     && !CanFeedConst<C>;
 static_assert(daqFactoryContract<HfnlCollector> && daqFactoryContract<LidarQ450x200Collector>
               && daqFactoryContract<LidarQ640x128Collector> && daqFactoryContract<SimCardCollector>);
-template<class C> constexpr bool gmbFactoryContract =
-    !std::is_constructible_v<C, PanTiltModel, double, std::chrono::milliseconds, QList<QByteArray>, QList<QByteArray>, int>
-    && std::same_as<decltype(C::createPrototype(PanTiltModel(10, 20), 0.1, std::chrono::seconds(2), {}, {}, 1000)),
-                    std::shared_ptr<const C>>
-    && std::same_as<decltype(std::declval<const C &>().makeSelf()), std::shared_ptr<C>>
-    && !CanFeedConst<C>;
-static_assert(gmbFactoryContract<SqafCollector> && gmbFactoryContract<McztCollector> && gmbFactoryContract<SimGimbalCollector>);
-
-template<class C> concept HasPublicClock = requires { typename C::Clock; };
-static_assert(!HasPublicClock<GMBCollector>);
 // 使用可正常析构的具体类型检查，避免族基的 protected 析构掩盖复制/移动能力。
 template<class C> constexpr bool collectorIdentityContract =
     !std::is_abstract_v<C> && std::is_destructible_v<C>
@@ -66,76 +50,7 @@ template<class C> constexpr bool collectorIdentityContract =
     && std::is_copy_assignable_v<std::shared_ptr<const C>> && std::is_move_assignable_v<std::shared_ptr<const C>>;
 static_assert(collectorIdentityContract<HfnlCollector> && collectorIdentityContract<LidarQ450x200Collector>
               && collectorIdentityContract<LidarQ640x128Collector> && collectorIdentityContract<SimCardCollector>);
-template<class C> constexpr bool gmbIdentityContract =
-    collectorIdentityContract<C> && !HasPublicClock<C> && C::kMinHold == GMBCollector::kMinHold;
-static_assert(gmbIdentityContract<SqafCollector> && gmbIdentityContract<McztCollector> && gmbIdentityContract<SimGimbalCollector>);
-
 const RxTime sampleTime = RxTime(std::chrono::seconds(100000)) + std::chrono::microseconds(123456) + RxTime::duration(1);
-
-template<class C>
-void gmbFactories()
-{
-    const auto proto = C::createPrototype(PanTiltModel(10, 20), 0.1, std::chrono::seconds(3), {"start"}, {"stop"}, 4000);
-    const auto a = proto->makeSelf(), b = proto->makeSelf();
-    require(a.get() != b.get() && a.get() != proto.get() && !a->measured() && !b->measured(), "gimbal attempts are not independent");
-    a->feed(PanTiltModel(11, 21), sampleTime);
-    const auto retry = a->makeSelf();
-    require(a->measured().has_value() && !proto->measured() && !b->measured() && !retry->measured()
-        && !retry->settled() && retry->buildStart() == proto->buildStart() && retry->buildStop() == proto->buildStop()
-        && retry->timeoutMs() == proto->timeoutMs() && retry->target().pan() == proto->target().pan()
-        && retry->target().tilt() == proto->target().tilt(), "gimbal prototype or retry copied observations/lost configuration");
-}
-
-void gmbDwell()
-{
-    // 只测共享族/模板实现，不引入型号协议或生产时钟替身。
-    struct DwellModel;
-    using C = TypedGMBCollector<DwellModel>;
-    const PanTiltModel target(10, 20), inside(10.05, 20.02), outside(30, 40);
-    const auto hold = GMBCollector::kMinHold;
-    const auto proto = C::createPrototype(target, 0.1, hold, {"start"}, {"stop"}, 10000);
-    const auto stopped = proto->makeSelf(), reentered = proto->makeSelf();
-    require(!stopped->feed(target, sampleTime) && !reentered->feed(target, sampleTime),
-            "first in-range sample completed before the hold elapsed");
-    require(!reentered->feed(outside, sampleTime), "out-of-range sample completed an unfinished attempt");
-
-    // 真实单调钟越过等待时长；没有新回报时，单独查询 settled 不能推进完成。
-    std::this_thread::sleep_for(hold + std::chrono::milliseconds(100));
-    require(!stopped->settled() && !reentered->settled(),
-            "elapsed time without a new in-range sample completed an attempt");
-    qInfo("PASS: GMB stopped reports do not complete by elapsed time alone");
-
-    // 旧尝试已经进圈且等待足够久：新斗的首个圈内样本仍须从零计时。
-    const auto retry = stopped->makeSelf();
-    require(retry.get() != stopped.get() && !retry->measured() && !retry->settled(),
-            "retry retained observations from an in-range attempt");
-    require(!retry->feed(inside, sampleTime), "retry inherited the previous first-hit time");
-
-    // 已过时限的圈外回报不能判齐；随后的圈内回报立即完成，证明出圈没有重置起点。
-    require(!reentered->feed(outside, sampleTime) && !reentered->settled(),
-            "out-of-range report advanced the last in-range time");
-    require(reentered->feed(inside, sampleTime) && reentered->settled(),
-            "leaving and reentering the tolerance range reset the accepted waiting interval");
-    qInfo("PASS: GMB reentry preserves the first-hit time and requires an in-range report");
-
-    require(stopped->feed(inside, sampleTime), "fresh in-range report did not complete the elapsed attempt");
-    const auto completed = stopped->measured();
-    require(completed && PanTiltModel::distance(*completed, inside) == 0.0,
-            "completed attempt did not retain its finishing sample");
-    require(stopped->feed(outside, sampleTime) && stopped->feed(target, sampleTime) && stopped->settled(),
-            "completed attempt reopened after further reports");
-    const auto frozen = stopped->measured();
-    require(frozen && PanTiltModel::distance(*frozen, *completed) == 0.0,
-            "completed measured pose was overwritten by a later report");
-    qInfo("PASS: GMB completed attempts freeze both completion and measured pose");
-
-    std::this_thread::sleep_for(hold + std::chrono::milliseconds(100));
-    require(!retry->settled(), "retry completed without its own finishing report");
-    require(retry->feed(target, sampleTime) && retry->settled(),
-            "retry did not complete after its own hold and finishing report");
-    require(!proto->measured() && !proto->settled(), "dwell collection mutated the read-only prototype");
-    qInfo("PASS: GMB retry starts a fresh hold after an in-range attempt");
-}
 
 void hfnlData()
 {
@@ -321,14 +236,8 @@ void acquisitionCommands()
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
-    if (app.arguments().contains(QStringLiteral("--gmb-dwell")))
-    {
-        gmbDwell();
-        return 0;
-    }
     acquisitionCommands();
-    gmbFactories<SqafCollector>(); gmbFactories<McztCollector>(); gmbFactories<SimGimbalCollector>();
     hfnlData(); lidarQData<LidarQGeometry::Geo450x200>(); lidarQData<LidarQGeometry::Geo640x128>(); simData();
     qInfo("PASS: typed constFrame, HOM/CDL signed/endian/channel boundary, two LidarQ geometries/reordered/replaced packets, SIM, invalid lengths, timestamps, completed immutability, retry and COW lifetime");
-    qInfo("PASS: seven read-only prototype factories, inaccessible constructors, independent writable attempts and fresh retry configuration");
+    qInfo("PASS: four read-only DAQ prototype factories, inaccessible constructors, independent writable attempts and fresh retry configuration");
 }
