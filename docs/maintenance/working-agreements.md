@@ -1,5 +1,7 @@
 # 协作与设计约束
 
+2026-11-12 用户定：通道规格收紧为类型：DAQChannel 改为抽象基类，名称、零风速参考、激光波长由虚函数读取，功率谱两条轴只能取自规格；官邸以静态常量写一份 Spec（DAQChannelSpec 概念约束），由 TypedDAQChannel<Spec> 实现虚函数并在构造时算径向风 / CNR，型号只交数值。一帧通道为 DAQChannels = vector<shared_ptr<const DAQChannel>>；激光波长下放到 Spec，DAQCollector 不再持有。CDL5 起始 bin 改为常量 FirstBin，帧头不符即拒收该帧。
+
 2026-11-11 用户定：删除“零风速参考须落在频带内”的运行时判断：这是可静态判断的硬件配置问题，不在软件职责内。RadialWind::inBand 删除，径向风照常换算；radialReady 去掉“已标定”参数，四束可用判据只留距离轴一致，页面删去对应提示。硬件配置错误由硬件方负责，软件不自揽。
 
 2026-11-11 用户定：手动前往与任务启动改收两个速度 double（issueGoTo(pan, tilt, panSpeed, tiltSpeed)、start(..., panSpeed, tiltSpeed)），删除动态解析 speedsFromQml 与各页 moveParameters()；不带速度的型号（视强、虚拟云台）在 paramsFor 中忽略速度。GMBParameters::Speeds 保留。

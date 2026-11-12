@@ -633,23 +633,29 @@ void liveDevices()
 
 // 完成/取消次序由屏障控制，整个断言经过真实 Device、begin、Qt 信号和 worker。
 struct FeedGate { QSemaphore entered, proceed; };
+// 机制专项的最小通道规格：一门 × 四频点。
+struct RoutingChannelSpec
+{
+    static constexpr const char *name = "";
+    static constexpr double wavelengthM = 1.55e-6, zeroWindMHz = 1.5;
+    static constexpr int rows = 1, columns = 4;
+    static constexpr double rangeStartM = 0, rangeStepM = 1, frequencyStartMHz = 0, frequencyStepMHz = 1;
+};
 class RoutingCollector final : public DAQCollector
 {
 public:
-    explicit RoutingCollector(const DAQParameters &parameters) : DAQCollector(parameters, 1.55e-6) {}
+    explicit RoutingCollector(const DAQParameters &parameters) : DAQCollector(parameters) {}
     const QByteArray &constFrame() const { return buf_; }
     QList<QByteArray> buildStart() const override { return {QByteArray("start")}; }
     QList<QByteArray> buildStop() const override { return {QByteArray("stop")}; }
     int timeoutMs() const override { return NoWatchdogMs; } // 测试型号常量：不设看门狗
 private:
     // 每包即一整帧；机制专项只审计完成次序，最小的一路通道（一门 × 四频点）即可判齐。
-    std::optional<std::vector<DAQChannel>> assemble(QByteArrayView item, RxTime at) override
+    std::optional<DAQChannels> assemble(QByteArrayView item, RxTime at) override
     {
         buf_ = item.toByteArray();
         frameTime_ = at;
-        std::vector<DAQChannel> channels;
-        channels.emplace_back(QString(), LinearArray2D<double>(1, 4, 0, 1, 0, 1, {1, 2, 9, 2}), 1.5, wavelengthM());
-        return channels;
+        return DAQChannels{std::make_shared<TypedDAQChannel<RoutingChannelSpec>>(std::vector<double>{1, 2, 9, 2})};
     }
     QByteArray buf_;
 };
@@ -662,7 +668,7 @@ struct InheritedFeed : DAQCollector
     QList<QByteArray> buildStart() const override;
     int timeoutMs() const override;
 private:
-    std::optional<std::vector<DAQChannel>> assemble(QByteArrayView, RxTime) override;
+    std::optional<DAQChannels> assemble(QByteArrayView, RxTime) override;
 };
 struct UsingFeed : InheritedFeed
 {

@@ -6,6 +6,12 @@
 
 # 维护操作
 
+## 2026-11-12：通道规格收紧为类型（用户定）
+
+- 提交：TaskCore 6b42580、cdl5Device 0ff70c4、HfnlDevice bd82ab8、LidarQDevice 71c2165、SimCardDevice 4265f2f；三个云台与三个任务只更新固定版本。
+- 平台变化：本机 Visual Studio Build Tools 在会话中升级，MSVC 工具集由 14.51.36231 换为 14.52.37025（cl 19.52.37029），旧目录已删除。需要重新配置的构建目录会找不到旧 cl.exe 而失败；处理为把各构建目录的 CMakeFiles/4.3.1-msvc1 改名为 .bak-14.51，让 CMake 重新探测编译器，缓存里的源码覆盖保持不变。
+- 验证（MSVC 19.52.37029，全部重建）：Algorithm 1/1、DeviceCore 1/1、TaskCore 4/4、Mczt 1/1、Sqaf 2/2、SimGimbal 3/3、cdl5Device 3/3、Hfnl 1/1、LidarQ 1/1、SimCard 2/2、三个任务各 1/1，均 Release 零警告；主程序原 build Release 零警告，生命周期 8/8，wind-profile 1/1，module-boundaries 1/1，8 秒冒烟与基线一致；simonly 9/9。未推送。
+
 ## 2026-11-11：删除零风速参考在带内的运行时判断（用户定）
 
 - 提交：Algorithm 001c325、TaskCore c554c7b、cdl5Device e35e616、HfnlDevice 047f4a9、LidarQDevice 6a9272a、SimCardDevice 2e93ea2；三个云台与三个任务只更新固定版本。
