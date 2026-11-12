@@ -9,7 +9,7 @@
 3. 区分三类信息：**用户已定**是约束，**代码现状**是可验证事实，**待定**不能擅自落实。
 4. 当前用户指示优先。代码与旧裁定冲突时记录差异、核查依据；代码存在本身不等于用户批准。
 
-## 现状快照（2026-11-10）
+## 现状快照（2026-11-12）
 
 **版本与发布**
 - master 最近发布为 Windows Release 2.4.0（2026-11-10，移植测试版），四设备三任务，18 项自有依赖均从 GitHub 按完整提交固定构建；运行包、第三方源码和校验清单在 `dist/`。笔记本需自行安装 Npcap。说明见 [docs/windows-release.md](docs/windows-release.md)。
@@ -23,7 +23,7 @@
 
 **依赖与构建入口**
 - 版本入口：`cmake/HandleDependency.cmake`、`ModuleDependencies.cmake`、`ResidenceDependencies.cmake`；清单和职责见 [modules/README.md](modules/README.md)。
-- 原 `build/` 是日常联调入口：对全部 18 个相邻依赖仓库启用 `FETCHCONTENT_SOURCE_DIR_*` 源码覆盖（TCM232Device 于 2026-11-09 补上；缓存里残留的 `TCM232_SOURCE_DIR` 是旧接线，不起作用）；运行 `build/run_LiDAR_DataACQ.cmd`（指向 `build/Release/LiDAR_DataACQ.exe`），联调始终原地更新这一入口，不另建版本目录或启动脚本（2026-10-29 用户定）。发布用独立构建目录（如 `build/r230`）清除覆盖、从远端拉取。
+- 原 `build/` 于 2026-11-12 清除全部自有依赖的相邻源码覆盖，18 项按 GitHub 地址和完整提交固定检出；保留本机 Boost 第三方缓存。DeviceCore `2686df4`、TaskCore `6433d81` 及必要的 Algorithm、官邸配套提交已推送，具体版本见模块清单。运行 `build/run_LiDAR_DataACQ.cmd`（指向 `build/Release/LiDAR_DataACQ.exe`），仍原地更新这一入口，不另建版本目录或启动脚本（2026-10-29 用户定）；本轮不发新 Release。
 - 2.4.0 含 11-09 以来全部改造（DAQ 族去处理线程、参数请求、统一处理与 JSON 落盘、收包与解析分离、二维功率谱、FamilyBase、虚函数收包钩子等），相关 9 个依赖与主程序、simonly 已推送 master；发布构建 `build/r240` 无源码覆盖，18 项依赖远端拉取与声明一致。准确版本见 modules/README。
 
 **CDL5 与板卡**

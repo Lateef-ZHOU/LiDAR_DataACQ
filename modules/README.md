@@ -1,6 +1,6 @@
 # 模块与官邸
 
-2026-11-12 本地整理：DeviceCore 固定为 `2686df4ad1da92fcc4b4bde582cbeffc46a30040`，TaskCore 固定为 `6433d81c793cee227adce7ca2e355197e4965202`。清理无用包含、补齐 DAQDevice 对 FamilyBase 的直接依赖，纠正等待器复制范围和完成冻结说明；运行、保存、重试与取消逻辑不变。日常构建继续使用相邻源码覆盖；本轮未推送，不代表这些提交可从远端拉取。
+2026-11-12 依赖发布：DeviceCore 固定为 `2686df4ad1da92fcc4b4bde582cbeffc46a30040`，TaskCore 固定为 `6433d81c793cee227adce7ca2e355197e4965202`，这几轮整理已推送 GitHub。主程序所需的 Algorithm 和十个设备、任务仓库配套提交也已推送；下表全部使用远端地址及完整提交号。原 `build/` 已清除自有依赖的相邻源码覆盖，18 项远端检出均与声明一致；构建与验证证据见维护操作。此前手动运动切换与收包线程耗时两项待办保持，不发新 Release。
 
 2026-11-09 DAQ 族第二步（已推送 master，2026-11-09）：DeviceCore `6196f25`、TaskCore `5748915`、cdl5Device `c3f4882`、HfnlDevice `a7eb3ca`、LidarQDevice `b525a49`、SimCardDevice `27a33e3`——DAQ 请求改为 DAQParameters，型号 create 造完整收集器，删除 collectorFor、只读原型与 Device 旧 start 重载。
 
@@ -20,8 +20,8 @@ Windows 2.3.0 发布使用下表的 GitHub 固定提交。TCM232Device 公开仓
 |---|---|
 | HandleCore / `Lidar::HandleCore` | 线程、连接、通用收发；Serial、Pcap 默认关闭，按需启用 |
 | DeviceCore / `Lidar::DeviceCore` | Device、Collector、DeviceLock、原子运行槽 |
-| TaskCore / `Lidar::TaskCore` | 协程/等待器、GMB/DAQ 族能力和收集契约；核心仅 Qt Core |
-| TaskCore 可选目标 | `DAQSaving` 文件工具，`TaskSupport` 任务业务，`TaskUI` 参考分区/预览，`PcapForms` 网口输入适配；均默认关闭 |
+| TaskCore / `Lidar::TaskCore` | 协程/等待器、GMB/DAQ 族能力、收集契约与 AcqSaver；核心仅 Qt Core |
+| TaskCore 可选目标 | `TaskSupport` 任务业务，`TaskUI` 参考分区/预览，`PcapForms` 网口输入适配；均默认关闭 |
 | UICore / `Lidar::UICore` | 基础控件、Section、ModulePage、WorkbenchWindow；登记 HandleCore 的 ResourcePhase 原枚举，不认识具体设备/任务 |
 | ChartCore / `Lidar::ChartCore` | 2D/Surface 绘制器、QML 图窗、绘图参数与值类型 QML 适配 |
 | Algorithm / `Lidar::Algorithm` | 几何、风廓线、风场、谱数学；不依赖设备或 QML |

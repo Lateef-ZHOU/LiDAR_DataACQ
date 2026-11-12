@@ -6,6 +6,15 @@
 
 # 维护操作
 
+## 2026-11-12：核心库与配套依赖按固定版本推送（用户定）
+
+- 按依赖顺序推送 DeviceCore `2686df4ad1da92fcc4b4bde582cbeffc46a30040`、Algorithm `001c3250b393ea32cb919591b2fbfb5ec421eedf`、TaskCore `6433d81c793cee227adce7ca2e355197e4965202`。主程序已固定引用的七个设备仓库（CDL5、国实、国耀、铭辰、亚安、仿真转台、仿真采集卡）及三个任务仓库也有未推送的配套提交，本轮一并推送，确保远端依赖闭合；其余五个依赖无需新推送。
+- 主程序原 build 清除全部自有依赖的 FETCHCONTENT_SOURCE_DIR 覆盖及旧 TCM232_SOURCE_DIR，关闭缓存中的断网更新限制；保留 Boost 第三方缓存。18 项自有依赖均由 GitHub 地址检出，逐项核对完整提交与声明一致；不依赖相邻官邸源码。
+- 两库 Windows Release 增量构建、公开头独立编译通过，CTest 分别 1/1、5/5。主程序现行生命周期探针构建及 CTest 8/8 通过，覆盖三个任务序列、在线替换、等待器、请求重提与取消；这些专项使用现有本地测试构建，远端集成以原 build 的构建为准。
+- 主程序原 build 使用上述远端检出完成 Windows Release 构建，无编译警告；配置仍有既有 Qt6TaskTree / Qt6QmlAssetDownloaderPrivate 可选组件提示。8 秒离屏冒烟存活，指定系统字体目录后仅有既有 `FT_New_Face failed with index 0 : 2`，新增 stderr 为零；只结束本次冒烟进程，不涉及实物连接或自然退出验证。原启动脚本仍指向已更新的 build/Release/LiDAR_DataACQ.exe。
+- 本轮不修改运行逻辑、不发布 Release。此前“手动运动切换残留定位重试”和“收包线程计算耗时余量”两项待办保持；板卡、板端 PS 源码、simonly、旧 sim-ui 与交付包均未操作。
+- 证据：DeviceCore、TaskCore 的 build-params/publish-20261112-build.log、publish-20261112-test.log；主程序 build/publish-20261112-configure.log、publish-20261112-remote-audit.json、publish-20261112-build.log、publish-20261112-smoke.json 及 stdout/stderr，build/virtual-lifecycle/publish-20261112-build.log、publish-20261112-test.log。
+
 ## 2026-11-12：直接依赖与等待器、完成冻结说明整理（用户定）
 
 - DeviceCore 删除 RunBase 未使用的 optional 包含；TaskCore 删除 GMBCollector 的 memory、DAQDevice 的 QVector 包含，DAQDevice 显式包含 FamilyBase.h。纠正等待器复制请求参数/结果份额及 Collector::feed 完成冻结的旧注释，同步两库 README 和技术说明。
