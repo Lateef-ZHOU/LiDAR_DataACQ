@@ -26,8 +26,8 @@ target_compile_definitions(device_lifecycle_probe PRIVATE QT_NO_KEYWORDS NOMINMA
 target_compile_options(device_lifecycle_probe PRIVATE /W4 /WX /utf-8 /external:W0 /MP4)
 target_link_libraries(device_lifecycle_probe PRIVATE Lidar::ChartCore Lidar::TaskCore Lidar::Serial Qt6::Quick Qt6::GuiPrivate Qt6::Test
     Lidar::Pcap Lidar::SimGimbal Lidar::SimCard OpenMP::OpenMP_CXX)
-# 显式构建这两个目标应失败：分别验证缺少机制回调构造参数、漏写型号解码钩子。
-foreach(hook IN ITEMS stream decode)
+# 显式构建这两个目标应失败：分别验证测试夹具缺少必填构造参数、GMB 派生类未实现全部纯虚接口。
+foreach(hook IN ITEMS arguments decode)
     add_library(reject_missing_${hook} OBJECT EXCLUDE_FROM_ALL probe.cpp)
     string(TOUPPER "${hook}" upper_hook)
     target_compile_definitions(reject_missing_${hook} PRIVATE QT_NO_KEYWORDS NOMINMAX PROBE_MISSING_${upper_hook})
@@ -40,19 +40,19 @@ endforeach()
 enable_testing()
 add_test(NAME device_lifecycle COMMAND device_lifecycle_probe)
 add_test(NAME task_sequences COMMAND device_lifecycle_probe --task-sequences)
-add_test(NAME run_awaiter_null COMMAND device_lifecycle_probe --null-collectors)
+add_test(NAME run_awaiter_rejection COMMAND device_lifecycle_probe --rejected-requests)
 add_test(NAME device_coro_contracts COMMAND device_lifecycle_probe --coro-contracts)
-add_test(NAME run_awaiter_reuse COMMAND device_lifecycle_probe --reused-collectors)
+add_test(NAME run_awaiter_requests COMMAND device_lifecycle_probe --request-resubmission)
 add_test(NAME run_awaiter_handoffs COMMAND device_lifecycle_probe --awaiter-handoffs)
-add_test(NAME daq_factory_ownership COMMAND device_lifecycle_probe --daq-ownership)
+add_test(NAME daq_request_lifecycle COMMAND device_lifecycle_probe --daq-request-lifecycle)
 set_tests_properties(device_lifecycle PROPERTIES TIMEOUT 45)
 set_tests_properties(task_sequences PROPERTIES TIMEOUT 120)
-set_tests_properties(run_awaiter_null PROPERTIES TIMEOUT 30)
+set_tests_properties(run_awaiter_rejection PROPERTIES TIMEOUT 30)
 set_tests_properties(device_coro_contracts PROPERTIES TIMEOUT 30)
-set_tests_properties(run_awaiter_reuse PROPERTIES TIMEOUT 30)
+set_tests_properties(run_awaiter_requests PROPERTIES TIMEOUT 30)
 set_tests_properties(run_awaiter_handoffs PROPERTIES TIMEOUT 30)
-set_tests_properties(daq_factory_ownership PROPERTIES TIMEOUT 30)
-set_tests_properties(device_lifecycle task_sequences run_awaiter_null device_coro_contracts run_awaiter_reuse run_awaiter_handoffs daq_factory_ownership PROPERTIES
+set_tests_properties(daq_request_lifecycle PROPERTIES TIMEOUT 30)
+set_tests_properties(device_lifecycle task_sequences run_awaiter_rejection device_coro_contracts run_awaiter_requests run_awaiter_handoffs daq_request_lifecycle PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;PATH=C:/CPPLibrary/Qt/6.11.2/msvc2022_64/bin\;C:/CPPLibrary/libserialport/bin\;C:/Windows/System32/Npcap\;$ENV{PATH}")
 
 add_test(NAME start_replacement COMMAND device_lifecycle_probe --start-replacement)

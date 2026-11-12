@@ -1,6 +1,6 @@
 # 协作与设计约束
 
-2026-11-12 用户定：一个协程管理多个设备，任一参与设备被外部促停即结束整项协程，不切换设备继续运行。保留 TaskBase 销毁通知里的 cancelRun 和原锁/完成取消链。删除无用户的 Device::CollectorType 与 GMBCollector::target，目标直接读 parameters.target；旧 GMB 测试迁到 TaskCore 的参数构造接口。单卡 runTest 只接收已校验的 DAQParameters；连续驻留首末时刻改用一个 optional<pair>，保持出圈清空、圈内样本推进、重试从零和完成冻结语义。此前两项运行待办不变。
+2026-11-12 用户定：一个协程管理多个设备，任一参与设备被外部促停即结束整项协程，不切换设备继续运行。保留 TaskBase 销毁通知里的 cancelRun 和原锁/完成取消链。删除无用户的 Device::CollectorType 与 GMBCollector::target，目标直接读 parameters.target；旧 GMB 测试迁到 TaskCore 的参数构造接口。单卡 runTest 只接收已校验的 DAQParameters；连续驻留首末时刻改用一个 optional<pair>，保持出圈清空、圈内样本推进、重试从零和完成冻结语义。GMBCollector 的五个不可变配置收为 private；生命周期测试名称与断言文案按现行请求参数接口统一，保留有效场景，不再用旧原型或处理线程说明描述现状。此前两项运行待办不变。
 
 2026-11-12 用户定：通道改为概念：DAQChannelLike（静态 name / wavelengthM / zeroWindMHz + spectrum / radialWind / cnr），族层标准实现 DAQChannel<Spec>（继承规格常量、构造即算径向风 / CNR，无虚函数）。收集器分两层：非模板族基 DAQCollector 只给参数与帧时刻；TypedDAQCollector<Channels...> 持有 optional<tuple<Channels...>>。DAQDevice 与 AcqSaver 按元组下标编译期展开，四束反演取同一路即同一类型，删除运行时轴一致检查与按下标取过去帧通道的越界隐患。取代同日“抽象基类 + TypedDAQChannel<Spec> 虚函数”的做法。
 

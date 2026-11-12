@@ -6,6 +6,15 @@
 
 # 维护操作
 
+## 2026-11-12：GMB 私有配置与生命周期测试名称整理（用户定）
+
+- TaskCore 的 GMBCollector 将容差、驻留时间、启动命令、停止命令和看门狗时限五个 const 成员收为 private；型号继续在构造时交入，未改判定、重试或取消逻辑。
+- 主程序生命周期测试统一请求参数命名：run_awaiter_rejection / --rejected-requests、run_awaiter_requests / --request-resubmission、daq_request_lifecycle / --daq-request-lifecycle；相应函数名、断言文案、连接关闭负例参数和 README 同步。构造负例改名 reject_missing_arguments，准确说明其检查的是测试夹具的必填参数。保留全部有效场景及断言条件；去除注释、字符串并对齐已声明的标识符改名后，probe.cpp 的执行代码与本轮前一致。
+- Windows Release：TaskCore 增量构建及公开头编译通过，CTest 5/5；主程序生命周期探针增量构建通过，CTest 8/8（含三种真实任务序列）；主程序原 build 增量构建通过。三份构建日志均无编译警告。
+- 两个编译拒绝用例均命中预期原因：reject_missing_arguments 为 ProbeCore 缺少构造参数的 C2512，reject_missing_decode 为 MissingDecode 未实现纯虚接口的 C2259，无其他编译错误。8 秒离屏冒烟存活，仅原有 FT_New_Face 提示，新增 stderr 为零。
+- 主程序固定本地 TaskCore bc27e03ffdb1b69e73ff6c89b10ef8176a3e11a0，沿用相邻源码覆盖；新提交未推送，不称远端可拉取。原启动入口仍指向已更新的 build/Release/LiDAR_DataACQ.exe。之前“手动运动切换残留定位重试”和“收包线程计算耗时余量”两项待办不动。
+- 证据：TaskCore/build-params/private-config-build.log、private-config-test.log；主程序 build/virtual-lifecycle/private-config-build.log、private-config-test.log、private-config-negative.json，build/private-config-build.log、build/smoke-private-config.json 及 stdout/stderr。未做 Linux、实物或自然退出验证；不推送、不发 Release。
+
 ## 2026-11-12：Device / Task 审查收尾（用户定）
 
 - 任一参与设备被外部促停即结束整项协程是既定设计；TaskBase 的 cancelRun、锁/完成链和销毁登记逻辑均不改。此前“手动运动切换残留定位重试”和“收包线程计算耗时余量”两项待办保持。

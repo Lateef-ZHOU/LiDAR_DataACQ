@@ -380,7 +380,7 @@ void handleShutdown()
 }
 
 // 独立子进程验证错误调用在源头被拒绝，避免 fatal 终止正常生命周期回归。
-void handleStopConstraints()
+void handleCloseConstraints()
 {
     const auto reject = [](const QString &mode, const QByteArray &message) {
         QProcess child;
@@ -388,10 +388,10 @@ void handleStopConstraints()
         require(child.waitForFinished(5000), "Handle stop constraint probe timed out");
         require(child.exitStatus() == QProcess::NormalExit && child.exitCode() == 86
                     && child.readAllStandardError().trimmed() == message,
-                "Handle did not reject invalid stop at its own boundary");
+                "Handle did not reject invalid close at its own boundary");
     };
-    reject("--reject-foreign-stop", "Handle close must run on its owning thread");
-    reject("--reject-self-stop", "Handle cannot wait for its own receive callback");
+    reject("--reject-foreign-close", "Handle close must run on its owning thread");
+    reject("--reject-self-close", "Handle cannot wait for its own receive callback");
 }
 
 void callbackShutdown(bool throughBase)
@@ -400,11 +400,11 @@ void callbackShutdown(bool throughBase)
     auto device = std::make_unique<ProbeDevice>(state);
     require(device->device().open(ProbeParams{state}), "open failed");
     acquire(state->entered);
-    int canceled = 0, unlocked = 0, retired = 0;
+    int canceled = 0, unlocked = 0, destroyed = 0;
     QObject::connect(&device->device(), &QObject::destroyed, device.get(), [&] {
         require(state->active == 0 && state->cleanups == 0 && state->membersDestroyed == 0,
                 "QObject destruction must follow callback exit and precede derived cleanup");
-        ++retired;
+        ++destroyed;
     });
     auto lock = std::make_shared<DeviceLock>(QStringLiteral("probe"));
     lock->arm([&] { ++unlocked; });
@@ -427,7 +427,7 @@ void callbackShutdown(bool throughBase)
     }
     release.join();
     QCoreApplication::processEvents();
-    require(canceled == 1 && unlocked == 1 && retired == 1 && state->cleanups == 1 && state->membersDestroyed == 1,
+    require(canceled == 1 && unlocked == 1 && destroyed == 1 && state->cleanups == 1 && state->membersDestroyed == 1,
             "shutdown was not exactly once");
 }
 
@@ -631,7 +631,7 @@ void liveDevices()
 }
 
 
-// 完成/取消次序由屏障控制，整个断言经过真实 Device、begin、Qt 信号和 worker。
+// 完成/取消次序由屏障控制，整个断言经过真实 Device、begin、收包线程和主线程交付。
 struct FeedGate { QSemaphore entered, proceed; };
 // 机制专项的最小通道规格：一门 × 四频点。
 struct RoutingChannelSpec
@@ -917,8 +917,8 @@ void acquisitionStartAndSaveSnapshot()
     require(statusChanges == afterFailure, "canceling a finished coroutine changed device state");
 }
 
-// 借用者仍存活时先删除设备，不能依赖固定 DeviceHub 的逆序成员析构。
-void retiringBorrowedDevice()
+// 借用者仍存活时先删除设备，不能依赖静态装配中的销毁顺序。
+void borrowedDeviceDestruction()
 {
     for (const bool removeGimbal : {true, false})
     {
@@ -940,46 +940,46 @@ void retiringBorrowedDevice()
         require(spinUntil([&] {
             const auto now = std::chrono::system_clock::now();
             return card->device().isOpen() && !history.worldHistory(now, now).empty();
-        }), "retirement fixtures did not connect");
-        require(task.start(mountIdentity, {cardIdentity}, {17.0}, 60.0, 1, 2, false, {}, 0, 0) && task.running(), "retirement task did not start");
+        }), "device destruction fixtures did not connect");
+        require(task.start(mountIdentity, {cardIdentity}, {17.0}, 60.0, 1, 2, false, {}, 0, 0) && task.running(), "device destruction task did not start");
         if (removeGimbal)
         {
             gimbal.reset();
             require(!task.running() && removed.count() == 1 && removed[0][0].value<QObject *>() == mountIdentity
-                    && !task.start(mountIdentity, {cardIdentity}, {17.0}, 60.0, 1, 2, false, {}, 0, 0), "task retained retired gimbal");
-            require(!card->device().isOpen() && card->mountOptions().isEmpty(), "simulator retained retired mount");
+                    && !task.start(mountIdentity, {cardIdentity}, {17.0}, 60.0, 1, 2, false, {}, 0, 0), "task retained destroyed gimbal");
+            require(!card->device().isOpen() && card->mountOptions().isEmpty(), "simulator retained destroyed mount");
         }
         else
         {
             card.reset();
             require(!task.running() && removed.count() == 1 && removed[0][0].value<QObject *>() == cardIdentity
-                    && !task.start(mountIdentity, {cardIdentity}, {17.0}, 60.0, 1, 2, false, {}, 0, 0), "task retained retired card");
+                    && !task.start(mountIdentity, {cardIdentity}, {17.0}, 60.0, 1, 2, false, {}, 0, 0), "task retained destroyed card");
             require(!gimbal->device().holder().has_value(), "surviving gimbal remained locked");
         }
         QCoreApplication::processEvents();
     }
 }
 
-void sourceTypeChecks()
+void collectorParameterContracts()
 {
     // 型号公开构造按请求参数造出完整、可写、带上下文的新斗；看门狗以同一参数另造独立的重试斗。
-    const auto checkFactory = []<typename C>() {
-        const auto context = daqParams(0, WorldModel(10, 20), QDir("."), QStringLiteral("factory-context"), true);
+    const auto checkConstruction = []<typename C>() {
+        const auto context = daqParams(0, WorldModel(10, 20), QDir("."), QStringLiteral("request-context"), true);
         const auto frame = std::make_shared<C>(daqParams(3, context.pose, context.saveRoot, context.sessionDir, context.sync));
-        require(frame && !frame->settled(), "family factory did not return a fresh collector");
+        require(frame && !frame->settled(), "request parameters did not construct a fresh collector");
         const auto &received = frame->parameters;
         require(received.pose && received.pose->azimuth() == 10 && received.pose->elevation() == 20
                 && received.saveRoot == context.saveRoot && received.sessionDir == context.sessionDir && received.sync,
-                "family factory lost acquisition context");
+                "collector construction lost acquisition context");
         const auto runtime = std::make_shared<C>(frame->parameters);
         require(runtime && runtime.get() != frame.get() && !runtime->settled()
                 && runtime->parameters.sessionDir == context.sessionDir,
-                "family factory could not create an independent retry collector");
+                "request parameters did not construct an independent retry collector");
     };
-    checkFactory.template operator()<HfnlCollector>();
-    checkFactory.template operator()<LidarQ450x200Collector>();
-    checkFactory.template operator()<LidarQ640x128Collector>();
-    checkFactory.template operator()<SimCardCollector>();
+    checkConstruction.template operator()<HfnlCollector>();
+    checkConstruction.template operator()<LidarQ450x200Collector>();
+    checkConstruction.template operator()<LidarQ640x128Collector>();
+    checkConstruction.template operator()<SimCardCollector>();
     // 两族 begin 都只收请求参数、由模板层造本型号 Collector，结构上不存在型号错配。
     static_assert(requires(DAQFamily &d, const DAQParameters &p) { d.begin(p, DoneFn<DAQCollector>{}, {}); });
     static_assert(requires(GMBFamily &g, const GMBParameters &p) { g.begin(p, DoneFn<GMBCollector>{}, {}); });
@@ -997,17 +997,17 @@ void onlineReplacement()
     QObject::connect(&core, &TimedCore::logMessage, &owner,
                      [&](const QString &text) { failure = text; });
     require(!core.start(TimedRequest{}, [](auto) {}, {}) && failure.contains(QStringLiteral("未连接")),
-            "admission must precede null prototype validation");
+            "disconnected device accepted a request or missed its admission log");
     require(core.open(ProbeParams{state}) && spinUntil([&] { return core.isOpen(); }), "replacement open failed");
     const auto lock = std::make_shared<DeviceLock>(QStringLiteral("replacement"));
     const auto other = std::make_shared<DeviceLock>(QStringLiteral("other"));
     require(core.tryLock(lock), "replacement lock failed");
-    const auto proto = [](int ms) { return TimedRequest{ms}; };
+    const auto requestFor = [](int ms) { return TimedRequest{ms}; };
     int oldDone = 0, nextDone = 0;
-    require(core.start(proto(200), [&](auto) { ++oldDone; }, lock), "first request failed");
+    require(core.start(requestFor(200), [&](auto) { ++oldDone; }, lock), "first request failed");
     require(!core.start(TimedRequest{}, [](auto) {}, other) && failure.contains(QStringLiteral("占用")), "foreign lock bypassed admission");
     require(state->starts == 1, "rejected replacement sent commands");
-    require(core.start(proto(1000), [&](auto) { ++nextDone; }, lock), "same lock replacement rejected");
+    require(core.start(requestFor(1000), [&](auto) { ++nextDone; }, lock), "same lock replacement rejected");
     QElapsedTimer elapsed; elapsed.start();
     while (elapsed.elapsed() < 350) { QCoreApplication::processEvents(); QThread::msleep(1); }
     require(state->starts == 2 && oldDone == 0, "old timed request survived replacement");
@@ -1018,10 +1018,10 @@ void onlineReplacement()
     core.releaseLock(lock);
     for (const bool sendSucceeds : {true, false})
     {
-        require(core.start(proto(40), [](auto) {}, {}), "unlocked timed request failed");
+        require(core.start(requestFor(40), [](auto) {}, {}), "unlocked timed request failed");
         state->sendSucceeds = sendSucceeds;
         int canceled = 0;
-        require(core.start(proto(NoWatchdogMs), [&](auto frame) { require(!frame, "unexpected untimed frame"); ++canceled; }, {}), "untimed replacement rejected after admission");
+        require(core.start(requestFor(NoWatchdogMs), [&](auto frame) { require(!frame, "unexpected untimed frame"); ++canceled; }, {}), "untimed replacement rejected after admission");
         const int sent = state->starts;
         elapsed.restart();
         while (elapsed.elapsed() < 120) { QCoreApplication::processEvents(); QThread::msleep(1); }
@@ -1168,7 +1168,7 @@ void partialGroupCompletion(int mode)
     require(aa->snapshot().size() == 1, "A consumed twice");
 }
 
-struct NullCollectorAudit
+struct RejectedRequestAudit
 {
     int returns = 0;
     bool success = true;
@@ -1176,7 +1176,7 @@ struct NullCollectorAudit
     DeviceCoro run(LockRequest, typename RunAwaiter<FamilyT>::Orders orders)
     {
         const auto lock = co_await HeldLock{};
-        require(lock != nullptr, "null collector fixture failed to lock");
+        require(lock != nullptr, "rejected request fixture failed to lock");
         const auto frames = co_await RunAwaiter<FamilyT>(lock, std::move(orders));
         ++returns;
         success = !frames.empty();
@@ -1303,7 +1303,7 @@ void awaiterHandoffs()
         require(audit.requestLock.expired(), "single handoff leaked its lock");
     }
 
-    // 首个完成消息只回填份额，不调用任何成品的 settled；最后一次回填后，只有析构逐项检查。
+    // 首个完成消息只回填结果；全部设备交回结果后，批次才完成。
     auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
     sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
     RoutingDAQ a(std::make_shared<ConsumeAudit>()), b(std::make_shared<ConsumeAudit>());
@@ -1318,14 +1318,14 @@ void awaiterHandoffs()
     sa->allowData.release(); acquire(sa->afterData);
     require(spinUntil([&] { return submittedA; }), "first completion was not delivered");
     require(audit.returns == 0,
-            "aggregation rechecked settled or finished before every result arrived");
+            "aggregation finished before every result arrived");
     sb->allowData.release(); acquire(sb->afterData);
     require(spinUntil([&] { return audit.returns == 1; }) && audit.success && audit.results.size() == 2,
             "non-null results did not complete the batch");
-    qInfo("PASS: moved lock handoff, single-device success/cancel, ledger request lifetime, non-null aggregation, result-slot destructor");
+    qInfo("PASS: moved lock handoff, single-device success/cancel, ledger request lifetime, non-null aggregation, result-based cleanup");
 }
 
-void reusedCollectorInputs()
+void requestResubmission()
 {
     // 取消本次请求须撤掉新斗；同一份参数再次提交仍是新请求。
     {
@@ -1460,7 +1460,7 @@ void coroutineContracts()
     qInfo("PASS: moved lock request, queued completion, destructor cancellation, late callbacks, empty batch, partial-lock rollback");
 }
 
-void nullCollectorCleanup()
+void rejectedRequestCleanup()
 {
     using Wait = RunAwaiter<DAQFamily>;
     // 单个被他人占用的设备、先启动 A 再拒收 B、先拒收 B 因而不启动 A（B 由他人占用，本任务只锁 A）。
@@ -1472,7 +1472,7 @@ void nullCollectorCleanup()
         auto aa = std::make_shared<ConsumeAudit>(), ab = std::make_shared<ConsumeAudit>();
         RoutingDAQ a(aa), b(ab);
         require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
-                "null collector fixture failed to open");
+                "rejected request fixture failed to open");
         const auto foreign = std::make_shared<DeviceLock>(QStringLiteral("other task"));
         require(b.device().tryLock(foreign), "foreign owner could not occupy B");
         Wait::Orders orders;
@@ -1483,21 +1483,21 @@ void nullCollectorCleanup()
             orders.push_back({a, daqParams(1)});
             if (mode == 1) orders.push_back({b, daqParams(1)});
         }
-        NullCollectorAudit audit;
+        RejectedRequestAudit audit;
         {
-            DeviceCoro group(audit.run<DAQFamily>(LockRequest{"null collector", {a.device()}}, std::move(orders)));
+            DeviceCoro group(audit.run<DAQFamily>(LockRequest{"rejected request", {a.device()}}, std::move(orders)));
             require(group.done() && audit.returns == 1 && !audit.success,
-                    "null collector rejection did not return failure exactly once");
+                    "request rejection did not return failure exactly once");
             require(!a.device().holder().has_value() && b.device().holder() == foreign->holder(),
-                    "null collector rejection retained locks");
+                    "request rejection retained locks");
         }
         b.device().releaseLock(foreign);
         QCoreApplication::processEvents();
         const int expectedA = mode == 1 ? 1 : 0;
         require(sa->starts == expectedA && sa->stops == expectedA && sb->starts == 0 && sb->stops == 0,
-                "null collector rollback did not stop exactly the started request");
+                "rejected request rollback did not stop exactly the started request");
         require(audit.returns == 1 && aa->snapshot().empty() && ab->snapshot().empty(),
-                "null collector rejection resumed twice or consumed unfinished data");
+                "request rejection resumed twice or consumed unfinished data");
     }
 
     // 云台族由真实 paramsFor 拒绝不合型号的参数（俯仰越出 0~90°）：造不出参数，也就到不了 begin。
@@ -1516,20 +1516,20 @@ void nullCollectorCleanup()
         require(!frame, "foreign lock fixture unexpectedly completed");
         ++cancellations;
     }, owner), "foreign lock fixture failed to start");
-    NullCollectorAudit foreignAudit;
+    RejectedRequestAudit foreignAudit;
     {
         DeviceCoro rejected(foreignAudit.run<DAQFamily>(LockRequest{"other owner", {b.device()}}, {{a, daqParams()}}));
         require(rejected.done() && foreignAudit.returns == 1 && !foreignAudit.success,
-                "foreign null request failed to return rejection");
+                "foreign lock request failed to return rejection");
     }
     require(a.device().holder().has_value() && a.device().holder() == owner->holder() && !b.device().holder().has_value()
                 && sa->starts == 1 && sa->stops == 0 && cancellations == 0,
-            "null collector cleanup canceled another owner's request");
+            "rejected request cleanup canceled another owner's request");
     a.stop(owner);
     a.device().releaseLock(owner);
     require(sa->stops == 1 && cancellations == 1 && !a.device().holder().has_value(),
             "original owner could not cancel its surviving request");
-    qInfo("PASS: null DAQ/GMB rejection, partial-start rollback, no unfinished consumption, foreign lock preserved");
+    qInfo("PASS: DAQ admission rejection, GMB parameter rejection, partial-start rollback, no unfinished consumption, foreign lock preserved");
 }
 
 void teardownSendFailures()
@@ -1550,8 +1550,8 @@ void teardownSendFailures()
         require(device->device().open(ProbeParams{state}) && spinUntil([&] { return device->device().isOpen(); }), "teardown probe open failed");
         int canceled = 0;
         const auto done = [&](auto frame) { require(!frame, "failed stop returned a completed frame"); ++canceled; };
-        const ProbeRequest proto{{"stop"}};
-        require(device->device().start(proto, done, {}), "teardown probe start failed");
+        const ProbeRequest request{{"stop"}};
+        require(device->device().start(request, done, {}), "teardown probe start failed");
         logs.clear();
         if (mode == 0) state->sendSucceeds = false;
         if (mode == 1) device->device().close();
@@ -1604,7 +1604,7 @@ void synchronousConnectionCleanup(bool oldHasRun, bool replaceConnection)
     QSignalSpy status(&device, &TimedCore::lockChanged);
     QCoreApplication::sendPostedEvents(&device, QEvent::MetaCall);
     require(!device.holder().has_value() && oldCanceled == (oldHasRun ? 1 : 0) && oldRang == 1,
-            "queued status update changed already settled old run");
+            "queued connection phase changed already settled old run");
     require(status.count() == 0, "connection completion must not pretend to change the lock");
     const auto next = openWithoutEvents();
     QCoreApplication::sendPostedEvents(&device, QEvent::MetaCall); // 正常用法：先处理完连接变化，再下单。
@@ -1624,7 +1624,7 @@ void synchronousConnectionCleanup(bool oldHasRun, bool replaceConnection)
     require(newCanceled == 1 && newRang == 1 && !device.holder().has_value(), "repeated close did not cancel exactly once");
 }
 
-void reconnectBeforeQueuedStatus(bool timedNext)
+void reconnectBeforeQueuedConnection(bool timedNext)
 {
     // AboutToRelease 已同步处理；排队的旧 Released 不得撤销新单。
     auto audit = std::make_shared<TimedAudit>();
@@ -1994,7 +1994,7 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
         require(acquired.size() == i + 1 && acquired.back() == expected[i] && delivered.back() == count - 1,
                 "beam sequence or successful delivery count differs");
         sa->allowData.release(); acquire(sa->afterData);
-        require(spinUntil([&] { return aa->snapshot().size() == i + 1; }), "completed A missing from worker");
+        require(spinUntil([&] { return aa->snapshot().size() == i + 1; }), "completed A was not consumed");
         require(ab->snapshot().size() == i && acquired.size() == i + 1 && task.running(),
                 "task advanced before all cards completed");
         const auto frameA = aa->snapshot().back();
@@ -2002,7 +2002,7 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
                 && frameA->parameters.sync == syncs[i] && frameA->parameters.accumSec == 7
                 && frameA->parameters.saveRoot->absolutePath() == originalFolder, "A lost launch snapshot context");
         require(PanTiltModel::distance(gimbal.gimbalOf(*frameA->parameters.pose),
-                                      PanTiltModel(expected[i], 0)) < 0.1, "wrong beam pose delivered to worker");
+                                      PanTiltModel(expected[i], 0)) < 0.1, "wrong beam pose in consumed frame");
         const QString currentSession = frameA->parameters.sessionDir.chopped(2); // 去掉 _A。
         if (i != 0 && syncs[i - 1])
         {
@@ -2062,7 +2062,7 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
           task.metaObject()->className(), completed);
 }
 
-// 用真实铭辰工厂成帧、受控 Handle 代替硬件，检查三种真实协程的启动参数边界。
+// 用真实铭辰参数与 Collector 成帧、受控 Handle 代替硬件，检查三种真实协程的启动参数边界。
 // 与族层 begin 相同：先经真实 paramsFor 校验量化，再以参数构造铭辰收集器（成帧在型号标签里）。
 std::shared_ptr<McztCollector> mcztCollector(const McztDevice &model, const PanTiltModel &target, const std::chrono::milliseconds hold,
                                              const std::optional<GMBParameters::Speeds> &speeds)
@@ -2208,7 +2208,7 @@ void pcapParametersAndSnapshots()
     require(handle.open(draft) && spinUntil([&] { return handle.isOpen(); }), "snapshot connection failed");
     draft.hostPort = 12345;
     draft.deviceIPv4 = gimbal->deviceIPv4;
-    require(handle.snapshot(0) == original && !handle.open(original), "draft edit or duplicate start changed live connection");
+    require(handle.snapshot(0) == original && !handle.open(original), "draft edit or duplicate open changed live connection");
     handle.loseConnection();
     require(spinUntil([&] { return !handle.isOpen(); }), "did not enter reconnect gap");
     require(!handle.open(draft), "reconnect gap accepted a replacement seed");
@@ -2221,41 +2221,41 @@ void pcapParametersAndSnapshots()
 
 int main(int argc, char **argv)
 {
-#ifdef PROBE_MISSING_STREAM
-    ProbeCore missingStream;
+#ifdef PROBE_MISSING_ARGUMENTS
+    ProbeCore missingArguments;
 #endif
 #ifdef PROBE_MISSING_DECODE
     MissingDecode missingDecode;
 #endif
     QGuiApplication app(argc, argv);
-    if (app.arguments().contains("--daq-ownership"))
+    if (app.arguments().contains("--daq-request-lifecycle"))
     {
         daqTestShutdown();
-        sourceTypeChecks();
+        collectorParameterContracts();
         acquisitionStartAndSaveSnapshot();
         queuedCompletionDestruction();
         oldCompletionWatchdog(true, false);
         staleAttemptDoesNotConsume();
         partialGroupCompletion(1);
         partialGroupCompletion(2);
-        qInfo("PASS: DAQ static factories, main-thread consumption, shutdown and cancellation");
+        qInfo("PASS: DAQ request construction, main-thread consumption, shutdown and cancellation");
         return 0;
     }
     if (app.arguments().contains("--awaiter-handoffs"))
     {
         awaiterHandoffs();
-        reusedCollectorInputs();
+        requestResubmission();
         coroutineContracts();
-        nullCollectorCleanup();
+        rejectedRequestCleanup();
         partialGroupCompletion(1);
         partialGroupCompletion(2);
         return 0;
     }
-    if (app.arguments().contains("--reused-collectors"))
+    if (app.arguments().contains("--request-resubmission"))
     {
-        reusedCollectorInputs();
+        requestResubmission();
         coroutineContracts();
-        nullCollectorCleanup();
+        rejectedRequestCleanup();
         partialGroupCompletion(1);
         partialGroupCompletion(2);
         qInfo("PASS: existing cancellation, rejection and completed-frame consumption unchanged");
@@ -2264,21 +2264,21 @@ int main(int argc, char **argv)
     if (app.arguments().contains("--coro-contracts"))
     {
         coroutineContracts();
-        nullCollectorCleanup();
+        rejectedRequestCleanup();
         partialGroupCompletion(1);
         partialGroupCompletion(2);
         qInfo("PASS: rejection cleanup and completed-frame retention unchanged");
         return 0;
     }
-    if (app.arguments().contains("--null-collectors"))
+    if (app.arguments().contains("--rejected-requests"))
     {
-        nullCollectorCleanup();
+        rejectedRequestCleanup();
         partialGroupCompletion(1);
         partialGroupCompletion(2);
         qInfo("PASS: completed frames retained after group failure and cancellation");
         return 0;
     }
-    if (app.arguments().contains("--reject-foreign-stop") || app.arguments().contains("--reject-self-stop"))
+    if (app.arguments().contains("--reject-foreign-close") || app.arguments().contains("--reject-self-close"))
     {
         qInstallMessageHandler([](QtMsgType type, const QMessageLogContext &, const QString &message) {
             if (type == QtFatalMsg)
@@ -2291,17 +2291,17 @@ int main(int argc, char **argv)
         ProbeHandle *source = nullptr;
         CallbackHandle<ProbeHandle> handle([&](const QByteArray &, RxTime) { source->close(); });
         source = &handle;
-        if (app.arguments().contains("--reject-foreign-stop"))
+        if (app.arguments().contains("--reject-foreign-close"))
         {
             std::jthread other([&] { handle.close(); });
             other.join();
         }
         else
         {
-            require(handle.open({std::make_shared<ProbeState>()}), "self-stop probe start failed");
-            require(handle.wait(5000), "self-stop probe timed out");
+            require(handle.open({std::make_shared<ProbeState>()}), "self-close probe start failed");
+            require(handle.wait(5000), "self-close probe timed out");
         }
-        qFatal("invalid stop unexpectedly returned");
+        qFatal("invalid close unexpectedly returned");
     }
     if (app.arguments().contains("--log-only")) { qmlThreadLogging(); return 0; }
     mcztParameterSnapshot();
@@ -2332,7 +2332,7 @@ int main(int argc, char **argv)
         return 0;
     }
     handleShutdown();
-    handleStopConstraints();
+    handleCloseConstraints();
     for (int i = 0; i < 12; ++i)
     {
         callbackShutdown(false);
@@ -2350,17 +2350,17 @@ int main(int argc, char **argv)
     repeatedConnect();
     daqTestShutdown();
     liveDevices();
-    retiringBorrowedDevice();
+    borrowedDeviceDestruction();
     queuedCompletionDestruction();
     acquisitionStartAndSaveSnapshot();
-    sourceTypeChecks();
-    nullCollectorCleanup();
+    collectorParameterContracts();
+    rejectedRequestCleanup();
     teardownSendFailures();
     for (const bool oldHasRun : {false, true})
         for (const bool replaceConnection : {false, true})
             synchronousConnectionCleanup(oldHasRun, replaceConnection);
     for (const bool timedNext : {false, true})
-        reconnectBeforeQueuedStatus(timedNext);
+        reconnectBeforeQueuedConnection(timedNext);
     manualSendFailures();
     lockHolderOwnership();
     mountingLockChecks();
@@ -2379,7 +2379,7 @@ int main(int argc, char **argv)
     queuedCompletionsWatchdog();
     staleAttemptDoesNotConsume();
     for (int mode = 0; mode < 5; ++mode) partialGroupCompletion(mode);
-    qInfo("PASS: concepts, pure hooks, concrete/base destruction, active callback/worker waits, cancellation, connecting/reconnect shutdown, QML log thread/queued poses, live devices, typed begin, onConsume, old completion watchdog, synchronous close/reopen, old status cannot cancel new task, partial failure/cancel/close retention");
+    qInfo("PASS: concepts, pure hooks, concrete/base destruction, receive callback waits, cancellation, connecting/reconnect shutdown, QML log thread/queued poses, live devices, typed begin, onConsume, old completion watchdog, synchronous close/reopen, queued connection phases preserve new task, partial failure/cancel/close retention");
 }
 
 #include "probe.moc"

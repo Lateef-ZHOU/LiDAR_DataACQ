@@ -1,104 +1,59 @@
-# 设备类型、完成交付与预析构验证
+# 设备生命周期与请求交付验证
 
-2026-10-26 组合改造：实际族对象分别继承 QObject / QThread，另拥有唯一 Device 机制对象。夹具沿真实 Device 回调、Handle 收包和族 begin/stop 运行，不恢复生产 onConsume 信号。`family_contracts.cpp` 核对族对象继承关系；`daq_factory_ownership` 现检查线程内局部处理闭包的归属、销毁线程和一次销毁，旧 QObject worker 独占移交检查已退出。
+本目录使用当前 DeviceCore / TaskCore 参数接口，覆盖连接、请求、完成交付、锁和取消。生产族模板直接继承 Device 与纯 C++ 族接口，唯一 QObject 来自 Handle；请求以参数提交，首次启动和重试都据此创建新 Collector。
 
-处理器阻塞屏障继续验证关停等待、清理先后、构造失败兜底及消费先于完成通知；TaskCore 独立 `processing_contract` 另验证首帧接入、同一闭包连续处理三帧、处理信号在 GUI/所属线程接收，以及 stopWorker 后不再触碰已销毁锚点。历史段落中的 QObject worker / sink_ / moveToThread 描述由本段取代。
+`probe.cpp` 的少量组合对象和流回调仅用于注入受控收包、阻塞屏障和销毁审计，不代表生产官邸仍持有独立 Core 或回调成员。`family_contracts.cpp` 检查 GMBFamily / DAQFamily 为非 QObject 的族接口，以及生产官邸的继承关系。
 
-2026-10-26 删除 SoleOwner 封装：编译期确认 DAQ/GMB 的 RunAwaiter 仍不可复制、移动或赋值；保留生产 Resumer 超过等待器寿命，验证结果随等待器释放、迟到数据立即丢弃。该检查接入 coroutineContracts，随 `device_coro_contracts`、`run_awaiter_reuse` 和 `run_awaiter_handoffs` 运行；原有排队完成、取消后迟到回调、部分拒收与多卡消费验证保持。生产 Cell/Orders 由等待器私有 shared_ptr 持有，回调仍只捕获 weak_ptr，不新增生产状态或测试入口。
+## 运行入口
 
-2026-10-25 新增 CTest `daq_factory_ownership`（`--daq-ownership`）：编译期拒绝缺少静态原型入口、非静态入口、可写或错误类型返回及参数不匹配；真实四种 DAQ 规格检查族工厂的类型、上下文和独立运行实例。处理闭包的归属与销毁验证已按上方组合改造更新。复用在途 worker 关闭及末端构造失败测试，验证先等待处理完成再清理，并回归主线程先消费后完成通知、测试参数快照、旧完成/新看门狗、过期尝试、整组失败与取消保留已完成帧。
-
-本轮入口：`ctest --test-dir build/device-lifecycle -C Release -R '^daq_factory_ownership$' --output-on-failure`。实际结果见维护操作。
-
-2026-10-25 新增 CTest `run_awaiter_handoffs`（`--awaiter-handoffs`）：保留具名 HeldLock 到协程末尾，核对交锁后只有设备、promise 和协程局部量持有令牌；单设备构造覆盖原型提交后释放、成功、取消、重复取消及设备/结果对应关系。两卡分步交付，测试专用计数器只统计主线程的 settled 查询：首帧回填不查询成品，全部完成后仅析构各检查一次；worker 的判齐和消费照常。另回归已完成输入复用、拒收撤单、空 Collector、迟到完成和已完成帧在整组失败/取消后保留；不为测试开放生产私有接口。单项构造无 initializer_list 复制另由源码核查确认，不将提交后引用数当作瞬时复制次数的测量。
-
-针对本轮整理可运行：`ctest --test-dir build/device-lifecycle -C Release -R '^run_awaiter_handoffs$' --output-on-failure`。该入口不运行完整设备生命周期或三个任务序列，实际执行范围见维护操作。
-
-2026-10-25 Collector 工厂边界：夹具的 DAQ createPrototype / GMB makeMoveCollector 与生产一致返回只读原型；生产 Collector 的测试进料先调用 createPrototype，再调用 makeSelf。受控云台直接交回造好的原型，不在设备工厂内提前生成运行实例；首启、重试、取消、已完成原型复用及完成消费继续走真实 Device 链。七种型号的构造/返回类型和独立收集区由 collector-data 专项覆盖。
-
-2026-10-25 状态文案迁入 QML：锁名称用例检查实际占用和只读 holder 属性，不再调用 C++ status()。原连接通知、锁释放和任务排队收尾用例保持；界面文案由 sim-surface 的真实标签检查覆盖。各轮执行范围见维护操作。
-
-2026-10-25 锁名称归属：DeviceLock 创建时必须提供只读名称。实际两台虚拟云台共享令牌，覆盖输入草稿变化不改名称、异令牌/空令牌不能改占用、释放一台不清空另一台名称、主动关闭后外部令牌仍保留名称、最后一份强引用释放后令牌销毁。原有任务竞争、取消、部分失败和重复关闭继续回归。
-
-2026-10-23 任务设置迁移：入口显式传入官邸身份和完整快照，不再借后端表单属性。三种任务覆盖未登记/错族/重复选择、非法停稳范围与保存 URL 在发令前拒绝；retiring 通知携官邸身份，取消后旧身份不能再启动。真实序列逐束检查原选卡、累积秒数、世界角与含中文/空格/特殊字符目录不受调用方修改影响，重启采用新快照；受控云台另验停稳时间与铭辰速度快照。QML 设置独立性、范围交集与实际控件由 sim-surface 验证。
-
-网口参数专项覆盖枚举下标、IPv4/MAC、端口边界、可选 ARP 种子及两族读取政策；使用本机网卡枚举但不打开网卡。受控传输承载真实 Handle/PcapParams，检查草稿修改不改运行快照、同参拒收、自动重连间隙拒收、重连复用旧种子，显式再连接才采用新草稿。
-
-本探针只连接自己创建的虚拟设备，不连接真实硬件、不写采集文件。生产接口不为测试开放内部状态。
-
-在仓库根运行（CMake/CTest 路径见 `docs/maintenance/validation.md`）：
+在主程序根目录使用已配置的 `build/virtual-lifecycle`；首次配置、Qt 路径及本地模块覆盖见 [维护操作](../../docs/maintenance/validation.md)。库处于本地未推送状态时，沿用相邻仓库源码覆盖，不把固定提交解释为已可从远端拉取。
 
 ```powershell
-& $lidarCmake -S tests/device-lifecycle -B build/device-lifecycle -G 'Visual Studio 18 2026' -A x64
-& $lidarCmake --build build/device-lifecycle --config Release --parallel 4
-& (Join-Path (Split-Path $lidarCmake) 'ctest.exe') --test-dir build/device-lifecycle -C Release --output-on-failure
+& $lidarCmake --build build/virtual-lifecycle --config Release --parallel 4
+& (Join-Path (Split-Path $lidarCmake) 'ctest.exe') --test-dir build/virtual-lifecycle -C Release --output-on-failure
 ```
 
-覆盖：
+| CTest | 程序参数 | 主要覆盖 |
+|---|---|---|
+| `device_lifecycle` | 无 | 收包退出屏障、同步关闭、重连、销毁、日志线程、族请求和取消链 |
+| `task_sequences` | `--task-sequences` | 三种真实任务编排、逐束参数快照、同步点及会话切换 |
+| `run_awaiter_rejection` | `--rejected-requests` | 验锁拒收、部分启动回滚、他人请求不被误撤；GMB 非法参数拒绝 |
+| `device_coro_contracts` | `--coro-contracts` | 锁请求接管、排队完成、析构取消、迟到回调、空批次及试锁失败 |
+| `run_awaiter_requests` | `--request-resubmission` | 同参数再次提交、结果对应、完成次序和部分拒收 |
+| `run_awaiter_handoffs` | `--awaiter-handoffs` | HeldLock 交接、单设备成功/取消、多设备结果汇总，并回归等待器场景 |
+| `daq_request_lifecycle` | `--daq-request-lifecycle` | 参数构造、独立重试实例、主线程消费、单卡快照、销毁与取消 |
+| `start_replacement` | `--start-replacement` | 在线替换、计时策略、旧完成与新看门狗、陈旧收包 CAS |
 
-- `run_awaiter_reuse`（`device_lifecycle_probe --reused-collectors`）覆盖新/已完成输入的取消、新请求立即重开、重复取消铃；两台卡输入的新旧四种组合均须等到本轮两个结果，返回份额须与 worker 消费的新结果相同、不能回送旧输入。还覆盖已完成输入启动后另一项拒收的撤单，并复用原有请求接管、空 Collector、部分完成后失败/取消与迟到交付用例。只使用受控传输，不连实物、不落盘。
+旧的“空 Collector”“复用原型”“静态工厂所有权”名称已退役。当前测试实际传请求参数；拒收场景由真实验锁或型号参数校验触发，不再构造空原型，也不声称检查已删除的 makeSelf 或独立 DAQ 处理线程。
 
-- `device_coro_contracts`（`device_lifecycle_probe --coro-contracts`）验证 promise 接管帧内请求后不再保留重复名单/名称，且原名称仍归锁持有；编译期拒绝外部裸句柄构造及复制移动。运行覆盖正常排队完成、完成消息送达前析构取消、迟到结果仍消费但不恢复旧等待、重复取消铃、空名单、试锁中途失败回滚，并重用空 Collector 拒收与部分完成取消用例。只检查既有异步完成契约，不引入或测试同步成功完成这一不支持的用法。
+## 保留的有效场景
 
-- `run_awaiter_null`（`device_lifecycle_probe --null-collectors`）定向验证空 Collector：DAQ 单个空请求、有效请求后遇空请求的撤单、首项拒收不启动后项，以及 GMB 空请求，均返回一次失败并释放锁；另验证空请求的收尾不会撤掉其他令牌的在途任务。同入口运行已有整组失败/普通取消用例，确认已完成帧仍消费一次。使用真实族 begin/stop、Device、受控 Handle 与 worker，不连接实物、不落盘。
+- **关闭与资源寿命**：独立 Handle 的关闭、重复关闭和重新打开；经具体对象或基类虚析构，等待在途收包回调退出后再释放其依赖。建连及重连等待中的关闭各用屏障控制，四类场景各运行 12 轮。子进程验证外线程关闭与收包线程自等待均被拒绝。
+- **连接通知与任务取消**：close 和换参 open 在同步 AboutToRelease 阶段撤单、放锁；旧的排队连接通知不得撤掉重新连接后的请求。参与设备销毁会取消整项任务并移除登记，虚拟卡同步撤销被销毁转台的借用。任一参与设备被外部促停即结束整项任务是设计要求。
+- **锁与等待器**：令牌身份和名称、异令牌拒绝、空锁/重复释放、HeldLock 移交后的份额、promise 接管请求。请求拒收只撤本令牌已经启动的项，不触碰他人的运行槽。Resumer 超过等待器寿命时不保活结果，迟到回调不恢复已取消协程。
+- **请求与完成结果**：同一参数取消后可以再次提交并产生新结果；两台设备任一先完成都须等待另一台，返回结果与消费的份额一致。四种 DAQ Collector 直接以参数构造，核对上下文与独立重试实例；族 begin 只接本族请求参数。
+- **消费和排队消息**：主线程先消费再通知等待者；旧完成消息不停止新请求看门狗，已失效尝试不能越过 CAS 消费。普通取消或另一设备失败仍保留已经完成的帧；设备销毁后尚未处理的排队完成可以丢弃，不增加退出排空。
+- **在线替换与发送失败**：离线/异令牌在准入处拒绝；同锁或空闲设备允许在线替换。正时限重新起表，非正时限停止旧表；无看门狗的发送失败仍接受请求，后续由显式取消收尾，不补可靠性机制。
+- **参数快照与日志**：单卡累积、姿态、会话和保存目录随启动固定，重启才采用新值；非法保存 URL 在下单前拒绝。铭辰速度、世界角转换、安装标定验锁和任务输入校验继续覆盖。Handle/任务日志经 QML 在主线程接收，角度投递保留原 RxTime。
+- **三种编排**：单轴连续采集，环形多轮顺序，蛇形先 0 后往返并在端点同步。两卡分别完成，检查逐束实际朝向、sync 和会话；移动或采集等待中取消/销毁后释放全部锁，重启从初始束开始。该入口使用真实虚拟转台驻留，约一分钟，上限 120 秒。
+- **虚拟采样**：`sim_sampling_checks.h` 使用真实角度/风场历史与仿真器，检查固定累积窗口、主线程取数、后台合成、缺数据静默、随机序列以及取消/替换/关闭。这里的后台线程属于仿真 Handle，不是已经删除的 DAQ 处理线程。
 
-- RunBase 编译期约束：DeviceLock 对象不能复制、移动或赋值，但共享份额仍可复制、移动；CollectorLike 接受正常继承和 using 引入的基类 feed，拒绝同名隐藏、追加重载及非 Collector 类型，原工厂精确返回类型与全部生产型号的正例保持。
+GMB 到位、连续驻留、出圈再入圈、停止回报不自行完成、重试计时从零及完成冻结，由 TaskCore 的 `gmb_collector_contract` 单独验证。本目录不再保留旧 `--gmb-dwell` 入口。通道计算与 JSON 保存分别由 TaskCore 的 `processing_contract`、`saving_contract` 覆盖。
 
-- close 与换参 open 共用 Handle.stop 内促断前的同步 false，立即撤当前等待并释放锁；旧有无 run × 手动关闭/换参重连四组合覆盖仅持锁时通知持有者、占用不拦强制重连、状态刷新和重复关闭不重复取消。实际 Handle 线程与屏障覆盖不泵事件便重连下单：旧 finished 仅刷新状态，新任务及新看门狗均保持运行，不误发停机命令。回调在途时允许先撤单，但回调依赖必须等 stop 返回才销毁。两卡关闭 B 时，关闭前已完成的帧仍各消费一次；B 关闭开始时未完成则整组失败，关闭等待期间才到达的帧不再交付，不新增退出排空。
+## 编译期拒绝验证
 
-- 撤单覆盖在线发送失败、连接已关闭、预析构先停 Handle 三种路径：实际失败由 Handle 记录一次，等待者仍收到一次空结果，重复停止/积压断开消息/析构不重复撤销。离线与占用时的普通命令仍由 canEngage 拒绝，统一一条准入日志。测试传输同样遵守空连接拒绝契约。
-
-- 独立 Handle 不经 Device 包装即可同步停回调/断开，空闲及重复停止安全、关闭后可重连；子进程验证其他线程调用 stop 与收包回调等待自身均在 Handle 源头拒绝，Release 下仍生效。DAQ 继续独立验证处理线程先停、随后撤单及父层接续。
-
-- 虚拟云台首连信号在发射线程直接检查连接已登记，避免主线程排队掩盖通知过早；连接显式传入速度。QML 调速、启动期同步和运动速率另由 sim-surface 检查。
-
-- 铭辰启动参数没有后端设置副本；缺参/非有限值拒收，纯角度预览不依赖速度，速度量化/钳制的实际字节正确。受控传输配合真实铭辰工厂运行三个真实任务，检查每束使用启动快照、外部改值不影响本轮、重启采用新值；原 Collector 的 makeSelf 保持旧指令。
-
-- 末端清理本层工作并接续预析构，不重复关闭父层线程；DAQ 层先停处理线程、取消本层测试协程，再接续 Device 停收包并统一 retiring。新增检查取消时 worker 已退出、父层连接仍有效、停机命令只发一次，retiring 时单卡锁已归还。屏障检查通知时线程已退出、派生状态未清理，通知及取消/解锁仅一次；构造注入异常验证末端析构未执行时仍关停 worker。没有第二条逐级停止链。
-- 无看门狗的发送失败仍接受请求，不自动重试或撤销，显式取消时回调一次；单卡累积秒数与保存参数显式进入协程，后续调用方编辑不改变连续两帧的快照，停止重开采用新值。公开 cancelTest 覆盖空槽重复取消、运行中取消后重复调用，以及已结束协程释放，不重复改锁状态。保存目录覆盖中文、空格、#、% 的 URL 往返；非本地和空 URL 在启用保存时拒收，不占锁、不下发。
-
-- Handle 工作线程经真实 Device → GMB onStream 投递后修改测试源时刻，GUI 处理队列时检查 anglesReady 收到原始 RxTime，连最小刻度都不丢失，且发布仍在主线程。
-- 手动发送失败在实际层记录：串口错误词长和未连接各只报一次，虚拟云台非法命令返回失败；随后有效定位/停止成功且底层不报成功。三种实际 QML 调用与世界角转换另由 sim-surface 验证。
-- concept 正反例：本层覆写、继承父实现、错误签名、非 final/抽象类型，以及所有末端/父层/公共基类均不向外开放预析构；机制对象显式接收流回调；GMB 型号仍须实现纯虚 decodeStream。
-- 四个场景各 12 轮：阻塞中的收包回调遇到具体类型销毁、经基类指针虚析构、建连未完成时关停、重连间隙关停。信号量控制次序，检查回调退出后才清理、成员销毁时无在途访问，取消/放锁/清理只发生一次。
-- 阻塞中的 DAQ worker 必须退出后才清理设备；实际 begin → 收包完成 → onConsume 排队链路被覆盖，实际销毁等待 worker 后才清理。
-- Handle 连接/断开日志与设备收包日志直接共用 Handle 信号，真实 QML Connections 处理器调用测试审计对象断言当前线程为主线程；主线程不处理事件时 QML 不提前执行，顺序正确且没有重复。
-- 同一处理器直接监听 TaskBase，验证任务启动检查、停止操作和工作线程发出的任务日志在 GUI 线程处理，既不遗漏也不重复。
-- 虚拟云台连断 5 轮；销毁后积压的角度消息不再发布。另将已完成帧留在 GUI 队列后销毁 DAQ，确认不再交付/消费。
-- 具体设备测试夹具 运行虚拟云台和虚拟采集卡，收到一帧完整、经 worker 处理的谱后，在测试采集仍运行时销毁，重复 3 轮。
-- Collector 工厂正反例：具体类型必须精确返回自身 shared_ptr，返回族基的工厂不能进入流水线。国耀两规格、三种云台互为不同类型；具体设备测试夹具 四种采集卡的 12 组错配及三种云台的 6 组错配在 begin 入口拒收。
-- 受控收包屏障将旧完成消息留在 GUI 队列，再启动新尝试；有/无看门狗与直接启动/先取消再启动共四种组合，确认旧完成只消费一次且不停止新表。另让两帧完成消息都排队，第一条消息见 run_ 空槽并在完成回调中启动第三次采集，第二条旧消息必须保留新看门狗，第三次采集仍可超时重试。检查错误类型不发送启动命令、worker 在非 GUI 线程收到完整帧，帧携带的上下文保持不变。
-- 收包 feed 阻塞时触发超时替换，旧 feed 退出后不能消费已作废的尝试。两卡等待覆盖全部成功、B 失败、整组取消及主动关闭 B；A 已收齐但 GUI 尚未收到完成消息时仍会处理一次，失败/取消不恢复旧等待。
-- 实际 FixedTask 驱动虚拟云台到位并启动采集，验证开采前朝向、保存根目录、会话目录和 sync 已进 Collector；在 onConsume 触发时停止任务，帧仍进入 worker。测试处理器只审计上下文，不启动落盘。
-- FixedTask / CycleTask / SnakeTask 各自拥有运行状态，并直接提供 TaskBase 日志信号；设置由 QML 官邸持有；轮流取得同一云台/采集卡的锁，其他页启动被拒，停止空闲页不影响正在运行的页，拥有者停止后释放设备。此项在移动等待时停止，不实际落盘。
-
-- 三种具体任务各在移动、采集等待中经 `std::unique_ptr<TaskBase>` 销毁；检查对象释放、设备解锁、未完成帧不消费，以及迟到消息处理安全。
-
-新增入口检查覆盖三种任务的最后一束超行程、错误束数和非有限角度，必须在任何卡启动前拒绝并释放锁。实际虚拟云台验证 lockMatches/canEngage 的离线差异、持有者/异令牌/空令牌，以及 mountingChanged 在每次成功写入后通知一次、拒绝时不发。标定族写口每次拒绝只记录一条具体原因，C++ 成功写入不发界面操作日志；三型号继承的族信号、成功文案及计划预览响应另由 sim-surface 的真实 QML 页面验证。
-
-独立 CTest 项 `task_sequences` 使用真实虚拟云台及两个受控采集卡，不伪造到位时间。约一分钟完成，超时上限 120 秒：
-
-- 定点连续 4 束，移动仅一次，无同步与会话切换；循环验证两轮并进入第三轮；蛇形验证初始 0、两个完整往返并进入下一段。
-- 两卡分别完成，确认先完成卡已经进入 worker，而协程仍等待整组；逐束检查实测位形、sync、保存上下文和成功计数。
-- 端点束仍使用原会话，下一束使用端点组完成时的新会话；非同步束不切换会话。
-- 非零安装方位下传入世界角，验证 worker 得到实际到达姿态；启动后修改调用方角度列表/高度及保存开关，验证协程仍使用本次快照。
-- 三种协程均拒绝占用同一设备的竞争任务；移动/采集等待中停止后释放全部锁，同一任务重启从 0 开始且不遗留方向/首次状态。
-- A 完成但消息仍在 GUI 队列时停止任务或断开 B，已完成 A 仍消费一次，未完成 B 不消费。
-
-下列两个目标不参加正常构建，**必须编译失败**。分别检查 MSVC C2512 指向 Device 缺少回调构造参数、C2259 指向 MissingDecode 未实现 decodeStream，不能把任意编译错误视为通过：
+正常探针保留 DeviceLock、CollectorLike、等待器及预析构访问约束的静态断言。另有两个不参加默认构建的负例，必须因指定原因编译失败：
 
 ```powershell
-& $lidarCmake --build build/device-lifecycle --config Release --target reject_missing_stream --parallel 4
-& $lidarCmake --build build/device-lifecycle --config Release --target reject_missing_decode --parallel 4
+& $lidarCmake --build build/virtual-lifecycle --config Release --target reject_missing_arguments --parallel 4
+& $lidarCmake --build build/virtual-lifecycle --config Release --target reject_missing_decode --parallel 4
 ```
 
-析构首句的屏障测试验证回调退出早于成员清理，不证明任意析构入口与跨线程虚派发都安全。外部不调用预析构，不维护“关停但仍存活”的设备阶段；新增/修改设备仍须检查析构首句、所有执行源先停并等待、父层显式接续，以及任务/设备和卡/云台的声明依赖顺序。真实串口/Npcap 的阻塞唤醒与耗时需硬件验证，测试不代表 detached 落盘线程已等待完成。
+- `reject_missing_arguments`：ProbeCore 测试夹具没有传必填构造参数（MSVC C2512）。这是夹具构造约束，不是生产 Device 必须接收回调。
+- `reject_missing_decode`：MissingDecode 未实现 GMB 派生类所需的解码及 Qt 信号纯虚接口（MSVC C2259）。不能将其他编译错误算作通过。
 
-2026-10-23 新增 sim_sampling_checks.h：固定延迟窗口、GUI 计时/取数、后台合成/交付、角度和风场在窗口内变化、高频角度帧数分配、缺数据静默、取消/替换/断开、析构中后台交付以及旧请求结果拒绝。使用真实 AngleChartItem、LidarSimCardHandle、库 SimCardHandle<SimSpectrumGenerator>、应用 SimSpectrumGenerator 和 SimCardCollector；测试应用为 QGuiApplication，离屏运行，主线程等待后台时不泵事件。
+## 验证边界
 
-2026-10-23：生产 DeviceHub 删除，测试夹具仅在测试内持有具体型号。新增在任务仍运行时主动销毁云台/采集卡的检查，验证任务同步取消、候选撤销、虚拟卡断开及存活设备放锁；不靠固定成员顺序。QML 所有权与生产装配另由 sim-surface 探针验证。
+探针只打开受控传输与虚拟设备，不连接真实硬件、不写采集文件；网卡用例只枚举和校验参数。它验证既有异步交付与取消契约，不证明真实串口/Npcap 的阻塞耗时，也不等待 detached 保存完成。
 
-同日角度查询迁移：线程专项的虚拟卡夹具改经真实 QML 函数转交图表窗口，后端归各自 QML 对象拥有，不再调用已删除的图表登记接口。检查三种云台均不暴露 angleHistory 属性；精确时刻、固定窗口与数据有效性检查保留。完整 SimCardModule → GMBModule → AngleChartItem 路径及到点前销毁图窗的行为由 sim-surface 覆盖，不为原 C++ 夹具保留生产回退接口。
-
-2026-10-24：执行机制迁入固定版本 HandleCore 可选 Lidar::SimCard，探针链接同一目标。新增连续请求随机序列、缺输入不推进序列、换种子及新连接重置检查；本仓库保留真实历史和合成算法检查，库另以不可复制输入验证固定窗口、线程、空结果、取消、重连和关闭，无 QML/Qt 元类型依赖。
-2026-11-04：`--start-replacement` / CTest `start_replacement` 专项覆盖准入优先于原型检查、同锁及未锁在线替换、正时限重启、非正时限撤旧表（含发送失败）、已完成旧请求照常消费，以及尚在收集的旧请求 CAS 失败后不消费。测试只使用模拟连接；调用者负责被替换请求的等待器寿命。
+收包屏障检查不能代替新增型号的析构顺序审查。手动运动切换残留定位重试、收包线程计算耗时余量仍按原待办处理，本次不修改运行链路。各次实际执行结果见维护操作，历史验证记录保留当时名称。
