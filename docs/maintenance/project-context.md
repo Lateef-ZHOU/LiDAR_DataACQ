@@ -11,6 +11,18 @@
 
 # 项目技术说明
 
+## 当前设备与采集链（2026-11-12 核对）
+
+末端官邸经 GMBDevice / DAQDevice、FamilyDevice 继承 Device 与纯 C++ 的 GMBFamily / DAQFamily；Device 继承 Handle 和 DeviceBase，唯一 QObject 来自 Handle。onStream/onConsume 是虚函数；族对象不另持 Core，也没有 DAQ 处理线程。
+
+官邸 paramsFor 生成不可变请求，FamilyDevice::begin 交 Device::start 按参数构造 Collector，重试同样构造新实例。DAQ 型号在 assemble 中凑帧并解析为通道元组，DAQChannel<Spec> 构造时在收包线程计算径向风/CNR；主线程消费时发信号、提交独立线程保存、维护四束环并反演风廓线。收包计算耗时计入看门狗，待验证事项见待办。
+
+末端析构体先执行预析构；DAQ 取消单卡协程后接续 Device 关闭 Handle，AboutToRelease 同步撤单、释锁，随后等收包线程退出并幂等清理。两项本轮只记录的待办为“手动运动切换残留定位重试”和“收包线程计算耗时余量”。
+
+## 历次结构记录
+
+下列带日期内容保留当时状态；与上述现行链路不一致的旧组合、原型和处理线程描述仅用于追溯，不作为当前接口。
+
 2026-11-09 用户定：采集卡官邸同样合为单一对象（末端 → `DAQDevice<HandleT, CollectorT>` → { Device, DAQDeviceBase }），没有处理线程。数据流：收包线程整理功率谱 → 末包 complete() 标准处理（RadialWind::Calc，OpenMP）→ 判齐 → 主线程 onConsume 显示、写帧 JSON、进四束环 → 同步位为真时主线程 WindProfile::Calc 并写风廓线 JSON。处理期间占住收包循环（下次 START 待本帧完成，迟到包由 4 MB pcap 缓冲兜住），看门狗时限须含处理余量，断开要等当前帧处理完。
 
 2026-11-09 用户定：云台官邸合为单一对象，继承链为 末端官邸 → `GMBDevice<HandleT, CollectorT>` → { `Device<HandleT, CollectorT>`（含 Handle 的唯一 QObject 与 DeviceBase），`GMBDeviceBase`（纯 C++） }。安装标定、造斗、验型和收包接入仍在模板层；型号只解析协议、检查行程、组装命令。QML 页的 family、deviceState 都是设备对象本身；qmllint 不再对云台的 mounting/withinTravel 等访问做静态类型检查，运行时按名查找。采集卡（DAQ）仍为族对象组合持有 Core。

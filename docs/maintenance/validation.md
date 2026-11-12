@@ -6,6 +6,15 @@
 
 # 维护操作
 
+## 2026-11-12：纠正结构注释并登记审查待办（用户定）
+
+- 本地库提交：DeviceCore 14c4ed5、TaskCore 20b6715；只改注释和 README，不修改主程序固定依赖或本地源码覆盖。
+- 整理 DeviceCore、TaskCore 的现行注释和 README：族模板继承 Device、onStream/onConsume 使用虚函数、请求参数直接构造 Collector、DAQ 在收包线程计算径向风/CNR，主线程发显示信号并提交独立线程保存。旧阶段记录归入历史区；同步主程序入口和技术说明。
+- 两项仅列待办：手动运动切换残留旧定位重试，以及收包线程处理耗时余量。前者离线假传输复现 `goto → scan → goto`；后者仍为待负载验证的时序风险，不称已复现故障。本轮未修改两条运行链路。
+- 验证：六个修改的 C++ 头文件去除注释及空白后与原提交代码一致；DeviceCore、TaskCore Windows Release 增量构建（含公开头编译）通过，无编译警告；CTest 分别 1/1、4/4 通过。离线运动切换复现再次运行通过；三个仓库 `git diff --check` 通过。
+- 证据：DeviceCore/build-params/comment-review-build.log、DeviceCore/build-params/Testing/Temporary/LastTest.log；TaskCore/build-params/comment-review-build.log、TaskCore/build-params/comment-review-test.log；离线复现程序位于本机临时目录 lidar-review-motion-20261112/build/Release/motion_review.exe。
+- 仅注释和说明修改，不重建主程序或更新原启动入口；未做实物、Linux 验证，未推送、不发 Release。
+
 ## 2026-11-12：通道改为概念、收集器持有通道元组（用户定）
 
 - 提交：TaskCore 8e0b9e1、cdl5Device 4378870、HfnlDevice 488d9ef、LidarQDevice 1b4dd23、SimCardDevice 0cbab42；三个云台与三个任务只更新固定版本。
