@@ -1,5 +1,6 @@
-#include "device_views.h"
 #pragma once
+#include <optional>
+#include "device_views.h"
 #include "AngleChartItem.h"
 #include "Wind2DItem.h"
 #include "WindBarbItem.h"
@@ -16,11 +17,11 @@ public:
     WindVectorGeometryProbe() : WindBarbItem(QVariantMap{{"heightBins", 1}, {"windowSeconds", 20.0},
         {"columnSeconds", 1.0}, {"maxHeight", 100.0}}) { setSize(QSizeF(400, 400)); }
 
-    std::vector<QSGGeometry::ColoredPoint2D> geometry(const LinAlg::Vec3 &wind)
+    std::vector<QSGGeometry::ColoredPoint2D> geometry(const std::optional<LinAlg::Vec3> &wind)
     {
         const RxTime at(std::chrono::seconds(1000));
         appendColumn(std::make_shared<const VerticalWindProfileUnit>(at, 50.0, 60.0,
-            std::vector<LinAlg::Vec3>{wind}));
+            std::vector<std::optional<LinAlg::Vec3>>{wind}));
         xAxis_.lo = 990; xAxis_.hi = 1010;
         yAxis_.lo = 0; yAxis_.hi = 100;
         QSGNode root;
@@ -34,7 +35,7 @@ public:
 template<class Check>
 void checkWindVectorGeometry(Check check)
 {
-    const auto geometry = [](const LinAlg::Vec3 &wind) { return WindVectorGeometryProbe{}.geometry(wind); };
+    const auto geometry = [](const std::optional<LinAlg::Vec3> &wind) { return WindVectorGeometryProbe{}.geometry(wind); };
     const auto directionMatches = [&](const LinAlg::Vec3 &wind, double dx, double dy) {
         const auto vertices = geometry(wind);
         if (vertices.size() < 6) return false;
@@ -45,14 +46,14 @@ void checkWindVectorGeometry(Check check)
     check("ENU wind barbs point upwind in all four screen directions",
         directionMatches({5, 0, 0}, -1, 0) && directionMatches({-5, 0, 0}, 1, 0)
         && directionMatches({0, 5, 0}, 0, 1) && directionMatches({0, -5, 0}, 0, -1));
-    const auto horizontal = geometry({3, -4, 0}), vertical = geometry({3, -4, 100});
+    const auto horizontal = geometry(LinAlg::Vec3{3, -4, 0}), vertical = geometry(LinAlg::Vec3{3, -4, 100});
     bool unchanged = horizontal.size() == vertical.size() && horizontal.size() > 6;
     for (std::size_t i = 0; unchanged && i < horizontal.size(); ++i) {
         const auto &a = horizontal[i]; const auto &b = vertical[i];
         unchanged = a.x == b.x && a.y == b.y && a.r == b.r && a.g == b.g && a.b == b.b;
     }
     check("vertical velocity does not change horizontal barb geometry or color", unchanged);
-    const auto calm = geometry(LinAlg::Vec3::Zeros()), missing = geometry(LinAlg::Vec3::Empty());
+    const auto calm = geometry(LinAlg::Vec3::Zeros()), missing = geometry(std::nullopt);
     check("single-height calm wind draws finite geometry while missing wind remains blank",
         calm.size() == 12 && std::all_of(calm.begin(), calm.end(), [](const auto &v) {
             return std::isfinite(v.x) && std::isfinite(v.y); }) && missing.size() == 3 && missing[0].a == 0);
@@ -61,7 +62,7 @@ void checkWindVectorGeometry(Check check)
 inline VerticalWindProfilePtr windProfileFixture(RxTime time, const QVector<double> &heights,
                                                 const QVector<double> &speeds, const QVector<double> &directions)
 {
-    std::vector<LinAlg::Vec3> winds(static_cast<std::size_t>(heights.size()));
+    std::vector<std::optional<LinAlg::Vec3>> winds(static_cast<std::size_t>(heights.size()));
     for (std::size_t i = 0; i < winds.size(); ++i)
         winds[i] = WindField::velocity(speeds[static_cast<qsizetype>(i)], directions[static_cast<qsizetype>(i)], 0.0);
     return std::make_shared<const VerticalWindProfileUnit>(time, heights.front(), heights[1] - heights[0], std::move(winds));
@@ -160,8 +161,8 @@ void checkChartLayers(QQmlEngine &engine, QQuickWindow &window, SimCardDevice &c
         && truthA->startHeightM == RangeGate::rangeOf(0, card.gateSpacing())
         && truthA->heightAt(truthA->winds.size() - 1) == RangeGate::rangeOf(card.rows() - 1, card.gateSpacing()));
     const RxTime profileAt = configAt + std::chrono::microseconds(123456) + RxTime::duration(1);
-    std::vector<LinAlg::Vec3> winds(static_cast<std::size_t>(card.rows()));
-    for (auto &velocity : winds) velocity = {12.5, 0, -1.25};
+    std::vector<std::optional<LinAlg::Vec3>> winds(static_cast<std::size_t>(card.rows()));
+    for (auto &velocity : winds) velocity = LinAlg::Vec3{12.5, 0, -1.25};
     const VerticalWindProfilePtr profile = std::make_shared<const VerticalWindProfileUnit>(profileAt,
         RangeGate::rangeOf(0, card.gateSpacing()), card.gateSpacing(), std::move(winds));
     Q_EMIT card.profileReady(profile);

@@ -1,3 +1,4 @@
+#include <optional>
 #include "WindProfile.h"
 #include "WindField.h"
 #include "LidarForward.h"
@@ -13,7 +14,7 @@ void require(bool ok, const char *message) { if (!ok) throw std::runtime_error(m
 bool close(double a, double b) { return std::abs(a - b) < 1e-9; }
 VerticalWindProfilePtr frameAt(RxTime at, double speed)
 {
-    return std::make_shared<const VerticalWindProfileUnit>(VerticalWindProfileUnit{at, LinearArray<LinAlg::Vec3>(30.0, 60.0, std::vector<LinAlg::Vec3>{{speed, 0, 1}, {speed, 0, 1}})});
+    return std::make_shared<const VerticalWindProfileUnit>(VerticalWindProfileUnit{at, LinearArray<std::optional<LinAlg::Vec3>>(30.0, 60.0, std::vector<std::optional<LinAlg::Vec3>>{LinAlg::Vec3{speed, 0, 1}, LinAlg::Vec3{speed, 0, 1}})});
 }
 }
 
@@ -22,13 +23,13 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
     try {
         static_assert(std::is_const_v<VerticalWindProfilePtr::element_type>);
-        static_assert(std::same_as<decltype(VerticalWindProfileUnit::winds), LinearArray<LinAlg::Vec3>>);
+        static_assert(std::same_as<decltype(VerticalWindProfileUnit::winds), LinearArray<std::optional<LinAlg::Vec3>>>);
         const RxTime at = RxTime(std::chrono::seconds(1700000000)) + RxTime::duration(1234567);
         // 真反演：四束沿东、北、西、南，已知 (u,v,w) = (3,-4,1)。
         std::array<WindProfile::Input, 4> beams;
         for (int i = 0; i < 4; ++i) {
             const WorldModel direction(90.0 * i, 60.0);
-            const double radial = LinAlg::Vec3::dot(LidarForward::beamVector(direction), {3, -4, 1});
+            const double radial = LinAlg::Vec3::dot(LidarForward::beamVector(direction), LinAlg::Vec3{3, -4, 1});
             beams[i] = {direction, LinearArray<double>(0.0, 60, std::vector<double>(3, radial))};
         }
         const auto real = WindProfile::Calc(beams, at);
@@ -36,7 +37,7 @@ int main(int argc, char **argv)
         for (std::size_t i = 0; i < real->winds.size(); ++i) {
             const auto &wind = real->winds[i];
             require(close(real->winds.positionAt(i), static_cast<double>(i) * 60 * std::sin(std::numbers::pi / 3)), "height grid changed");
-            require(wind && close(wind.x(), 3) && close(wind.y(), -4) && close(wind.z(), 1), "ENU inversion changed");
+            require(wind && close(wind->x(), 3) && close(wind->y(), -4) && close(wind->z(), 1), "ENU inversion changed");
         }
         require(close(real->winds.start, real->winds.positionAt(0))
             && close(real->winds.step, 60 * std::sin(std::numbers::pi / 3)), "grid start or step changed");
@@ -49,29 +50,29 @@ int main(int argc, char **argv)
         require(!WindProfile::Calc(beams, at), "unknown direction was accepted");
 
         // 均匀高度网格：节点、半格、边界外、单点和空帧；无角度插值。
-        const auto field = WindField::linearShear({at, LinearArray<LinAlg::Vec3>(0, 100, std::vector<LinAlg::Vec3>(2))}, 10, 0, 10, -200, 100);
+        const auto field = WindField::linearShear({at, LinearArray<std::optional<LinAlg::Vec3>>(0, 100, std::vector<std::optional<LinAlg::Vec3>>(2))}, 10, 0, 10, -200, 100);
         const auto low = field.windAt(0), high = field.windAt(100), sample = field.windAt(50);
-        require(close(sample.x(), (low.x() + high.x()) / 2)
-            && close(sample.y(), (low.y() + high.y()) / 2), "cross-north ENU interpolation changed");
-        require(close(field.windAt(-1).x(), low.x()) && close(field.windAt(101).x(), high.x()), "endpoint extension changed");
-        const VerticalWindProfileUnit grid{at, LinearArray<LinAlg::Vec3>(30, 30, {{1, 2, 3}, {5, 6, 7}, {9, 10, 11}})};
-        require(close(grid.windAt(45).x(), 3) && close(grid.windAt(60).y(), 6)
-            && close(grid.windAt(75).z(), 9), "uniform grid index or fraction wrong");
-        const VerticalWindProfileUnit hole{at, LinearArray<LinAlg::Vec3>(30, 30, {{1, 2, 3}, {5, 6, 7}, LinAlg::Vec3::Empty()})};
-        require(close(hole.windAt(60).x(), 5) && !hole.windAt(61), "exact node must not interpolate missing next sample");
-        const VerticalWindProfileUnit fractional{at, LinearArray<LinAlg::Vec3>(0, 0.1, {LinAlg::Vec3::Empty(), LinAlg::Vec3::Empty(), LinAlg::Vec3::Empty(), {5, 6, 7}, LinAlg::Vec3::Empty()})};
-        require(close(fractional.windAt(fractional.winds.positionAt(3)).x(), 5), "decimal grid rounding poisoned exact valid node");
-        const auto single = WindField::uniform({at, LinearArray<LinAlg::Vec3>(0, 60, std::vector<LinAlg::Vec3>(1))}, 0, 0, 0);
+        require(close(sample->x(), (low->x() + high->x()) / 2)
+            && close(sample->y(), (low->y() + high->y()) / 2), "cross-north ENU interpolation changed");
+        require(close(field.windAt(-1)->x(), low->x()) && close(field.windAt(101)->x(), high->x()), "endpoint extension changed");
+        const VerticalWindProfileUnit grid{at, LinearArray<std::optional<LinAlg::Vec3>>(30, 30, {LinAlg::Vec3{1, 2, 3}, LinAlg::Vec3{5, 6, 7}, LinAlg::Vec3{9, 10, 11}})};
+        require(close(grid.windAt(45)->x(), 3) && close(grid.windAt(60)->y(), 6)
+            && close(grid.windAt(75)->z(), 9), "uniform grid index or fraction wrong");
+        const VerticalWindProfileUnit hole{at, LinearArray<std::optional<LinAlg::Vec3>>(30, 30, {LinAlg::Vec3{1, 2, 3}, LinAlg::Vec3{5, 6, 7}, std::nullopt})};
+        require(close(hole.windAt(60)->x(), 5) && !hole.windAt(61), "exact node must not interpolate missing next sample");
+        const VerticalWindProfileUnit fractional{at, LinearArray<std::optional<LinAlg::Vec3>>(0, 0.1, {std::nullopt, std::nullopt, std::nullopt, LinAlg::Vec3{5, 6, 7}, std::nullopt})};
+        require(close(fractional.windAt(fractional.winds.positionAt(3))->x(), 5), "decimal grid rounding poisoned exact valid node");
+        const auto single = WindField::uniform({at, LinearArray<std::optional<LinAlg::Vec3>>(0, 60, std::vector<std::optional<LinAlg::Vec3>>(1))}, 0, 0, 0);
         require(single.hasValidGrid() && single.winds.positionAt(0) == 0 && single.windAt(-100)
-            && single.windAt(100).norm2() == 0, "single calm sample confused with missing data");
+            && single.windAt(100)->norm2() == 0, "single calm sample confused with missing data");
         require(single.winds.step == 60, "single sample lost its physical grid spacing");
-        const VerticalWindProfileUnit empty{at, LinearArray<LinAlg::Vec3>(0, 0, {})};
-        const VerticalWindProfileUnit reversed{at, LinearArray<LinAlg::Vec3>(10, -10, {{1, 2, 3}, {1, 2, 3}})};
-        const VerticalWindProfileUnit flat{at, LinearArray<LinAlg::Vec3>(10, 0, {{1, 2, 3}, {1, 2, 3}})};
+        const VerticalWindProfileUnit empty{at, LinearArray<std::optional<LinAlg::Vec3>>(0, 0, {})};
+        const VerticalWindProfileUnit reversed{at, LinearArray<std::optional<LinAlg::Vec3>>(10, -10, {LinAlg::Vec3{1, 2, 3}, LinAlg::Vec3{1, 2, 3}})};
+        const VerticalWindProfileUnit flat{at, LinearArray<std::optional<LinAlg::Vec3>>(10, 0, {LinAlg::Vec3{1, 2, 3}, LinAlg::Vec3{1, 2, 3}})};
         require(!empty.windAt(0) && !reversed.windAt(5) && !flat.windAt(10)
             && !grid.windAt(std::numeric_limits<double>::quiet_NaN()), "invalid grid/query accepted");
-        const VerticalWindProfileUnit invalidSingle{at, LinearArray<LinAlg::Vec3>(10, 0, {{1, 2, 3}})};
-        const VerticalWindProfileUnit infiniteStep{at, LinearArray<LinAlg::Vec3>(10, std::numeric_limits<double>::infinity(), {{1, 2, 3}})};
+        const VerticalWindProfileUnit invalidSingle{at, LinearArray<std::optional<LinAlg::Vec3>>(10, 0, {LinAlg::Vec3{1, 2, 3}})};
+        const VerticalWindProfileUnit infiniteStep{at, LinearArray<std::optional<LinAlg::Vec3>>(10, std::numeric_limits<double>::infinity(), {LinAlg::Vec3{1, 2, 3}})};
         require(!invalidSingle.hasValidGrid() && !invalidSingle.windAt(10) && !infiniteStep.windAt(10),
             "single sample bypassed positive finite spacing contract");
         require(!WindField::linearShear(grid, 10, 0, 10, 0, 0).winds.front(), "zero shear height accepted");
@@ -93,9 +94,9 @@ int main(int argc, char **argv)
             retained = history.latest();
             first.reset();
             for (int i = 2; i <= 5; ++i) history.append(frameAt(at + std::chrono::seconds(i), i));
-            require(history.size() == 3 && history.at(0)->winds[0].x() == 3
-                && history.at(2)->winds[0].x() == 5, "ring overwrite order wrong");
-            require(retained->winds.data() == data && retained->winds[0].x() == 1, "overwriting slot modified retained frame");
+            require(history.size() == 3 && history.at(0)->winds[0]->x() == 3
+                && history.at(2)->winds[0]->x() == 5, "ring overwrite order wrong");
+            require(retained->winds.data() == data && retained->winds[0]->x() == 1, "overwriting slot modified retained frame");
         }
         require(!expired.expired() && retained->at == at, "frame did not outlive history");
         retained.reset();

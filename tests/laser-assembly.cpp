@@ -1,3 +1,4 @@
+#include <optional>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -94,7 +95,7 @@ int main(int argc, char **argv)
             || !radial->findChild<Wind2DItem *>("cnr")) return 13;
         const LinearArray<double> gates(Cdl5::RangeStartM, Cdl5::GateSpacingM[channel], std::vector<double>(Cdl5::Rows, 1));
         Q_EMIT cdl5->radialReady(channel, gates, gates, true);
-        const VerticalWindProfilePtr column = std::make_shared<const VerticalWindProfileUnit>(VerticalWindProfileUnit{std::chrono::system_clock::now(), LinearArray<LinAlg::Vec3>(0.0, 8.0, std::vector<LinAlg::Vec3>{{1,2,0},{3,4,0},{5,6,0}})});
+        const VerticalWindProfilePtr column = std::make_shared<const VerticalWindProfileUnit>(VerticalWindProfileUnit{std::chrono::system_clock::now(), LinearArray<std::optional<LinAlg::Vec3>>(0.0, 8.0, std::vector<std::optional<LinAlg::Vec3>>{LinAlg::Vec3{1,2,0},LinAlg::Vec3{3,4,0},LinAlg::Vec3{5,6,0}})});
         Q_EMIT cdl5->profileReady(channel, column);
         engine.collectGarbage();
         if (column.use_count() != 2) return 15; // 仅目标通道的常驻风羽历史保留这一列。

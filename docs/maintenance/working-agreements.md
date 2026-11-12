@@ -1,3 +1,7 @@
+## 2026-11-12 Vec3 缺测（用户定）
+
+Vec3/Mat3 只存分量，不内置有效位或 Empty。风廓线每层用 std::optional<Vec3> 表示有无值，静风零向量仍有效；向量运算直接计算。Vec3 支持二元减法、一元取负，Mat3 支持右侧数乘。此前 Vec3 缺测哨兵说明由此取代。
+
 # 协作与设计约束
 
 2026-11-12 用户定：删除 GMBCollector 派生出的 hold_，settled 直接取 parameters.hold 与 kMinHold 的较大值，保持最小驻留约束。DAQDevice 不重复判断 saveRoot，统一由 AcqSaver 入口决定是否启动保存线程。纠正 begin 提交时机与参数校验的旧注释；运行、保存、重试和取消链不变，此前两项待办继续搁置。

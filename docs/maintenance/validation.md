@@ -1,3 +1,11 @@
+## 2026-11-12 Vec3 缺测外置与数值运算（用户定）
+
+- Algorithm：Vec3 删除有效位、Empty 和 bool 转换；缺测由风廓线层的 optional<Vec3> 表达。补齐向量减法/取负与矩阵右数乘。
+- ChartCore、TaskCore、SimCardDevice 及相关官邸/主程序测试同步适配；缺测不参与插值、不画风羽，保存为 JSON null；有效静风保持零。
+- MSVC Release：Algorithm build-1110（/W4 /WX、公开头）CTest 2/2；TaskCore build-params CTest 5/5；ChartCore build-vec3-optional（重新配置当前编译器）CTest 3/3。绘图专项验证缺测透明占位与有效静风图元；保存专项验证各缺测字段 null。
+- 本地依赖覆盖：主程序 build/virtual-lifecycle 增量构建、CTest 8/8；tests/wind-profile 在 build/vec3-wind-profile 独立构建、CTest 1/1。没有连接实物或执行硬件命令。
+- 主程序运行包/启动入口和固定远端依赖未更新；官邸独立 smoke 与历史原型仅同步源码，未分别构建。不推送。
+
 ## 2026-11-04：Device 简单类型别名整理（CollectorType 按用户裁定暂留）
 
 删除 HandleType、FeedType，OnStream 直接使用 CollectorT::Feed；qmlHolder 未改。尝试删除 CollectorType 并让 DAQ/GMB 显式接收 Collector 类型时，MSVC 在国耀/CDL5 的结构体配置模板与协变 device() 返回组合报 C2062；无 Qt 最小复现保留于 build/covariance-probe.cpp。恢复 CollectorType、族接口及全部官邸，失败实现未保留。用户随后确认暂留 CollectorType，避免扩大改动；本次仅同步裁定说明，源码不变，不重复构建或冒烟。
