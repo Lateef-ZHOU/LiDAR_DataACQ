@@ -1,3 +1,13 @@
+## 2026-11-14：仿真真值改用标准风廓线帧，删除 WindField（用户定）
+
+- 删除 Algorithm/include/WindField.h。SimCardDevice 的生成、场景历史、采样和真值绘图直接共享 VerticalWindProfileUnit<SimCardChannelSpec>；90° 高度角保留原 0 m 起点、60 m 步长和 450 层真值网格。匀强/线性剪切生成并入 WindFieldSource，网格检查与 ENU 插值进入 WindProfile.h。固定累积窗口、请求号、随机序列、四束历史、反演和保存格式未改。
+- Windows/MSVC Release：Algorithm、TaskCore、ChartCore、SimCardDevice 构建及公开头独立编译通过；CTest 分别 6/6、5/5、4/4、3/3。补迁移验证覆盖缺测邻点、精确小数节点、端值延拓、单层静风、非法投影网格、真值网格、匀强/剪切 ENU 计算、全部时域类型、原数组同址与末份额释放、相同随机序列及缺输入不推进随机状态。
+- HfnlDevice、LidarQDevice 的页面目标构建与各 1/1 页面测试通过；cdl5Device 构建与 CTest 3/3 通过。三者仅删除测试里的无用旧头依赖。主程序 build-wind-history 的真实反演/采样/历史验证 1/1 通过。
+- LiDAR_DataACQ 与 laser_assembly 增量构建通过；装配程序 8 秒自然退出通过，四设备/三任务/九图窗检查通过；主程序离屏存活 8 秒后只终止本次冒烟进程，stderr 为空。上述最终构建日志未发现编译器 Warning/Error。原 build/Release/LiDAR_DataACQ.exe 已更新，不新建入口。
+- LiDAR_DataACQ-simonly 用相邻源码覆盖重新构建，CTest 10/10 通过，含三任务运行、采样、落盘和退出。simonly 源码、固定依赖、Docker 和交付包不改。
+- 生产与现行测试均已清除旧 WindField 类型；已标明停用的 prototypes/sim-surface 历史快照保留当时接口，不作为本轮编译/验证入口。旧 device-lifecycle/module-boundaries 的对应源码已迁移，未将其整套未运行测试计为通过。
+- 证据：各 build 目录 windfield-remove-build.log 与 Testing/Temporary/LastTest.log；主程序 build/windfield-assembly.log、windfield-smoke.out/err。Algorithm 删头后重新配置了 build-1110，移除旧生成单头目标。未运行 Linux、板端或实物测试；未修改 QML，未重复全量 qmllint。不推送、不发 Release，远端固定版本保持。
+
 ## 2026-11-14：风廓线只读接口与头文件整理（用户定）
 
 - DAQDevice::invert 补 const；WindProfile.h 删除无用的 cstddef，WindBarbItem.h 删除 QDateTime/QVector，直接包含 QList、chrono、cstddef、optional。四束历史、算法、保存格式和共享指针传输保持。

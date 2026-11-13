@@ -15,6 +15,8 @@
 - master 最近发布为 Windows Release 2.4.0（2026-11-10，移植测试版），四设备三任务，18 项自有依赖均从 GitHub 按完整提交固定构建；运行包、第三方源码和校验清单在 `dist/`。笔记本需自行安装 Npcap。说明见 [docs/windows-release.md](docs/windows-release.md)。
 - 版本号只写在 CMakeLists.txt 的 `project(VERSION)`；规则见 CHANGELOG 开头。
 
+- 2026-11-14 本地未发布：WindField.h 已删除；仿真真值、采样与绘图直接共享 VerticalWindProfileUnit<SimCardChannelSpec>，生成归仿真官邸、插值归算法层；原网格与数值行为保持。验证见维护操作当日条目。
+
 **装配**（`include/Workbench.qml`，`include/` 只有工作台启动与静态装配）
 - 设备页：铭辰转台 `McztModule`、CDL5 10 kHz `Cdl5Module`、温控网口 `Tcm232UdpModule`、激光网口 `LaserUdpModule`。
 - 任务页：单轴 `FixedTaskModule`、环形四轴 `CycleTaskModule`、蛇形四轴 `SnakeTaskModule`；三个任务只登记铭辰（GMB）与 CDL5（DAQ）族引用。

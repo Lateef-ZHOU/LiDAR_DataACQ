@@ -1,4 +1,3 @@
-#include "WindField.h"
 #include <optional>
 #include <cmath>
 #include <cstdlib>

@@ -1,6 +1,12 @@
+## 2026-11-14：删除 WindField.h（用户定）
+
+仿真真值统一为 `VerticalWindProfileUnit<SimCardChannelSpec>`，使用 450 层、0 m 起点、60 m 间距及 90° 高度角，保持原真值高度网格。帧在最终地址填充后发布只读共享份额，场景历史、在途采样与真值图共用原数组；不新增包装层。`WindField.h` 与其动态 `Frame`、工厂入口删除。
+
+匀强、线性剪切的生成收回 SimCardDevice 的 `WindFieldSource::field<Spec>`；算法层 `WindProfile::windAt` 直接采样新帧，保留 ENU 插值、边界外取端值、精确节点和缺测行为。投影后网格仍检查有限正步长；层数和规格轴由编译期约束。时域变化、随机序列、固定累积窗口、四束反演、保存格式与取消链不变。下方历史记录中 WindField/视图相关旧接口由本条取代。本轮不推送。
+
 ## 2026-11-14 风廓线传输现状
 
-WindProfile::Calc 产出的具体 VerticalWindProfileUnit<Spec> 以只读共享份额经 DAQDevice::Profiles、官邸 profilesReady、QML 送达 WindBarbItem<Frame>。元组是通道份额的集合，不另持数据；图表只取本通道，保存线程接管相同结果帧，以及已有采集上下文和同步时间；不保活 Collector 或复制三组输出数组。WindBarbChart 按列借用时间、轴和数据完成绘制，借用不保活。仿真真值图直接接原 WindField::Frame。WindProfileView、shareWindProfile、VerticalWindProfilePtr 已从生产链删除。四束历史与算法不变，JSON 通道名称/高度轴/方向/水平和垂直风速保持。
+WindProfile::Calc 产出的具体 VerticalWindProfileUnit<Spec> 以只读共享份额经 DAQDevice::Profiles、官邸 profilesReady、QML 送达 WindBarbItem<Frame>。元组是通道份额的集合，不另持数据；图表只取本通道，保存线程接管相同结果帧，以及已有采集上下文和同步时间；不保活 Collector 或复制三组输出数组。WindBarbChart 按列借用时间、轴和数据完成绘制，借用不保活。仿真真值图直接接 VerticalWindProfileUnit<SimCardChannelSpec>。WindProfileView、shareWindProfile、VerticalWindProfilePtr 已从生产链删除。四束历史与算法不变，JSON 通道名称/高度轴/方向/水平和垂直风速保持。
 
 ## 2026-11-13 对象分类与跨库大数组传输（用户定）
 
@@ -456,7 +462,7 @@ UI/Page 中的 LogSection 是公共页唯一日志历史持有者，收到消息
 
 ### 数学模型与真实累积
 
-- 风场水平均匀、按高度分层，层间线性插值 ENU 分量；WindField 提供匀强/剪切的输入工厂，均返回共同帧，不再维护另一套带高度的层表。
+- 风场水平均匀、按高度分层，层间线性插值 ENU 分量；WindFieldSource 在仿真官邸生成匀强/剪切输入，均返回标准风廓线帧，不再维护另一套带高度的层表。
 - 时域有定常、正弦摆动、线性过渡、随机起伏。随机起伏是种子确定相位的六谐波函数，不是持久随机游走；时间尺度按 √2 展开。风场描述改动重置其时域零点，地面变化作用整列，剪切梯度不变。
 - 每门按斜距、波束高度和方向求径向风，再把它转为谱峰位置。谱是噪声底加高斯峰；目标 CNR 包含距离衰减、双程消光、近场重叠和温度环境折减。温度项是声明了假设的模型，尚非实测标定。
 - 累积是求和，N 帧信号/噪声底按 N 增长，相对噪声按 1/√N 下降，最终受 16 位计数上限限制。长时间累积饱和是预期现象，不自动归为算法错误。
