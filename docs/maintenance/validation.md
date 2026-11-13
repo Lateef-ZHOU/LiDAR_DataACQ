@@ -1,3 +1,10 @@
+## 2026-11-14：AcqSaver 字符串转义与失败诊断（用户定）
+
+- FamilyCore `264c875`：补齐 JSON 字符串中 U+0000–U+001F 的转义，保留引号、反斜杠和 UTF-8；Writer 分别报告建目录失败的目录/目标文件，以及文件打开失败的完整路径和 Qt 错误原因，删除调用方重复的笼统日志。清理无用包含并直接引入 RxTime 声明。保存字段、顺序、精度、共享份额传输及退出不排空保持不变。
+- FamilyCore/build-family 的 Windows/MSVC Release saving_contract、public_headers 构建通过，保存专项 1/1（70 项检查）通过。新增全部 32 个控制字符、引号/反斜杠/中文往返、文件阻挡目录创建、目录占据目标文件名的验证；保留并通过格式逐字节比对及 Collector 先释放的生命周期检查。证据：acqsaver-cleanup-build.log、acqsaver-cleanup-test-rebuild.log、acqsaver-cleanup-test.log。
+- 主程序原 build Windows/MSVC Release 增量构建通过，未发现 C++ 编译警告或错误；8 秒离屏存活冒烟通过，stderr 与上一轮一致，仅既有 FT_New_Face 字体提示。仅终止本次测试进程，不计作自然退出、硬件或 GPU 绘制验证。
+- 证据：build/acqsaver-cleanup-build.log、build/acqsaver-cleanup-smoke.{ps1,out,err,json}。原入口仍指向更新后的 build/Release/LiDAR_DataACQ.exe；保持本地源码覆盖与远端固定版本，仅本地提交，不推送、不发 Release。
+
 ## 2026-11-14：cancelRun 取消副作用注释（用户定）
 
 - 纠正 TaskBase::cancelRun 的说明：函数自身只重置协程持有者、不额外发通知；取消链可同步恢复协程收尾、调用设备撤单接口并产生日志或通知。末端析构先取消和禁止同步重入的契约保持，同步 FamilyCore README。
