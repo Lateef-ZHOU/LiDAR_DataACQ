@@ -157,7 +157,7 @@ void checkChartLayers(QQmlEngine &engine, QQuickWindow &window, SimCardDevice &c
     const auto truthA = truthSignal.size() > 0 ? truthSignal[0][0].value<VerticalWindProfilePtr>() : nullptr;
     const auto truthB = truthSignal.size() > 1 ? truthSignal[1][0].value<VerticalWindProfilePtr>() : nullptr;
     check("virtual truth republishes the same immutable frame without rebuilding arrays",
-        truthA && truthA == truthB && truthA->winds.size() == static_cast<std::size_t>(card.rows())
+        truthA && truthB && truthA->at == truthB->at && truthA->winds.data() == truthB->winds.data() && truthA->winds.size() == static_cast<std::size_t>(card.rows())
         && truthA->winds.start == RangeGate::rangeOf(0, card.gateSpacing())
         && truthA->winds.positionAt(truthA->winds.size() - 1) == RangeGate::rangeOf(card.rows() - 1, card.gateSpacing()));
     const RxTime profileAt = configAt + std::chrono::microseconds(123456) + RxTime::duration(1);

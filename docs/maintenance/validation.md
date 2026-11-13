@@ -1,3 +1,12 @@
+## 2026-11-13：仿真直接持有风场帧（用户定）
+
+- SimSceneStamp/SimSamplingInput 直接保存 shared_ptr<const WindField::Frame>；合成器复用原帧 hasValidGrid/windAt。只有 truthReady 和 publishTruth 在绘图边界包装视图。DAQ、绘图、保存接口、四束历史和算法保持。
+- 新增测试：场景环覆盖后采样输入仍持有同一数组，最后份额释放后原帧销毁；插值及相同随机种子下原帧/旧视图路径的谱完全一致；无效网格和空帧拒绝；真实 QML 页面 captureScene/publishTruth 交付相同时间和数组，页面销毁后绘图份额仍可读取。原累积窗口、随机序列及重连验证保留。
+- Windows/MSVC Release：SimCardDevice build-params 增量构建、公开头独立编译通过，CTest 3/3；Algorithm build-1110 回归 6/6；主程序及 laser_assembly 增量构建通过，无编译器警告。
+- 主程序离屏存活 8 秒后仅终止本次测试进程；laser_assembly 自行正常退出，四设备、三任务及九图页装配通过，两份 stderr 为空。
+- 主程序旧 device-lifecycle 及 sim-surface 原型适配源码但未重跑整套；未做 Linux、板端、实物或主程序自然退出验证。SimCardDevice 本地提交 4dcdb73，继续沿用本地源码覆盖与原启动入口，未修改远端固定版本，不推送、不发 Release。
+- 证据：SimCardDevice/build-params/direct-field-build.log、Testing/Temporary/LastTest.log；Algorithm/build-1110/Testing/Temporary/LastTest.log；主程序 build/direct-field-build.log、direct-field-smoke.out/err、direct-field-assembly.out/err。
+
 ## 2026-11-13：风廓线高度接口整理（用户定）
 
 - Algorithm：删除 VerticalWindProfileUnit::heightAt；测试直接验证高度起点 15 m、步进 7.5 m。构造函数按 Spec 默认构造补条件 noexcept，编译期同时验证不抛异常和可能抛异常的规格；清理 DAQChannelSpec.h 无用的 <utility>，测试显式包含自身所需的该头。

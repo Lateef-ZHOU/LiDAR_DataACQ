@@ -1,3 +1,7 @@
+## 2026-11-13 仿真直接持有风场帧（用户定）
+
+SimSceneStamp 与 SimSamplingInput 直接持有 shared_ptr<const WindField::Frame>，复用原帧网格检查和 windAt；场景历史和在途采样通过共享份额保活，不复制风矢量。只有真值绘图通知在现有边界创建 WindProfileView；重复发布保留同一时间与数组，不要求视图对象地址相同。DAQ、绘图、保存边界下一步再整理，四束历史、合成与反演算法、随机序列保持。本轮不推送。
+
 ## 2026-11-13 风廓线接口整理（用户定）
 
 VerticalWindProfileUnit 删除 heightAt，只提供高度起点和步进；构造函数的 noexcept 取决于 Spec 默认构造是否不抛异常。测试直接验证高度轴与异常规格，DAQChannelSpec.h 删除无用的 <utility>。数据布局、四束历史和算法不变，本轮不推送。
