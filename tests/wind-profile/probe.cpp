@@ -1,5 +1,6 @@
 #include <optional>
 #include "WindProfile.h"
+#include "WallClockHistory.h"
 #include "WindField.h"
 #include "LidarForward.h"
 #include "RunBase.h" // RxTime
@@ -85,13 +86,14 @@ int main(int argc, char **argv)
         VerticalWindProfilePtr retained;
         std::weak_ptr<const VerticalWindProfileUnit> expired;
         {
-            VerticalWindProfileHistory history(3);
+            WallClockHistory<VerticalWindProfilePtr,
+                [](const VerticalWindProfilePtr &profile) { return profile->at; }> history(3);
             auto first = frameAt(at, 1);
             expired = first;
             const auto *data = first->winds.data();
             history.append(first);
-            require(history.latest().get() == first.get() && history.latest()->winds.data() == data, "history copied profile payload");
-            retained = history.latest();
+            require(history.back().get() == first.get() && history.back()->winds.data() == data, "history copied profile payload");
+            retained = history.back();
             first.reset();
             for (int i = 2; i <= 5; ++i) history.append(frameAt(at + std::chrono::seconds(i), i));
             require(history.size() == 3 && history.at(0)->winds[0]->x() == 3
