@@ -1,3 +1,12 @@
+## 2026-11-13：通道规格与行视图借用（用户定）
+
+- Algorithm：Spectrum::row 仅允许左值调用，const 右值重载删除；DAQChannelSpec 要求 default_initializable 且非 final。数据布局、四束历史和算法不变。
+- 编译期验证新增普通/const 左值可借用、普通/const 右值拒绝，以及删除/私有默认构造和 final 规格拒绝；原数组尺寸、行边界、constexpr/noexcept 与数值验证保留。
+- Windows/MSVC Release：Algorithm build-1110 增量构建及公开头独立编译通过，CTest 6/6；主程序 LiDAR_DataACQ 与 laser_assembly 增量构建通过，构建日志无编译器警告。
+- 原主程序离屏存活 8 秒后仅终止本次测试进程；laser_assembly 自行正常退出，装配验证通过，两份 stderr 为空。未做实物、Linux 或主程序自然退出验证；本轮无 QML 修改，不重复 QML 全量检查。
+- Algorithm 本地提交 3035759，主程序沿用本地源码覆盖和原启动入口；未修改远端依赖版本，不推送、不发 Release。
+- 证据：Algorithm/build-1110/spec-contract-build.log、Testing/Temporary/LastTest.log；主程序 build/spec-contract-build.log、spec-contract-smoke.out/err、spec-contract-assembly.out/err。
+
 ## 2026-11-13：数组传输收尾（用户定）
 
 - 仿真首段谱移动接管；角度窗口改为只读共享份额跨 QML 和采样边界；风场工厂直接收时间和网格参数；WindProfile::Calc 合并实现；Surface 轴配置直接构造。DAQChannelSpec.h 按 Spectrum → RadialWind → VerticalWindProfileUnit 排列。四束历史、算法、随机序列和取消链不变。

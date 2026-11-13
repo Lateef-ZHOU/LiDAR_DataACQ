@@ -1,3 +1,7 @@
+## 2026-11-13 通道规格与借用入口（用户定）
+
+DAQChannelSpec 要求可默认构造且非 final，保证帧能继承并初始化规格。Spectrum::row 仅从左值借出只读 span，拒绝右值调用；视图不保活原谱，越界仍返回空。数据布局、四束历史和算法保持不变。
+
 ## 2026-11-13 数组传输收尾（用户定）
 
 仿真首段谱通过移动接管存储。角度采样窗口一次构建，以 WorldPoseHistoryPtr 跨 QML 和后台保活，空份额表示无有效窗口。风场工厂只收网格参数，不要求空白数据帧。WindProfile::Calc 与 solve 合并，绘图轴配置直接构造。四束完整 Collector 历史、算法、随机序列及取消链不变。DAQChannelSpec.h 按 Spectrum → RadialWind → VerticalWindProfileUnit 排列。本轮不推送。
