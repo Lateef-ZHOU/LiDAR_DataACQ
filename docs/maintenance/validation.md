@@ -1,3 +1,12 @@
+## 2026-11-14：静态帧接口与保存保活整理（用户定）
+
+- FamilyCore 径向风 Calc 仅接收 Spectrum<Spec>，换算参数统一从 Spec 读取；AcqSaver 在线程启动前取得上下文、时间和通道只读结果份额，不再捕获 Collector。ChartCore 删除 Wind2DItem::gateCells_ 占位数组，直接调用标量参数的均匀抽稀。纠正 DAQ 通道通知和 Surface 轴配置两条旧注释。四束历史、公式、保存格式及取消链不变。
+- Windows/MSVC Release：FamilyCore/build-family 增量构建、公开头独立编译和 CTest 16/16 通过；ChartCore/build-current 构建、公开头及 CTest 4/4 通过。针对性验证覆盖 Spec 标定换算、拒绝运行时覆盖入口、抽稀下标一致性；保存验证确认最后一个 Collector 份额在调用线程释放后仍能完成写盘，JSON 字段及文件文本格式保持一致（仅替换测试会话名）。
+- 主程序原 build 的 LiDAR_DataACQ、laser_assembly 增量构建通过，未见 C++ 编译警告。原 build/run_LiDAR_DataACQ.cmd 继续指向已更新的 build/Release/LiDAR_DataACQ.exe，不新增启动入口。
+- 主程序离屏存活 8 秒通过，随后仅终止本次测试进程；laser_assembly 八秒装配验证通过并以 0 自行退出，覆盖四设备、三任务、九图页及静态帧数据传递。stderr 有 Qt 字体加载提示，装配另有离屏 No QRhi 提示；本轮不将离屏装配当作实际图形渲染或硬件验证。
+- 证据：两库各自构建目录的 static-frame-cleanup-{build,tests}.log 和 Testing/Temporary/LastTest.log；主程序 build/static-frame-cleanup-build.log、static-frame-cleanup-smoke.{out,err,json}、static-frame-cleanup-assembly.{out,err}。
+- 本地依赖提交：FamilyCore b7b9b77、ChartCore 139eee5。继续使用相邻源码覆盖，不更新远端固定版本，不推送、不发 Release；未操作板端或实物设备，未运行 Linux 验证。
+
 ## 2026-11-14：DAQ 静态帧贯通（用户定）
 
 - 功率谱、径向风、CNR 分别使用 Spectrum<Spec>、RadialWind<Spec>、CNR<Spec> 固定数组；后两者每门一个 double，类型不同。国实、国耀两规格、CDL5 三路及仿真卡在最终数组中解析数值，不再先生成动态 double 向量再转存。原始字节凑帧及协议校验保持。
