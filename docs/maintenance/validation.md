@@ -1,3 +1,12 @@
+## 2026-11-14：风廓线分配与保存收尾（用户定）
+
+- ChartCore 删除构造时随即被实际配置替换的历史环分配；TaskCore 保存端直接遍历原帧，不分配三组风向/风速数组，线程只捕获已有 DAQParameters、同步时间和结果元组。Algorithm 纠正四束业务下限注释。四束历史、数学算法、JSON 格式与 detached 退出边界保持，无新包装层。
+- Windows/MSVC Release 增量构建及公开头独立编译通过：Algorithm/build-1110、TaskCore/build-params、ChartCore/build-current；CTest 分别 6/6、5/5、4/4，共 15/15。saving_contract 21 项断言通过，新增 Collector 在调用线程释放、原帧独立保存、同步时间区别于结果时间、完整上下文与 JSON 字段顺序/数值/缺测/静风格式检查。
+- 主程序 LiDAR_DataACQ、laser_assembly 增量构建通过，以上构建日志未发现编译器 Warning/Error。laser_assembly 8 秒自行正常退出，四设备、三任务、九图页及原帧传递验证通过；主程序离屏存活 8 秒后仅终止本次冒烟进程，两份 stderr 为空。不将存活测试计作主程序自然退出或实物采集验证。
+- 原启动入口对应 build/Release/LiDAR_DataACQ.exe 已更新。无 QML 修改，未重复全量 qmllint；未做 Linux、板端或实物测试。不新增保存排空，既有待办保持。
+- 本地依赖提交：Algorithm 530bd5f、ChartCore 10e5b77、TaskCore 7e92765。主程序继续使用既有本地源码覆盖，不修改远端固定版本；不推送、不发 Release。
+- 证据：三个库 build 目录 profile-save-build.log、Testing/Temporary/LastTest.log；主程序 build/profile-save-build.log、profile-save-assembly.out/err、profile-save-smoke.out/err。
+
 ## 2026-11-14：风廓线原帧跨库直传（用户定）
 
 - Algorithm 删除 WindProfileView、shareWindProfile 和旧共享指针类型。DAQDevice 按通道 Spec 传递具体只读原帧元组，官邸直接以 Qt 信号实现；图表历史只持本通道原帧，保存线程持同一原帧。不增加数据包装、四束缓存或算法变更，保存 JSON 格式保持。

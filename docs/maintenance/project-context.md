@@ -1,6 +1,6 @@
 ## 2026-11-14 风廓线传输现状
 
-WindProfile::Calc 产出的具体 VerticalWindProfileUnit<Spec> 以只读共享份额经 DAQDevice::Profiles、官邸 profilesReady、QML 送达 WindBarbItem<Frame>。元组是通道份额的集合，不另持数据；图表只取本通道，保存线程接管相同帧。WindBarbChart 按列借用时间、轴和数据完成绘制，借用不保活。仿真真值图直接接原 WindField::Frame。WindProfileView、shareWindProfile、VerticalWindProfilePtr 已从生产链删除。四束历史与算法不变，JSON 通道名称/高度轴/方向/水平和垂直风速保持。
+WindProfile::Calc 产出的具体 VerticalWindProfileUnit<Spec> 以只读共享份额经 DAQDevice::Profiles、官邸 profilesReady、QML 送达 WindBarbItem<Frame>。元组是通道份额的集合，不另持数据；图表只取本通道，保存线程接管相同结果帧，以及已有采集上下文和同步时间；不保活 Collector 或复制三组输出数组。WindBarbChart 按列借用时间、轴和数据完成绘制，借用不保活。仿真真值图直接接原 WindField::Frame。WindProfileView、shareWindProfile、VerticalWindProfilePtr 已从生产链删除。四束历史与算法不变，JSON 通道名称/高度轴/方向/水平和垂直风速保持。
 
 ## 2026-11-13 对象分类与跨库大数组传输（用户定）
 
@@ -37,7 +37,7 @@ GMBCollector 独持四个 private const 配置：容差、启动命令、停止�
 
 官邸 paramsFor 生成不可变请求，FamilyDevice::begin 交 Device::start 按参数构造 Collector，重试同样构造新实例。DAQ 型号在 assemble 中凑帧并解析为通道元组，DAQChannel<Spec> 构造时在收包线程计算径向风/CNR；主线程消费时发信号、提交独立线程保存、维护四束环并反演风廓线。收包计算耗时计入看门狗，待验证事项见待办。
 
-完成帧保存入口 AcqSaver::saveFrame 只接收 `shared_ptr<const C>`，直接移交只读份额给独立保存线程，不兼容可写份额的模板推导。DAQDevice 直接调用两个保存入口，saveRoot 为空时由 AcqSaver 返回，不启动写盘线程。JSON 格式与保存行为不变，风廓线入口仍接收只读 DAQCollector 及结果通道。
+完成帧保存入口 AcqSaver::saveFrame 只接收 `shared_ptr<const C>`，直接移交只读份额给独立保存线程，不兼容可写份额的模板推导。DAQDevice 直接调用两个保存入口，saveRoot 为空时由 AcqSaver 返回，不启动写盘线程。JSON 格式与保存行为不变，风廓线入口接收只读 Collector 及结果通道，起线程前提取已有 DAQParameters 和 frameTime；线程仅持上下文、时间及原结果份额。
 
 RunAwaiter 成功汇总会复制设备引用、按值请求参数和只读 Collector 份额，再移动交给协程；不复制 Collector 内的采集数组。Collector::feed 在 settled 为真时不再调用 onFeed，统一冻结完成结果。DAQDevice 直接包含 FamilyBase.h，不依赖等待器的间接包含。
 
