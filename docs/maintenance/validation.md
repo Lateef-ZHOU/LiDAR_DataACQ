@@ -1,3 +1,10 @@
+## 2026-11-14：DAQ 算法头直接依赖清理（用户定）
+
+- FamilyCore 的 RadialWind.h、WindProfile.h 删除未直接使用的 ObjectPolicy.h，WindProfile.h 删除无用的 <utility>；DAQChannelSpec.h 继续自行包含对象约束。同步 FamilyCore README。
+- 曲面轴配置与谱页保活范围暂缓；四束历史、算法、保存格式、共享份额和取消链保持不变。
+- 主程序原 build Windows/MSVC Release 增量构建通过，未发现 C++ 编译警告。8 秒离屏存活冒烟通过，stderr 为空，与上一轮基线一致；随后仅终止本次测试进程，不计作自然退出、实物或绘图效果验证。
+- 证据：build/daq-includes-build.log、build/daq-includes-smoke.{out,err,json}。按小改范围执行增量构建和冒烟，不新增测试或重跑全套专项。保留本地源码覆盖与原启动入口，不更新远端固定版本；仅本地提交，不推送、不发 Release。
+
 ## 2026-11-14：清理 Collector 元类型登记（用户定）
 
 - HfnlDevice、LidarQDevice 两规格、SimCardDevice 共删除四条无用户的 Collector 只读份额 Q_DECLARE_METATYPE；通道结果与风廓线的 Qt/QML 登记保留，各仓 README 同步说明。
