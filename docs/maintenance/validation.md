@@ -2723,3 +2723,9 @@ Windows/MSVC Release 验证：Algorithm 5/5、TaskCore 5/5、ChartCore 4/4、Sim
 原 build 的 LiDAR_DataACQ 与 laser_assembly 增量构建通过，无 warning C/error C。装配验证通过（四设备、三任务、九个 CDL 图页、共享帧历史），原程序八秒离屏冒烟通过。日志保留原有 Qt 字体目录提示，Null 后端装配另有 No QRhi 提示；不代表实际 GPU 绘制验证。证据：build/profile-inplace-build.log、profile-inplace-assembly.log、profile-inplace-smoke.err.log，各模块构建目录 inplace-build.log 与 CTest 记录。
 
 说明和测试同步，保持保存格式、反演公式、历史抽取和取消链；未操作实物、未做 Linux 实测、不推送，远端固定依赖未变。
+## 2026-11-14：数组无用户入口与径向风直接依赖（用户定）
+
+- Algorithm 删除 `LinearArray2D::axes()`；绘图轴继续直接构造。FamilyCore 的 `RadialWind.h` 补齐 `<memory>`、`<utility>`。算法、数据布局与共享份额传输不变，UICore 依赖拆分仍暂缓。
+- Windows/MSVC Release：Algorithm/build-core、FamilyCore/build-family 与主程序原 build 增量构建通过；两库公开头独立编译通过，module_smoke 各 1/1 通过。构建日志未发现 C++ 编译警告或错误。
+- 主程序原入口的可执行文件已更新，8 秒离屏存活检查通过，stderr 为空；随后仅终止本次测试进程，不作为自然退出或硬件验证。
+- 证据：三个 build 目录的 axes-cleanup-build.log，两库 Testing/Temporary/LastTest.log；主程序 build/axes-cleanup-smoke.{out,err,json}。未运行 Linux、板端或远端拉取验证。本地源码覆盖与远端固定版本保持，仅本地提交，不推送、不发 Release。
