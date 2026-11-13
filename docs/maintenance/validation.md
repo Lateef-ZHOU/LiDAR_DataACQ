@@ -1,3 +1,11 @@
+## 2026-11-14：清理 Collector 元类型登记（用户定）
+
+- HfnlDevice、LidarQDevice 两规格、SimCardDevice 共删除四条无用户的 Collector 只读份额 Q_DECLARE_METATYPE；通道结果与风廓线的 Qt/QML 登记保留，各仓 README 同步说明。
+- 曲面轴配置与谱页保活范围暂缓；四束历史、算法、保存格式、共享份额和取消链不变。
+- 原 build Windows/MSVC Release 增量构建通过，包含三个官邸的元对象/QML 注册和主程序链接，未发现 C++ 编译警告。8 秒离屏存活冒烟通过，stderr 为空；上一轮的 FT_New_Face 提示本次未出现，没有新增诊断。冒烟后仅终止本次测试进程，不计作自然退出或实物验证。
+- 证据：build/collector-metatype-build.log、build/collector-metatype-smoke.{out,err,json}。按小改范围执行增量构建与冒烟，不新增测试或重跑全套专项。
+- 保留本地源码覆盖及原启动入口；不改远端固定提交，仅本地提交，不推送、不发 Release。
+
 ## 2026-11-14：删除均匀抽稀旧重载（用户定）
 
 - ChartCore 删除无用户的 thinUniform(const LinearArray<T>&, ...) 薄转发及 ChartThinning.h 对 LinearArray.h 的包含，注释改为按起点、步进和数量计算下标。径向风、风羽和既有测试已经使用标量入口，无需改接线；抽稀计算实现不变。同步 ChartCore README。
