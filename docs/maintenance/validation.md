@@ -1,3 +1,11 @@
+## 2026-11-14：删除均匀抽稀旧重载（用户定）
+
+- ChartCore 删除无用户的 thinUniform(const LinearArray<T>&, ...) 薄转发及 ChartThinning.h 对 LinearArray.h 的包含，注释改为按起点、步进和数量计算下标。径向风、风羽和既有测试已经使用标量入口，无需改接线；抽稀计算实现不变。同步 ChartCore README。
+- 曲面轴配置和整卡通道元组的谱页保活范围暂不调整；四束历史、算法、保存格式和取消链保持不变。
+- 主程序原 build Windows/MSVC Release 增量构建通过，未发现 C++ 编译警告。八秒离屏存活冒烟通过，随后仅终止本次测试进程；stderr 仅有与上一轮相同的 FT_New_Face 字体提示，未见 QML 加载错误。存活检查不计作自然退出、实际绘制或硬件验证。
+- 证据：build/thinning-overload-build.log、build/thinning-overload-smoke.{out,err,json}。本轮为无用户接口清理，按既定小改范围不新增测试、不重跑全套专项；原 build/run_LiDAR_DataACQ.cmd 仍指向已更新程序。
+- 沿用本地源码覆盖，不更新远端固定提交；仅本地提交，不推送、不发 Release。
+
 ## 2026-11-14：静态帧接口与保存保活整理（用户定）
 
 - FamilyCore 径向风 Calc 仅接收 Spectrum<Spec>，换算参数统一从 Spec 读取；AcqSaver 在线程启动前取得上下文、时间和通道只读结果份额，不再捕获 Collector。ChartCore 删除 Wind2DItem::gateCells_ 占位数组，直接调用标量参数的均匀抽稀。纠正 DAQ 通道通知和 Surface 轴配置两条旧注释。四束历史、公式、保存格式及取消链不变。
