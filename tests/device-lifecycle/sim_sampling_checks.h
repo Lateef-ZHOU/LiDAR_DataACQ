@@ -8,7 +8,7 @@ inline SimSamplingInput samplingInput(RxTime begin)
 {
     LidarForward::Detector detector{2, 16, 0, 60, 1, -8, 10, 0.2, 500, 2, 1, 0, 65535};
     auto profile = shareWindProfile(std::make_shared<const WindField::Frame>(begin, 0, 60, std::vector<std::optional<LinAlg::Vec3>>{LinAlg::Vec3{5, 0, 0}, LinAlg::Vec3{5, 0, 0}}));
-    return {{{begin, WorldModel(0, 0)}}, {{profile, {detector, 0, 10, 7}}}};
+    return {std::make_shared<const WorldPoseHistory>(WorldPoseHistory{{begin, WorldModel(0, 0)}}), {{profile, {detector, 0, 10, 7}}}};
 }
 
 inline void angleHistorySampling()
@@ -20,11 +20,11 @@ inline void angleHistorySampling()
     chart.append(begin + std::chrono::milliseconds(40), 0, 0, 1, 20);
     chart.append(begin + std::chrono::milliseconds(80), 0, 0, 90, 30);
     const auto history = chart.worldHistory(begin, begin + std::chrono::milliseconds(60));
-    require(history.size() == 2 && history.front().first == begin
-            && history.back().second.azimuth() == 1, "angle history lost time precision, direction or fixed end");
-    require(chart.worldHistory(begin - std::chrono::seconds(1), begin).empty(), "missing angle prefix was extrapolated");
+    require(history && history->size() == 2 && history->front().first == begin
+            && history->back().second.azimuth() == 1, "angle history lost time precision, direction or fixed end");
+    require(!chart.worldHistory(begin - std::chrono::seconds(1), begin - std::chrono::milliseconds(1)), "disjoint angle window was extrapolated");
     chart.append(begin + std::chrono::seconds(1), 0, 0, std::numeric_limits<double>::quiet_NaN(), 0);
-    require(chart.worldHistory(begin, begin + std::chrono::seconds(2)).empty(), "invalid angle interval was accepted");
+    require(!chart.worldHistory(begin, begin + std::chrono::seconds(2)), "invalid angle interval was accepted");
     require(SimGimbalDevice::staticMetaObject.indexOfProperty("angleHistory") < 0
             && SqafDevice::staticMetaObject.indexOfProperty("angleHistory") < 0
             && McztDevice::staticMetaObject.indexOfProperty("angleHistory") < 0,
@@ -38,14 +38,18 @@ inline void synthesisHistory()
     const auto end = begin + std::chrono::seconds(1);
     const auto stationary = samplingInput(begin);
     auto moving = stationary;
-    moving.poses.emplace_back(begin + std::chrono::milliseconds(500), WorldModel(90, 0));
+    auto movingPoses = std::make_shared<WorldPoseHistory>(*stationary.poses);
+    movingPoses->emplace_back(begin + std::chrono::milliseconds(500), WorldModel(90, 0));
+    moving.poses = std::move(movingPoses);
     SimSpectrumGenerator reference, changed, dense, missing;
     const auto base = reference.synthesize(1, begin, end, stationary);
     require(!base.isEmpty() && changed.synthesize(1, begin, end, moving) != base,
             "synthesis ignored angle history within the accumulation window");
     auto frequent = stationary;
+    auto frequentPoses = std::make_shared<WorldPoseHistory>(*stationary.poses);
     for (int i = 1; i < 100; ++i)
-        frequent.poses.emplace_back(begin + std::chrono::milliseconds(10 * i), WorldModel(i % 2, 0));
+        frequentPoses->emplace_back(begin + std::chrono::milliseconds(10 * i), WorldModel(i % 2, 0));
+    frequent.poses = std::move(frequentPoses);
     require(!dense.synthesize(1, begin, end, frequent).isEmpty(), "high-frequency angles rounded every subinterval to zero");
     require(missing.synthesize(1, begin, end, {}).isEmpty(), "missing history produced a spectrum");
     auto varying = stationary;

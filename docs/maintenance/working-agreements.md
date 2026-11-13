@@ -1,3 +1,7 @@
+## 2026-11-13 数组传输收尾（用户定）
+
+仿真首段谱通过移动接管存储。角度采样窗口一次构建，以 WorldPoseHistoryPtr 跨 QML 和后台保活，空份额表示无有效窗口。风场工厂只收网格参数，不要求空白数据帧。WindProfile::Calc 与 solve 合并，绘图轴配置直接构造。四束完整 Collector 历史、算法、随机序列及取消链不变。DAQChannelSpec.h 按 Spectrum → RadialWind → VerticalWindProfileUnit 排列。本轮不推送。
+
 ## 2026-11-13 对象分类与跨库大数组传输（用户定）
 
 Algorithm 的 ObjectPolicy.h 提供 DISABLE_COPY、DISABLE_MOVE、DISABLE_COPY_MOVE 和 ValueObject / StationaryObject。concept 只检查操作能力，不验证函数体或 = default；值类型允许必要的带参构造，移动可退化为复制。数学小值、配置值保持可复制；拟合实例、只读风廓线视图及大数组对象禁止复制/移动。

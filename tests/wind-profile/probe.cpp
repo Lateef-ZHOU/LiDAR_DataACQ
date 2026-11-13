@@ -59,7 +59,7 @@ int main(int argc, char **argv)
         require(!shareWindProfile(WindProfile::Calc<ProfileSpec>(beams, at)), "unknown direction was accepted");
 
         // 均匀高度网格：节点、半格、边界外、单点和空帧；无角度插值。
-        const auto field = WindField::linearShear({at, 0, 100, std::vector<std::optional<LinAlg::Vec3>>(2)}, 10, 0, 10, -200, 100);
+        const auto field = WindField::linearShear(at, 0, 100, 2, 10, 0, 10, -200, 100);
         const auto low = field->windAt(0), high = field->windAt(100), sample = field->windAt(50);
         require(close(sample->x(), (low->x() + high->x()) / 2)
             && close(sample->y(), (low->y() + high->y()) / 2), "cross-north ENU interpolation changed");
@@ -72,7 +72,7 @@ int main(int argc, char **argv)
         require(close(hole.windAt(60)->x(), 5) && !hole.windAt(61), "exact node must not interpolate missing next sample");
         const WindField::Frame fractional{at, 0, 0.1, std::vector<std::optional<LinAlg::Vec3>>{std::nullopt, std::nullopt, std::nullopt, LinAlg::Vec3{5, 6, 7}, std::nullopt}};
         require(close(fractional.windAt(fractional.winds.positionAt(3))->x(), 5), "decimal grid rounding poisoned exact valid node");
-        const auto single = WindField::uniform({at, 0, 60, std::vector<std::optional<LinAlg::Vec3>>(1)}, 0, 0, 0);
+        const auto single = WindField::uniform(at, 0, 60, 1, 0, 0, 0);
         require(single->hasValidGrid() && single->winds.positionAt(0) == 0 && single->windAt(-100)
             && single->windAt(100)->norm2() == 0, "single calm sample confused with missing data");
         require(single->winds.step == 60, "single sample lost its physical grid spacing");
@@ -85,7 +85,7 @@ int main(int argc, char **argv)
         const WindField::Frame infiniteStep{at, 10, std::numeric_limits<double>::infinity(), std::vector<std::optional<LinAlg::Vec3>>{LinAlg::Vec3{1, 2, 3}}};
         require(!invalidSingle.hasValidGrid() && !invalidSingle.windAt(10) && !infiniteStep.windAt(10),
             "single sample bypassed positive finite spacing contract");
-        require(!WindField::linearShear(grid, 10, 0, 10, 0, 0)->winds.front(), "zero shear height accepted");
+        require(!WindField::linearShear(grid.at, grid.winds.start, grid.winds.step, grid.winds.size(), 10, 0, 10, 0, 0)->winds.front(), "zero shear height accepted");
         const VerticalWindProfilePtr simulated = shareWindProfile(std::shared_ptr<const WindField::Frame>(std::move(gridOwner)));
         const WorldModel east(90, 0), up(0, 90);
         require(close(LidarForward::radialWind(*simulated, east, 0, 60, 1), 1)

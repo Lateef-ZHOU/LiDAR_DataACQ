@@ -1,3 +1,13 @@
+## 2026-11-13：数组传输收尾（用户定）
+
+- 仿真首段谱移动接管；角度窗口改为只读共享份额跨 QML 和采样边界；风场工厂直接收时间和网格参数；WindProfile::Calc 合并实现；Surface 轴配置直接构造。DAQChannelSpec.h 按 Spectrum → RadialWind → VerticalWindProfileUnit 排列。四束历史、算法、随机序列和取消链不变。
+- Windows/MSVC Release 增量构建及公开头独立编译通过。Algorithm build-1110 CTest 6/6、ChartCore build-current 4/4、SimCardDevice build-params 3/3、TaskCore build-params 5/5、主程序 build-wind-history 1/1，共 19/19。新增仿真专项验证时变角度/风场、细分累积、缺数据、随机序列和重连；QML 测试验证真实历史返回、队列保活、源图销毁后同一数据地址及最后份额释放。
+- 原 build/Release/LiDAR_DataACQ.exe 已重新构建，离屏存活 8 秒后只终止本次测试进程；laser_assembly 8 秒自行正常退出，四设备、三任务和图页装配通过。两份 stderr 为空。存活测试不代表实物采集或主程序自然退出验证。
+- all_qmllint 完成，退出码 0；19 条 Info，零 Warning/Error。Release 构建日志无编译器警告。
+- 本地配套提交：Algorithm e7a172a、ChartCore e0cac10、SimCardDevice 923f529。
+- 旧 device-lifecycle 仅适配源码，未重跑整套旧测试。原启动入口不变，仍用 CMake 本地源码覆盖；本轮未验证 Linux、板卡和远端干净拉取，不推送、不发 Release。
+- 证据：各库构建目录 transport-build.log、Testing/Temporary/LastTest.log；ChartCore 的 transport-qml-build.log；主程序 build/transport-build.log、transport-qmllint.log、transport-smoke.out/err、transport-assembly.out/err。
+
 ## 2026-11-13：对象操作策略与旧数组跨库迁移（用户定）
 
 - Algorithm 新增 DISABLE_COPY / DISABLE_MOVE / DISABLE_COPY_MOVE、ValueObject / StationaryObject；concept 检查操作能力，不反射函数体或证明 default 写法。新旧大数组、风场帧和历史禁止复制移动，普通数学值接入编译期断言。

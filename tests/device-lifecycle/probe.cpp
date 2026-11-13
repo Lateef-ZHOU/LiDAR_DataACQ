@@ -618,7 +618,7 @@ void liveDevices()
         gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
         require(spinUntil([&] {
             const auto now = std::chrono::system_clock::now();
-            return !history.worldHistory(now, now).empty();
+            return bool(history.worldHistory(now, now));
         }), "no virtual gimbal data");
         card.open();
         require(spinUntil([&] { return card.device().isOpen(); }), "virtual card did not connect");
@@ -939,7 +939,7 @@ void borrowedDeviceDestruction()
         card->open();
         require(spinUntil([&] {
             const auto now = std::chrono::system_clock::now();
-            return card->device().isOpen() && !history.worldHistory(now, now).empty();
+            return card->device().isOpen() && bool(history.worldHistory(now, now));
         }), "device destruction fixtures did not connect");
         require(task.start(mountIdentity, {cardIdentity}, {17.0}, 60.0, 1, 2, false, {}, 0, 0) && task.running(), "device destruction task did not start");
         if (removeGimbal)
