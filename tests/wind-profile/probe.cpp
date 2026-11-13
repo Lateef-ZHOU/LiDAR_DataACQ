@@ -29,7 +29,8 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
     try {
         static_assert(std::is_const_v<VerticalWindProfilePtr::element_type>);
-        static_assert(std::same_as<decltype(WindField::Frame::winds), const LinearArray<std::optional<LinAlg::Vec3>>>);
+        static_assert(!std::is_copy_constructible_v<WindField::Frame>);
+        static_assert(std::same_as<decltype(std::declval<const WindField::Frame &>().winds[0]), const std::optional<LinAlg::Vec3> &>);
         const RxTime at = RxTime(std::chrono::seconds(1700000000)) + RxTime::duration(1234567);
         // 真反演：四束沿东、北、西、南，已知 (u,v,w) = (3,-4,1)。
         std::array<WindProfile::Input, 4> beams;
@@ -61,7 +62,7 @@ int main(int argc, char **argv)
         require(close(sample->x(), (low->x() + high->x()) / 2)
             && close(sample->y(), (low->y() + high->y()) / 2), "cross-north ENU interpolation changed");
         require(close(field.windAt(-1)->x(), low->x()) && close(field.windAt(101)->x(), high->x()), "endpoint extension changed");
-        const WindField::Frame grid{at, LinearArray<std::optional<LinAlg::Vec3>>(30, 30, {LinAlg::Vec3{1, 2, 3}, LinAlg::Vec3{5, 6, 7}, LinAlg::Vec3{9, 10, 11}})};
+        WindField::Frame grid{at, LinearArray<std::optional<LinAlg::Vec3>>(30, 30, {LinAlg::Vec3{1, 2, 3}, LinAlg::Vec3{5, 6, 7}, LinAlg::Vec3{9, 10, 11}})};
         require(close(grid.windAt(45)->x(), 3) && close(grid.windAt(60)->y(), 6)
             && close(grid.windAt(75)->z(), 9), "uniform grid index or fraction wrong");
         const WindField::Frame hole{at, LinearArray<std::optional<LinAlg::Vec3>>(30, 30, {LinAlg::Vec3{1, 2, 3}, LinAlg::Vec3{5, 6, 7}, std::nullopt})};
@@ -82,7 +83,7 @@ int main(int argc, char **argv)
         require(!invalidSingle.hasValidGrid() && !invalidSingle.windAt(10) && !infiniteStep.windAt(10),
             "single sample bypassed positive finite spacing contract");
         require(!WindField::linearShear(grid, 10, 0, 10, 0, 0).winds.front(), "zero shear height accepted");
-        const VerticalWindProfilePtr simulated = shareWindProfile(std::make_shared<const WindField::Frame>(grid));
+        const VerticalWindProfilePtr simulated = shareWindProfile(std::make_shared<const WindField::Frame>(std::move(grid)));
         const WorldModel east(90, 0), up(0, 90);
         require(close(LidarForward::radialWind(*simulated, east, 0, 60, 1), 1)
             && close(LidarForward::radialWind(*simulated, up, 0, 60, 1), 7), "radial projection lost ENU convention");

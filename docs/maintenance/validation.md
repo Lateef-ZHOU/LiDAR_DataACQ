@@ -2587,3 +2587,13 @@ Windows/MSVC Release 验证：Algorithm 5/5（新增不可写、不可赋值、�
 删除 WallClockArray，VerticalWindProfileUnit<Spec> 直接公开继承 Spec 与 std::array<const optional<Vec3>, Spec::rangeGateCount>，直接持有 const 时间和高度角。数组遍历、下标、尺寸接口直接使用基类；共享指针替换、算法和 WallClockElement 保持。公开数组借用遵循标准容器寿命，不能借临时帧后长期保存迭代器。
 
 Algorithm Windows Release 及独立头文件构建通过，CTest 5/5；TaskCore 重新构建 processing_contract/saving_contract，2/2 通过。主程序原 build Release 增量构建通过（无编译器 warning C/error C），八秒离屏冒烟通过，仅有原有 Qt 字体目录提示。证据：build/profile-flat-build.log、profile-flat-smoke.err，模块构建目录对应 profile-flat-build.log 与 CTest 记录。本地提交，不推送，远端版本未更新，未操作实物。
+
+### 2026-11-13 最终帧内填充与大数组禁拷贝（用户定）
+
+VerticalWindProfileUnit 构造时固定 const at/elevationDeg，数组元素可写；反演直接填入最终对象，完成后发布只读共享份额，不搬运临时整帧。Spectrum、RadialWind、VerticalWindProfileUnit 显式禁拷贝且不提供整对象移动；WindField::Frame 与 WallClockHistory 禁拷贝，保留转移动态缓冲的移动。旧动态传输类型与小值 Vec3 本轮保持。
+
+Windows/MSVC Release 验证：Algorithm 5/5、TaskCore 5/5、ChartCore 4/4、SimCardDevice 2/2、主程序 wind-profile 1/1，共17项通过；模块公开头独立编译随构建通过。覆盖固定数组禁拷贝/禁移动、构建期元素可写、const 元数据、发布前后数组地址不变、动态风场缓冲移动、历史保活和实际静态帧保存。
+
+原 build 的 LiDAR_DataACQ 与 laser_assembly 增量构建通过，无 warning C/error C。装配验证通过（四设备、三任务、九个 CDL 图页、共享帧历史），原程序八秒离屏冒烟通过。日志保留原有 Qt 字体目录提示，Null 后端装配另有 No QRhi 提示；不代表实际 GPU 绘制验证。证据：build/profile-inplace-build.log、profile-inplace-assembly.log、profile-inplace-smoke.err.log，各模块构建目录 inplace-build.log 与 CTest 记录。
+
+说明和测试同步，保持保存格式、反演公式、历史抽取和取消链；未操作实物、未做 Linux 实测、不推送，远端固定依赖未变。

@@ -551,8 +551,8 @@ TaskCore 公共 DAQControl 删除国耀“下发”按钮，每次合法编辑�
 2026-11-05 用户定：UICore统一FormSeparator与FormToolTip，保留原主题留白、独立气泡及400ms延时；任务预览状态行复用FieldRow。业务、按钮横纵排布和组间距保持。增量构建、UICore 3/3、四窗装配及八秒冒烟通过，原入口更新，仅本地提交、不推送。
 
 
-### 2026-11-13：静态不可变风廓线帧（用户定）
+### 2026-11-13：静态风廓线原地填充与只读发布（用户定）
 
-当前定义以此条取代上述旧的动态 VerticalWindProfileUnit 描述。Algorithm/DAQChannelSpec.h 的 VerticalWindProfileUnit<Spec> 直接公开继承静态通道规格与 array<const optional<Vec3>, Spec::rangeGateCount>，时间和高度角都是 const；删除职责重叠的 WallClockArray 中间层。反演先计算可写局部数组，再一次构造整帧。帧不能赋值；历史替换共享指针，保留外部旧份额的寿命。WallClockElement 和历史窗口语义保持。
+当前定义以此条取代上述旧的动态 VerticalWindProfileUnit 描述。Algorithm/DAQChannelSpec.h 的 VerticalWindProfileUnit<Spec> 直接公开继承静态通道规格与 array<optional<Vec3>, Spec::rangeGateCount>，构造时固定 const 时间和高度角；删除职责重叠的 WallClockArray 中间层。反演直接创建最终帧并逐门填入，完成后发布 shared_ptr<const Frame>，不得保留可写别名继续修改。Spectrum、RadialWind 和风廓线整帧显式禁拷贝，也不提供逐元素搬运的移动；历史替换共享指针，保留外部旧份额的寿命。WallClockElement 和历史窗口语义保持。
 
-Qt/QML 与 AcqSaver 的统一接口仍交 VerticalWindProfilePtr，内部为持有原帧的只读 WindProfileView，只在边界记录时间/轴并借用原数组，不复制风矢量。虚拟风场的动态高度网格独立放在 WindField::Frame，同样先计算后构造不可变帧；不伪装为采集通道。保存格式、重试及取消链不变。
+Qt/QML 与 AcqSaver 的统一接口仍交 VerticalWindProfilePtr，内部为持有原帧的只读 WindProfileView，只在边界记录时间/轴并借用原数组，不复制风矢量。虚拟风场的动态高度网格独立放在 WindField::Frame，禁拷贝，保留动态缓冲转移的移动构造，发布后只读；不伪装为采集通道。WallClockHistory 显式禁拷贝，保留缓冲转移的移动操作。保存格式、重试及取消链不变。
