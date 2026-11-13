@@ -1,3 +1,10 @@
+## 2026-11-14：径向风规格读取与峰位说明（用户定）
+
+- FamilyCore `d07b48d`：删除 RadialWindCalculation::Calc 中四个仅转写 Spec 字段的局部常量，直接读取距离门数、频点数、频率起点和步进。纠正峰位 x0 为频点坐标、多普勒频移需减去零风速参考的说明。循环外派生系数、运算顺序、算法、阈值、缺测、分配和并行写入保持不变。
+- FamilyCore/build-family 的 Windows/MSVC Release family_spectrum、family_family_algorithms 增量构建及 CTest 2/2 通过，覆盖规格换算、频带外参考频率及单频点空结果。证据：radial-spec-cleanup-build.log、radial-spec-cleanup-test.log。
+- 主程序原 build Windows/MSVC Release 增量构建通过，未发现 C++ 编译警告或错误；8 秒离屏存活冒烟通过，stderr 与上一轮一致，仅既有 FT_New_Face 字体提示。随后仅终止本次测试进程，不计作自然退出、实物或 GPU 绘制验证。
+- 证据：build/radial-spec-cleanup-build.log、build/radial-spec-cleanup-smoke.{ps1,out,err,json}。原启动入口仍指向已更新的 build/Release/LiDAR_DataACQ.exe。保留本地源码覆盖和远端固定版本，仅本地提交，不推送、不发 Release。
+
 ## 2026-11-14：AcqSaver 字符串转义与失败诊断（用户定）
 
 - FamilyCore `264c875`：补齐 JSON 字符串中 U+0000–U+001F 的转义，保留引号、反斜杠和 UTF-8；Writer 分别报告建目录失败的目录/目标文件，以及文件打开失败的完整路径和 Qt 错误原因，删除调用方重复的笼统日志。清理无用包含并直接引入 RxTime 声明。保存字段、顺序、精度、共享份额传输及退出不排空保持不变。
