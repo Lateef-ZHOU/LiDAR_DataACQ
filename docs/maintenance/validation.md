@@ -1,3 +1,15 @@
+## 2026-11-14：风廓线原帧跨库直传（用户定）
+
+- Algorithm 删除 WindProfileView、shareWindProfile 和旧共享指针类型。DAQDevice 按通道 Spec 传递具体只读原帧元组，官邸直接以 Qt 信号实现；图表历史只持本通道原帧，保存线程持同一原帧。不增加数据包装、四束缓存或算法变更，保存 JSON 格式保持。
+- Windows/MSVC Release 构建通过：Algorithm/build-1110、TaskCore/build-params、ChartCore/build-current、HfnlDevice/build-daq、LidarQDevice/build-daq、cdl5Device/build-1109、SimCardDevice/build-params；对应 CTest 为 6/6、5/5、4/4、1/1、1/1、3/3、3/3。已配置的公开头独立编译随各库构建执行。
+- 主程序 LiDAR_DataACQ 与 laser_assembly 构建通过；laser_assembly 自行正常退出，四设备、三任务、九图页及原帧 QML 传递验证通过，每张图仅多持本通道一份。主程序离屏存活 8 秒后仅终止本次冒烟进程，stderr 为空，不将其计作自然退出验证。build-wind-history CTest 1/1 通过。
+- simonly/build-gmb 本地源码覆盖 Release 构建与 CTest 10/10 通过，包含 simonly_runtime、三任务页面和仿真采样。删除旧全局元类型登记，未更新 Docker 交付。
+- CMake all_qmllint 执行结束，返回 0，但输出仍含 QObject 模板基类识别、Qt.AlignTop 和未使用导入等告警，不宣称零告警；日志未出现本轮 profilesReady、appendProfiles 或 WindBarbChart 新入口告警。实际 QML 页面测试另行通过。
+- 新增/适配验证覆盖：排队期间原帧保活、数据地址不变、历史覆盖与最后份额释放、缺测 nullopt 与有效静风、保存通道名称/高度/ENU 转换以及空首通道跳过后的 JSON。
+- 旧 prototypes/sim-surface 是早期处理器和信号接口快照，不纳入当前构建，不为它恢复兼容层；README 已标明替代验证入口。tests/device-lifecycle 只适配新信号声明，未重跑该旧整套。
+- 原启动入口对应 build/Release/LiDAR_DataACQ.exe 已更新，依赖继续使用本地源码覆盖；未更新远端固定版本，未推送、未发 Release。未做 Linux、板端或实物验证。
+- 证据：各上述构建目录 direct-profile-build.log（若有）和 Testing/Temporary/LastTest.log；主程序 build/direct-profile-smoke.out/err、direct-profile-assembly.log、direct-profile-qmllint.log。
+
 ## 2026-11-13：仿真直接持有风场帧（用户定）
 
 - SimSceneStamp/SimSamplingInput 直接保存 shared_ptr<const WindField::Frame>；合成器复用原帧 hasValidGrid/windAt。只有 truthReady 和 publishTruth 在绘图边界包装视图。DAQ、绘图、保存接口、四束历史和算法保持。

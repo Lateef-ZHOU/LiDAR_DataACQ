@@ -91,16 +91,26 @@ int main(int argc, char **argv)
     if (!dynamic_cast<DAQFamily *>(cdl5) || std::make_shared<Cdl5Collector>(*cdl5->paramsFor(1, std::nullopt, std::nullopt, {}, false))->settled()) return 12;
     for (int channel = 0; channel < 3; ++channel) {
         auto *radial = cdlPage->findChild<QObject *>(QString("radialADC%1").arg(channel));
-        auto *barbs = cdlPage->findChild<WindBarbItem *>(QString("barbsADC%1").arg(channel));
+        auto *barbs = cdlPage->findChild<WindBarbChart *>(QString("barbsADC%1").arg(channel));
         if (!radial || !barbs || !radial->findChild<Wind2DItem *>("windSpeed")
             || !radial->findChild<Wind2DItem *>("cnr")) return 13;
         const auto gates = std::make_shared<const LinearArray<double>>(Cdl5::RangeStartM, Cdl5::GateSpacingM[channel], std::vector<double>(Cdl5::Rows, 1));
         Q_EMIT cdl5->radialReady(channel, gates, gates);
-        const VerticalWindProfilePtr column = shareWindProfile(std::make_shared<const WindField::Frame>(std::chrono::system_clock::now(), 0.0, 8.0, std::vector<std::optional<LinAlg::Vec3>>{LinAlg::Vec3{1,2,0},LinAlg::Vec3{3,4,0},LinAlg::Vec3{5,6,0}}));
-        Q_EMIT cdl5->profileReady(channel, column);
-        engine.collectGarbage();
-        if (column.use_count() != 2) return 15; // 仅目标通道的常驻风羽历史保留这一列。
     }
+    Cdl5Profiles profiles;
+    std::apply([](auto &...column) {
+        ((column = [] {
+            using Frame = std::remove_const_t<typename std::remove_reference_t<decltype(column)>::element_type>;
+            auto frame = std::make_shared<Frame>(std::chrono::system_clock::now(), 30.0);
+            frame->fill(LinAlg::Vec3{3, 4, 1});
+            return frame;
+        }()), ...);
+    }, profiles);
+    Q_EMIT cdl5->profilesReady(profiles);
+    engine.collectGarbage();
+    if (!std::apply([](const auto &...column) { return ((column.use_count() == 2) && ...); }, profiles)) return 15;
+    // 每个图只留自己的原帧，不能将完整三通道元组留在历史里。
+
     for (auto *view : windows) { view->setWidth(1440); view->setHeight(900); }
     QTimer pages;
     int pageIndex = 0;

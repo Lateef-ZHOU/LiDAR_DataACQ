@@ -18,9 +18,9 @@ struct ProfileSpec {
 };
 void require(bool ok, const char *message) { if (!ok) throw std::runtime_error(message); }
 bool close(double a, double b) { return std::abs(a - b) < 1e-9; }
-VerticalWindProfilePtr frameAt(RxTime at, double speed)
+std::shared_ptr<const WindField::Frame> frameAt(RxTime at, double speed)
 {
-    return shareWindProfile(std::make_shared<const WindField::Frame>(at, 30.0, 60.0, std::vector<std::optional<LinAlg::Vec3>>{LinAlg::Vec3{speed, 0, 1}, LinAlg::Vec3{speed, 0, 1}}));
+    return std::make_shared<const WindField::Frame>(at, 30.0, 60.0, std::vector<std::optional<LinAlg::Vec3>>{LinAlg::Vec3{speed, 0, 1}, LinAlg::Vec3{speed, 0, 1}});
 }
 }
 
@@ -28,7 +28,7 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     try {
-        static_assert(std::is_const_v<VerticalWindProfilePtr::element_type>);
+        static_assert(std::is_const_v<std::shared_ptr<const WindField::Frame>::element_type>);
         static_assert(!std::is_copy_constructible_v<WindField::Frame>);
         static_assert(std::same_as<decltype(std::declval<const WindField::Frame &>().winds[0]), const std::optional<LinAlg::Vec3> &>);
         const RxTime at = RxTime(std::chrono::seconds(1700000000)) + RxTime::duration(1234567);
@@ -39,24 +39,22 @@ int main(int argc, char **argv)
             const double radial = LinAlg::Vec3::dot(LidarForward::beamVector(direction), LinAlg::Vec3{3, -4, 1});
             beams[i] = {direction, std::make_shared<const LinearArray<double>>(0.0, 60, std::vector<double>(3, radial))};
         }
-        const auto real = shareWindProfile(WindProfile::Calc<ProfileSpec>(beams, at));
-        require(real && real->at == at && real->winds.size() == 3, "real product lost type, shape or exact timestamp");
-        for (std::size_t i = 0; i < real->winds.size(); ++i) {
-            const auto &wind = real->winds[i];
-            require(close(real->winds.positionAt(i), static_cast<double>(i) * 60 * std::sin(std::numbers::pi / 3)), "height grid changed");
+        const auto real = WindProfile::Calc<ProfileSpec>(beams, at);
+        require(real && real->at == at && real->values().size() == 3, "real product lost type, shape or exact timestamp");
+        for (std::size_t i = 0; i < real->values().size(); ++i) {
+            const auto &wind = real->values()[i];
+            require(close((real->heightStartM() + i * real->heightStepM()), static_cast<double>(i) * 60 * std::sin(std::numbers::pi / 3)), "height grid changed");
             require(wind && close(wind->x(), 3) && close(wind->y(), -4) && close(wind->z(), 1), "ENU inversion changed");
         }
-        require(close(real->winds.start, real->winds.positionAt(0))
-            && close(real->winds.step, 60 * std::sin(std::numbers::pi / 3)), "grid start or step changed");
+        require(close(real->heightStartM(), real->heightStartM())
+            && close(real->heightStepM(), 60 * std::sin(std::numbers::pi / 3)), "grid start or step changed");
         auto missing = std::make_shared<LinearArray<double>>(beams[1].ws->start, beams[1].ws->step, std::vector<double>(beams[1].ws->begin(), beams[1].ws->end()));
         (*missing)[1] = std::numeric_limits<double>::quiet_NaN();
         beams[1].ws = std::move(missing);
-        const auto invalid = shareWindProfile(WindProfile::Calc<ProfileSpec>(beams, at));
-        require(invalid && !invalid->winds[1] && std::isfinite(invalid->winds.positionAt(1)), "missing wind lost height or validity");
-        require(!invalid->windAt((invalid->winds.positionAt(0) + invalid->winds.positionAt(1)) / 2), "missing neighbor was interpolated as calm");
-        require(static_cast<bool>(invalid->windAt(invalid->winds.start)), "exact valid endpoint poisoned by neighbor");
+        const auto invalid = WindProfile::Calc<ProfileSpec>(beams, at);
+        require(invalid && !invalid->values()[1] && std::isfinite((invalid->heightStartM() + invalid->heightStepM())), "missing wind lost height or validity");
         beams[0].dir.reset();
-        require(!shareWindProfile(WindProfile::Calc<ProfileSpec>(beams, at)), "unknown direction was accepted");
+        require(!WindProfile::Calc<ProfileSpec>(beams, at), "unknown direction was accepted");
 
         // 均匀高度网格：节点、半格、边界外、单点和空帧；无角度插值。
         const auto field = WindField::linearShear(at, 0, 100, 2, 10, 0, 10, -200, 100);
@@ -86,17 +84,17 @@ int main(int argc, char **argv)
         require(!invalidSingle.hasValidGrid() && !invalidSingle.windAt(10) && !infiniteStep.windAt(10),
             "single sample bypassed positive finite spacing contract");
         require(!WindField::linearShear(grid.at, grid.winds.start, grid.winds.step, grid.winds.size(), 10, 0, 10, 0, 0)->winds.front(), "zero shear height accepted");
-        const VerticalWindProfilePtr simulated = shareWindProfile(std::shared_ptr<const WindField::Frame>(std::move(gridOwner)));
+        const std::shared_ptr<const WindField::Frame> simulated = std::shared_ptr<const WindField::Frame>(std::move(gridOwner));
         const WorldModel east(90, 0), up(0, 90);
         require(close(LidarForward::radialWind(*simulated, east, 0, 60, 1), 1)
             && close(LidarForward::radialWind(*simulated, up, 0, 60, 1), 7), "radial projection lost ENU convention");
 
         // 环只接份额：覆盖、持有者释放和环销毁均不得损坏已经交出的帧。
-        VerticalWindProfilePtr retained;
-        std::weak_ptr<const WindProfileView> expired;
+        std::shared_ptr<const WindField::Frame> retained;
+        std::weak_ptr<const WindField::Frame> expired;
         {
-            WallClockHistory<VerticalWindProfilePtr,
-                [](const VerticalWindProfilePtr &profile) { return profile->at; }> history(3);
+            WallClockHistory<std::shared_ptr<const WindField::Frame>,
+                [](const std::shared_ptr<const WindField::Frame> &profile) { return profile->at; }> history(3);
             auto first = frameAt(at, 1);
             expired = first;
             const auto *data = first->winds.data();

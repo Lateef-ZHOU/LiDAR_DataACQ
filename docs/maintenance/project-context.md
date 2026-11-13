@@ -1,3 +1,7 @@
+## 2026-11-14 风廓线传输现状
+
+WindProfile::Calc 产出的具体 VerticalWindProfileUnit<Spec> 以只读共享份额经 DAQDevice::Profiles、官邸 profilesReady、QML 送达 WindBarbItem<Frame>。元组是通道份额的集合，不另持数据；图表只取本通道，保存线程接管相同帧。WindBarbChart 按列借用时间、轴和数据完成绘制，借用不保活。仿真真值图直接接原 WindField::Frame。WindProfileView、shareWindProfile、VerticalWindProfilePtr 已从生产链删除。四束历史与算法不变，JSON 通道名称/高度轴/方向/水平和垂直风速保持。
+
 ## 2026-11-13 对象分类与跨库大数组传输（用户定）
 
 Algorithm 的 ObjectPolicy.h 提供 DISABLE_COPY、DISABLE_MOVE、DISABLE_COPY_MOVE 和 ValueObject / StationaryObject。concept 只检查操作能力，不验证函数体或 = default；值类型允许必要的带参构造，移动可退化为复制。数学小值、配置值保持可复制；拟合实例、只读风廓线视图及大数组对象禁止复制/移动。

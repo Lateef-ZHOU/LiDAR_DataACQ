@@ -1,3 +1,7 @@
+## 2026-11-14 风廓线原帧直传（用户定）
+
+DAQ、绘图和保存直接传递 shared_ptr<const VerticalWindProfileUnit<Spec>>，删除 WindProfileView/shareWindProfile，不新增数据包装。具体通道元组与 Qt 信号登记留在官邸；每张风羽图只保留自己通道的原帧，临时 span 不跨历史修改保存。仿真真值直接传 WindField::Frame。四束历史、反演算法、缺测与静风、保存格式、重试及取消链保持。此前绘图边界包装视图的停点由本条取代。本轮仅本地，不推送。
+
 ## 2026-11-13 仿真直接持有风场帧（用户定）
 
 SimSceneStamp 与 SimSamplingInput 直接持有 shared_ptr<const WindField::Frame>，复用原帧网格检查和 windAt；场景历史和在途采样通过共享份额保活，不复制风矢量。只有真值绘图通知在现有边界创建 WindProfileView；重复发布保留同一时间与数组，不要求视图对象地址相同。DAQ、绘图、保存边界下一步再整理，四束历史、合成与反演算法、随机序列保持。本轮不推送。

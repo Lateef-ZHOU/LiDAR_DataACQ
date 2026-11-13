@@ -735,7 +735,7 @@ Q_SIGNALS:
     void lockChanged(HandleCore::ResourcePhase) override;
     void spectrumReady(int, const LinearSpectrumPtr &) override;
     void radialReady(int, const LinearSeriesPtr &, const LinearSeriesPtr &) override;
-    void profileReady(int, VerticalWindProfilePtr) override;
+    void profilesReady(const Profiles &) override;
 private:
     void PreDestruction() noexcept final
     {

@@ -1,3 +1,5 @@
+> 历史原型：本目录保留早期接口快照，已不适配当前 DAQ 和风廓线接口，不作为当前构建/验证入口。2026-11-14 原帧直传改造使用 Algorithm、TaskCore、ChartCore、各采集卡的独立测试，以及主程序 tests/laser-assembly.cpp、tests/wind-profile/probe.cpp 覆盖；不为本原型恢复旧视图或兼容接口。下文结果均为当时记录。
+
 # Surface 主程序 Direct3D 探针
 
 
