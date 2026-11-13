@@ -11,8 +11,8 @@ find_package(OpenMP REQUIRED)
 set(HANDLECORE_WITH_SERIAL ON)
 set(HANDLECORE_WITH_PCAP ON)
 include("${REPO}/cmake/HandleDependency.cmake")
-set(TASKCORE_WITH_QML ON)
-set(TASKCORE_WITH_PCAP_FORMS ON)
+set(FAMILYCORE_WITH_QML ON)
+set(FAMILYCORE_WITH_PCAP_FORMS ON)
 include("${REPO}/cmake/CoreModules.cmake")
 include("${REPO}/cmake/UIModules.cmake")
 include("${REPO}/cmake/Residences.cmake")
@@ -33,5 +33,5 @@ qt_add_resources(sim_surface_probe controls PREFIX / BASE "${REPO}/src"
 target_include_directories(sim_surface_probe PRIVATE "${REPO}/include")
 target_compile_definitions(sim_surface_probe PRIVATE QT_NO_KEYWORDS NOMINMAX)
 target_compile_options(sim_surface_probe PRIVATE /W4 /utf-8 /external:W0 /MP4)
-target_link_libraries(sim_surface_probe PRIVATE Lidar::TaskCore Lidar::Serial Qt6::Quick Qt6::GuiPrivate Qt6::Test
+target_link_libraries(sim_surface_probe PRIVATE Lidar::FamilyCore Lidar::Serial Qt6::Quick Qt6::GuiPrivate Qt6::Test
     Lidar::Pcap Lidar::SimGimbal Lidar::SimCard OpenMP::OpenMP_CXX)

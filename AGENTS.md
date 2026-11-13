@@ -24,6 +24,7 @@
 - 网口端点：Windows 192.168.100.200 ↔ 板端 192.168.100.100；CDL5 UDP 55200、激光 55100、温控 55300。界面只选网卡，不要求给系统网卡配置这些 IP；对端 MAC 由 ARP 学习。
 
 **依赖与构建入口**
+- 2026-11-14 本地未发布：TaskCore 本地更名 FamilyCore，DeviceCoro.h 下移 DeviceCore；本地构建使用 FETCHCONTENT_SOURCE_DIR_LIDAR_FAMILYCORE。GitHub 改名与固定提交更新待发布，远端地址暂沿用 TaskCore.git。
 - 2026-11-13 本地未发布：Algorithm 已定义 ValueObject / StationaryObject 及复制/移动禁令宏；固定数据帧、旧 LinearArray/LinearArray2D、风场帧和墙钟历史禁止复制/移动。TaskCore、绘图库及各采集卡统一用只读共享数组份额交接，QML 保活同一帧；重建历史替换所有者指针。原 build 使用相邻源码覆盖验证，远端固定版本未更新；说明与验证见维护操作本日条目。
 - 版本入口：`cmake/HandleDependency.cmake`、`ModuleDependencies.cmake`、`ResidenceDependencies.cmake`；清单和职责见 [modules/README.md](modules/README.md)。
 - 原 `build/` 于 2026-11-12 清除全部自有依赖的相邻源码覆盖，18 项按 GitHub 地址和完整提交固定检出；保留本机 Boost 第三方缓存。DeviceCore `2686df4`、TaskCore `6433d81` 及必要的 Algorithm、官邸配套提交已推送，具体版本见模块清单。运行 `build/run_LiDAR_DataACQ.cmd`（指向 `build/Release/LiDAR_DataACQ.exe`），仍原地更新这一入口，不另建版本目录或启动脚本（2026-10-29 用户定）；本轮不发新 Release。
@@ -38,7 +39,7 @@
 
 ## 架构要点
 
-- 分层：Handle（传输与协议，HandleCore）→ Device（锁、运行槽、看门狗，DeviceCore）→ 设备族 GMB/DAQ（TaskCore）→ 具体官邸（各设备仓库）；任务以协程编排（TaskCore + 三个任务仓库）。UICore 管公共界面，ChartCore 管绘图，Algorithm 管几何与风反演。
+- 分层：Handle（传输与协议，HandleCore）→ Device（锁、运行槽、看门狗，DeviceCore）→ 设备族 GMB/DAQ（FamilyCore）→ 具体官邸（各设备仓库）；任务以协程编排（DeviceCore 协程 + FamilyCore 参考业务 + 三个任务仓库）。UICore 管公共界面，ChartCore 管绘图，Algorithm 管几何与风反演。
 - 唯一 QObject 来自 Handle；Device 继承具体 Handle 与纯 C++ DeviceBase，直接实现 `onData`。官邸 QML 页通过 attached 属性唯一创建并拥有 final 后端；不设中央工厂或 Hub。
 - 云台族（2026-11-09）：末端官邸直接继承 `GMBDevice<HandleT, CollectorT>`，后者经 `FamilyDevice` 同时继承 Device 与纯 C++ 的 `GMBFamily`（不得继承 QObject；族基继承 `FamilyBase<Request, CollectorBase>`，2026-11-10）；QML 中云台以 QtObject 持有，C++ 收 QObject* 交叉转换验族。协程按束保存 `GMBParameters`（目标、停稳、速度），官邸 `paramsFor` 是造出参数的唯一入口（以 *this 出示通行证，2026-11-11），族口 `begin` 将请求交给 Device::start，由 Device 以参数构造 Collector。采集卡族同样直接继承（2026-11-09 第一步）：无处理线程，官邸 Collector 自己持有原始帧缓冲与凑帧状态，族层只认 `assemble(字节, 时刻)`：未凑齐返回空，凑齐那一口解析出通道（构造即算径向风/CNR），settled 当且仅当已返回通道（2026-11-10），族层在主线程发显示信号、提交独立线程保存并反演风廓线；等间隔位置 + 数值统一用 Algorithm 的 `LinearArray<T>`（径向风、CNR、风廓线；第 0 门在 0 m）与 `LinearArray2D<T>`（功率谱：行轴斜距、列轴频率），2026-11-10；请求为按值参数 `DAQParameters`（累积时间、朝向、落盘根、会话、同步位，2026-11-10 并入原 DAQContext），同样只能由官邸 `paramsFor` 造出（越界拒绝），型号收集器以参数公开构造。
 - 连接阶段统一为 `ResourcePhase`：主动 close 在所属线程促断前同步发 `AboutToRelease`，供收尾发送、撤单、释锁（激光关光也挂在这里）；`Acquired`/`Released` 只用于回读事实，自动重连不发 `AboutToRelease`。

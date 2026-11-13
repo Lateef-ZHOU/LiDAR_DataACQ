@@ -36,7 +36,7 @@ Copy-Item $exe $Out
 $log = "$Out\..\windeployqt.log"
 # 经 cmd 跑：它往 stderr 写的提示（如 dxcompiler.dll 找不到）在 PowerShell 5.1 里会被当成错误记录
 $qmlImportRoots = @("$BuildDir\modules\UICore", "$BuildDir\modules\ChartCore",
-                    "$BuildDir\modules\TaskCore\optional\qml")
+                    "$BuildDir\modules\FamilyCore\optional\qml")
 foreach ($residence in @('SqafDevice', 'McztDevice', 'SimGimbalDevice', 'HfnlDevice',
                           'LidarQDevice', 'SimCardDevice', 'FixedTask', 'CycleTask', 'SnakeTask', 'RayshiningDevice', 'cdl5Device', 'TCM232Device')) {
     $qmlImportRoots += "$BuildDir\residences\$residence"

@@ -1,3 +1,9 @@
+## 2026-11-14：DeviceCore 与 FamilyCore 边界（用户定）
+
+DeviceCoro.h 已从原 TaskCore 移入 DeviceCore；协程、锁请求、等待器只依赖 DeviceBase/RunBase，通过 AwaitableDevice 检查 begin/stop 与请求/结果类型，不反向依赖设备族或算法。FamilyBase/FamilyLike、GMB/DAQ 族及保存、可选任务参考业务和 QML 保留在原仓库，该仓库本地改名 FamilyCore，主目标 Lidar::FamilyCore，开关 FAMILYCORE_WITH_*，FetchContent 名 lidar_familycore。TaskSupport/TaskUI 保留用途对应名称。
+
+所有本地消费方已接新名称，运行与取消链未改。本轮不推送：GitHub 仓库及旧固定提交尚未更新，远端仍为 TaskCore.git；联调必须使用配套本地源码覆盖。下方历史记录保留当时名称。
+
 ## 2026-11-14：删除 WindField.h（用户定）
 
 仿真真值统一为 `VerticalWindProfileUnit<SimCardChannelSpec>`，使用 450 层、0 m 起点、60 m 间距及 90° 高度角，保持原真值高度网格。帧在最终地址填充后发布只读共享份额，场景历史、在途采样与真值图共用原数组；不新增包装层。`WindField.h` 与其动态 `Frame`、工厂入口删除。

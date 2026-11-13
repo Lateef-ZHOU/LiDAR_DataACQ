@@ -1,5 +1,7 @@
 # 模块与官邸
 
+2026-11-14 本地更名：TaskCore → FamilyCore，DeviceCoro.h 下移 DeviceCore。当前使用相邻源码覆盖，新的主目标为 `Lidar::FamilyCore`，覆盖变量为 `FETCHCONTENT_SOURCE_DIR_LIDAR_FAMILYCORE`。远端仓库尚未改名或推送，Git URL 与旧固定提交暂保留；以下历史发布记录不代表本轮远端已更新。
+
 2026-11-12 依赖发布：DeviceCore 固定为 `2686df4ad1da92fcc4b4bde582cbeffc46a30040`，TaskCore 固定为 `6433d81c793cee227adce7ca2e355197e4965202`，这几轮整理已推送 GitHub。主程序所需的 Algorithm 和十个设备、任务仓库配套提交也已推送；下表全部使用远端地址及完整提交号。原 `build/` 已清除自有依赖的相邻源码覆盖，18 项远端检出均与声明一致；构建与验证证据见维护操作。此前手动运动切换与收包线程耗时两项待办保持，不发新 Release。
 
 2026-11-09 DAQ 族第二步（已推送 master，2026-11-09）：DeviceCore `6196f25`、TaskCore `5748915`、cdl5Device `c3f4882`、HfnlDevice `a7eb3ca`、LidarQDevice `b525a49`、SimCardDevice `27a33e3`——DAQ 请求改为 DAQParameters，型号 create 造完整收集器，删除 collectorFor、只读原型与 Device 旧 start 重载。
@@ -19,14 +21,14 @@ Windows 2.3.0 发布使用下表的 GitHub 固定提交。TCM232Device 公开仓
 | 仓库/目标 | 内容 |
 |---|---|
 | HandleCore / `Lidar::HandleCore` | 线程、连接、通用收发；Serial、Pcap 默认关闭，按需启用 |
-| DeviceCore / `Lidar::DeviceCore` | Device、Collector、DeviceLock、原子运行槽 |
-| TaskCore / `Lidar::TaskCore` | 协程/等待器、GMB/DAQ 族能力、收集契约与 AcqSaver；核心仅 Qt Core |
-| TaskCore 可选目标 | `TaskSupport` 任务业务，`TaskUI` 参考分区/预览，`PcapForms` 网口输入适配；均默认关闭 |
+| DeviceCore / `Lidar::DeviceCore` | Device、Collector、DeviceLock、原子运行槽、协程与等待器 |
+| FamilyCore / `Lidar::FamilyCore` | GMB/DAQ 族能力、收集契约与 AcqSaver；核心仅 Qt Core |
+| FamilyCore 可选目标 | `TaskSupport` 任务业务，`TaskUI` 参考分区/预览，`PcapForms` 网口输入适配；均默认关闭 |
 | UICore / `Lidar::UICore` | 基础控件、Section、ModulePage、WorkbenchWindow；登记 HandleCore 的 ResourcePhase 原枚举，不认识具体设备/任务 |
 | ChartCore / `Lidar::ChartCore` | 2D/Surface 绘制器、QML 图窗、绘图参数与值类型 QML 适配 |
 | Algorithm / `Lidar::Algorithm` | 几何、风廓线、风场、谱数学；不依赖设备或 QML |
 
-模块归属不改变运行时所有权：族基定义标准能力，官邸实例持有自身状态。TaskCore 不实现三个固定编排。
+模块归属不改变运行时所有权：族基定义标准能力，官邸实例持有自身状态。FamilyCore 不实现三个固定编排。
 
 ## 官邸清单
 
@@ -54,7 +56,7 @@ Windows 2.3.0 发布使用下表的 GitHub 固定提交。TCM232Device 公开仓
 - `include/Workbench.h` 只持引擎；`Workbench.qml` 当前声明铭辰转台、CDL5、温控网口、激光网口及三个任务。任务仅登记铭辰转台和 CDL5。三个任务接收同一份族引用，页面继续常驻；恢复其他设备时只在此重新声明并接回相应名单。
 - `cmake/HandleDependency.cmake`、`ModuleDependencies.cmake`、`ResidenceDependencies.cmake` 为版本入口。Windows 2.3.0 的 18 项自有依赖均从 GitHub 按表中完整提交构建，发布构建不使用源码覆盖。CDL5 桌面模块不需要 DmaProxy 内核接口目录。
 - `Residences.cmake` 保留各官邸目标及导入路径，包含温控；`ImportResidences.cpp` 导入对应静态插件。CDL5 只开启桌面 UDP 模块，明确关闭 DMA；Windows 构建不引入 DMA 驱动或寄存器映射。链接库不意味着创建设备实例。`lidar_link_ui` 与 `lidar_link_residences` 仅负责链接，不持有业务对象。
-- 多官邸并用时，先开启所需 HandleCore/TaskCore 可选项，再配置共享库。每仓独立构建也会启用自身必需模块；发现已创建目标但缺必要模块会明确报错。
+- 多官邸并用时，先开启所需 HandleCore/FamilyCore 可选项，再配置共享库。每仓独立构建也会启用自身必需模块；发现已创建目标但缺必要模块会明确报错。
 - Collector/协议专项通过 `ResidenceHeaders.cmake` 读取同一固定版本的头文件，不配置官邸 GUI；无额外版本表。
 - 部署扫描包含各官邸及三个共享 QML 模块的导入路径，继续收齐 QtQuick.Dialogs 等间接依赖。Qt 样式仍由应用入口提供。
 
@@ -71,7 +73,7 @@ CDL5 是完整 DAQ 族成员，沿用 Collector、锁、重试、消费和取消
 | [DeviceCore](https://github.com/Lateef-ZHOU/DeviceCore) | `e5ede7d1ed820b8a4a3abe7b52b08ae2931e1de6` |
 | [UICore](https://github.com/Lateef-ZHOU/UICore) | `ac88c0c9fd037f2e2a62c62d033b05cf1814adfa` |
 | [ChartCore](https://github.com/Lateef-ZHOU/ChartCore) | `903d72c4448eb0999d9da9c9c6d49a8206ca8b48` |
-| [TaskCore](https://github.com/Lateef-ZHOU/TaskCore) | `8e0b9e1781960df0d25748ef4838f5b47e763d90` |
+| [FamilyCore](https://github.com/Lateef-ZHOU/FamilyCore) | `8e0b9e1781960df0d25748ef4838f5b47e763d90` |
 
 现行值以对应 CMake 声明为准。各库的许可与验证入口以对应仓库为准。Qt 由消费环境提供，官邸界面基线为 Qt 6.11.2；硬件官邸的 Windows CI 使用显式启用的预装依赖 runner，不自动安装/分发 Npcap。
 
@@ -99,7 +101,7 @@ CDL5 是完整 DAQ 族成员，沿用 Collector、锁、重试、消费和取消
 
 每个页面独持同类型 attached 后端，没有第二套 C++ 模式、分支或复制实现。simonly 固定一台云台和一张卡，任务始终保存当前工作目录，不提供单卡试采、设备选择、保存开关或目录选择；保留累积、停稳及全部风场。配置应用和完整场景快照之后才连接，设备就绪后才开始命令行任务。无窗口保留 QML 历史源、不绘制，系统信号沿原取消链退出，不等待保存排空。
 
-TaskCore 可选 TaskUI 提供 SimOnlyTaskModule/SimOnlyTaskRunSection 参考分区；三个计划与独立协程仍各归其官邸。SimCard 的两套入口共用字段和图窗；WindFieldSource 按实际类型暴露只读属性，仍由具体设备按值持有。旧 sim-ui 和 Docker 交付包保留原版，不再作为后续仿真功能的同步分支。
+FamilyCore 可选 TaskUI 提供 SimOnlyTaskModule/SimOnlyTaskRunSection 参考分区；三个计划与独立协程仍各归其官邸。SimCard 的两套入口共用字段和图窗；WindFieldSource 按实际类型暴露只读属性，仍由具体设备按值持有。旧 sim-ui 和 Docker 交付包保留原版，不再作为后续仿真功能的同步分支。
 
 2026-10-31 地址对照后发布：激光器与 CDL5 已恢复 GitHub HTTPS 固定提交；激光器端点同为 Windows 192.168.100.200 ↔ 板端 192.168.100.100（55100），不要求给系统网卡配置这些地址。主程序不新增临时长度日志或改变接收逻辑。
 
@@ -112,7 +114,7 @@ TaskCore 可选 TaskUI 提供 SimOnlyTaskModule/SimOnlyTaskRunSection 参考分�
 2026-11-05 多行正文与任务预览整理：本轮固定以下本地提交，继续源码覆盖，尚未推送；温控仍通过相邻仓库直接接入。其余官邸未修改业务或单独升级。
 
 - UICore: `c8e481a3cefa34751142c098b5e8653294880791`
-- TaskCore: `45722da20a7667b895a84bf59e9176e39f3802ee`
+- FamilyCore: `45722da20a7667b895a84bf59e9176e39f3802ee`
 - SimCardDevice: `09ee582dd9dcac24b87b03b45db6551c219061c9`
 - cdl5Device: `fd2a475fa26c207c07439c2b33ebdb2105ff7b88`
 - TCM232Device: `68426aeaa8aea1339114c5b0b92843f86b413f32`
@@ -151,10 +153,10 @@ cdl5Device、HfnlDevice、LidarQDevice、SimCardDevice 已推送 GitHub master�
 
 本轮公共库固定版本：
 - DeviceCore: `8786616ecd9170b8f2e293d77f542c6ac6faf8da`（已推送 master，2026-11-09）
-- TaskCore: `21214a4e639e213e99d678265628e1c89b98aab3`（已推送 master，2026-11-09）
+- FamilyCore: `21214a4e639e213e99d678265628e1c89b98aab3`（已推送 master，2026-11-09）
 - UICore: `e776364c10a6780fc94beea3cd0e27dc106c3ffe`（已推送 master，2026-11-09）
 
-2026-11-04 身份与占用查询整理：本地固定 DeviceCore 2b59a96、TaskCore eb5c41c、UICore 9769fdc，各设备见上表。使用相邻源码覆盖，尚未推送，不代表远端可拉取本轮提交。
+2026-11-04 身份与占用查询整理：本地固定 DeviceCore 2b59a96、FamilyCore eb5c41c、UICore 9769fdc，各设备见上表。使用相邻源码覆盖，尚未推送，不代表远端可拉取本轮提交。
 
 2026-11-04 tryLock 简化：DeviceCore 固定为本地 81ad5d8be58d920f506e16084c66b94604b91939，验锁及通知语义不变，未推送。
 
@@ -183,7 +185,7 @@ cdl5Device、HfnlDevice、LidarQDevice、SimCardDevice 已推送 GitHub master�
 | TCM232Device | `2e6e1cf661120f2be154341bd69b87dadae430d8` |
 | SimGimbalDevice | `c2dbc30aa9f539e197a3828e576a8a877c91766a` |
 | SimCardDevice | `596728bd8accf02c6502ca1aaab4aaf653706d09` |
-| TaskCore | `a2c4bf2d0f8c03d33063dca6fa2c8a3c921b08df` |
+| FamilyCore | `a2c4bf2d0f8c03d33063dca6fa2c8a3c921b08df` |
 | FixedTask | `3fe1f03c254922c3a4e779cb37e977e15155e310` |
 | CycleTask | `9508d46b817ac2f59836cc54c96657ba5eaff18e` |
 | SnakeTask | `fdec5faf93702b6a4b75265290f7384864161827` |
@@ -195,7 +197,7 @@ cdl5Device、HfnlDevice、LidarQDevice、SimCardDevice 已推送 GitHub master�
 UICore 提供 DoubleButtonRow，官邸与族级参考页面用两个 Qt Action 提交动作，统一等宽、8 像素间距和整行铺满。所有设备的串口/网口/仿真连接对，以及激光控制、单卡与任务启停已接入；无通信、队列、锁或设备状态改动。主程序沿用本地源码覆盖，固定版本如下，尚未推送：
 
 - UICore: `a132e190914807abe8175413bca4240440e2f9ba`
-- TaskCore: `c86f5a3550303736426b0f75c31293e82eaa6698`
+- FamilyCore: `c86f5a3550303736426b0f75c31293e82eaa6698`
 - cdl5Device: `4b8cddb8b81d52fbbb433ca3c22189f658b58718`
 - HfnlDevice: `92ce18c6cdae2ac6d0a53ff338773225e98ccfe2`
 - McztDevice: `f541c6005b0f79728af82faf8abfb8c4dea2ff3f`
@@ -209,7 +211,7 @@ UICore 提供 DoubleButtonRow，官邸与族级参考页面用两个 Qt Action �
 2026-11-05 滑块、路径与输入宽度整理：以下为最新本地固定版本，继续源码覆盖，未推送。
 
 - UICore: `daec2c3bae59fe8e839698b477f40dc3935af059`
-- TaskCore: `210f54f8b6d97e4485a17d207b6c067ad527afa3`
+- FamilyCore: `210f54f8b6d97e4485a17d207b6c067ad527afa3`
 - SqafDevice: `37bb19b73ddb2cf2c9ae0d229f0335ba49cce9bb`
 2026-11-05 空分组标题、功率谱控制区与转台图例整理：最新本地固定版本如下，沿用源码覆盖，未推送、未验证远端拉取。
 
@@ -222,14 +224,14 @@ UICore 提供 DoubleButtonRow，官邸与族级参考页面用两个 Qt Action �
 2026-11-05 本机路径和逐门悬停修正：以下为最新本地固定版本，继续相邻源码覆盖，未推送。
 - UICore: 7ea12f19dacbe9f3e56bf2a2f35e47d1e32eaff4
 - ChartCore: bd40d570560ff25941acc213e4f72f9241b454e4
-- TaskCore: ea84add791e95b7b4008393946efe3c07ce1df2d
+- FamilyCore: ea84add791e95b7b4008393946efe3c07ce1df2d
 - cdl5Device: b76362c13360fa2bbbf0e9edfd1148b13b83b95d
 
-2026-11-05 编辑完成提交：TaskCore 固定本地版本 cbda3b88fb34848a898c654b54ec8adefdb3a9f7，继续相邻源码覆盖，未推送。
+2026-11-05 编辑完成提交：FamilyCore 固定本地版本 cbda3b88fb34848a898c654b54ec8adefdb3a9f7，继续相邻源码覆盖，未推送。
 
 2026-11-05 连接间距、1秒默认累积与CDL5提示清理：以下固定为最新本地提交，继续相邻源码覆盖，未推送、未验证远端拉取。
 - UICore: 010dcf57fc28b3e585dd980d164a257a316f965b
-- TaskCore: 41c4e717f9fe34d5198accd170fe222101ed3a68
+- FamilyCore: 41c4e717f9fe34d5198accd170fe222101ed3a68
 - SqafDevice: 3712b5aa6695aea9ff17c4404d653dcb751eb180
 - LidarQDevice: 3812076bd8d262e16eac9d70619a710fe9c1bad6
 - SimCardDevice: 1eb3eca58bbfe7a258add04865a8e7159ddb7cea
@@ -243,7 +245,7 @@ UICore 提供 DoubleButtonRow，官邸与族级参考页面用两个 Qt Action �
 
 2026-11-05 字段分类与设备持久化按钮：最新本地固定版本如下，继续相邻源码覆盖，未推送/未验证远端拉取；TCM232仍通过add_subdirectory接入。
 - UICore: 60b8a34f4e91119204b035e2977f62bc2073b5e6
-- TaskCore: bf35090452fe27bd6226bdcacad282f54c5b5544
+- FamilyCore: bf35090452fe27bd6226bdcacad282f54c5b5544
 - RayshiningDevice: ed7a99c75d9c4a95e3285fd8191ec2ecf37e5c4e
 - TCM232Device: 7cb72f3d8df13d66e4105fec71def4cc09cc72bb
 
@@ -253,4 +255,4 @@ UICore 提供 DoubleButtonRow，官邸与族级参考页面用两个 Qt Action �
 
 2026-11-05 输出开关按钮纵排：TCM232Device本地提交4241178dc6eb8ae395ca98072131bc4b3170052c，沿用相邻源码接入，未推送。
 
-2026-11-05 表单公共控件接入：UICore ac88c0c9fd037f2e2a62c62d033b05cf1814adfa；TaskCore f6519d8585e5aca8bfd969a034aadac6e8e432f2；RayshiningDevice d0b3433ef0e29789e7a06d8edc94ceff19fb66a8；TCM232Device 2df79f34515a3dfb6dc63c2ed3715c788507a3db。前三项更新固定依赖，TCM继续相邻源码接入；本地源码覆盖构建，尚未推送，不代表远端拉取验证。
+2026-11-05 表单公共控件接入：UICore ac88c0c9fd037f2e2a62c62d033b05cf1814adfa；FamilyCore f6519d8585e5aca8bfd969a034aadac6e8e432f2；RayshiningDevice d0b3433ef0e29789e7a06d8edc94ceff19fb66a8；TCM232Device 2df79f34515a3dfb6dc63c2ed3715c788507a3db。前三项更新固定依赖，TCM继续相邻源码接入；本地源码覆盖构建，尚未推送，不代表远端拉取验证。

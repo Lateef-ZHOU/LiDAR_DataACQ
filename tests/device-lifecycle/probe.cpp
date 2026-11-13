@@ -618,7 +618,8 @@ void liveDevices()
         gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
         require(spinUntil([&] {
             const auto now = std::chrono::system_clock::now();
-            return bool(history.worldHistory(now, now));
+            // 当前时刻通常晚于最后一个样本；查询实际相交的历史窗口。
+            return bool(history.worldHistory(now - std::chrono::seconds(1), now));
         }), "no virtual gimbal data");
         card.open();
         require(spinUntil([&] { return card.device().isOpen(); }), "virtual card did not connect");
@@ -714,7 +715,7 @@ struct FrameAudit
 };
 using ConsumeAudit = FrameAudit<RoutingCollector>;
 // 机制专项的观测型号：直接继承族模板；为审计设备层的完成次序，覆写 onConsume 换下族层消费（显示、落盘、
-// 风廓线由 TaskCore 的 processing_contract 覆盖）。完成帧在主线程先入账、再发 submitted。
+// 风廓线由 FamilyCore 的 processing_contract 覆盖）。完成帧在主线程先入账、再发 submitted。
 class RoutingDAQ final : public DAQDevice<ProbeHandle, RoutingCollector>
 {
     Q_OBJECT
@@ -939,7 +940,8 @@ void borrowedDeviceDestruction()
         card->open();
         require(spinUntil([&] {
             const auto now = std::chrono::system_clock::now();
-            return card->device().isOpen() && bool(history.worldHistory(now, now));
+            return card->device().isOpen()
+                && bool(history.worldHistory(now - std::chrono::seconds(1), now));
         }), "device destruction fixtures did not connect");
         require(task.start(mountIdentity, {cardIdentity}, {17.0}, 60.0, 1, 2, false, {}, 0, 0) && task.running(), "device destruction task did not start");
         if (removeGimbal)

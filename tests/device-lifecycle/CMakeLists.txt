@@ -12,8 +12,8 @@ find_package(OpenMP REQUIRED)
 set(HANDLECORE_WITH_SERIAL ON)
 set(HANDLECORE_WITH_PCAP ON)
 include("${REPO}/cmake/HandleDependency.cmake")
-set(TASKCORE_WITH_QML ON)
-set(TASKCORE_WITH_PCAP_FORMS ON)
+set(FAMILYCORE_WITH_QML ON)
+set(FAMILYCORE_WITH_PCAP_FORMS ON)
 include("${REPO}/cmake/CoreModules.cmake")
 include("${REPO}/cmake/UIModules.cmake")
 include("${REPO}/cmake/Residences.cmake")
@@ -24,7 +24,7 @@ lidar_link_residences(device_lifecycle_probe)
 target_include_directories(device_lifecycle_probe PRIVATE "${REPO}/include")
 target_compile_definitions(device_lifecycle_probe PRIVATE QT_NO_KEYWORDS NOMINMAX)
 target_compile_options(device_lifecycle_probe PRIVATE /W4 /WX /utf-8 /external:W0 /MP4)
-target_link_libraries(device_lifecycle_probe PRIVATE Lidar::ChartCore Lidar::TaskCore Lidar::Serial Qt6::Quick Qt6::GuiPrivate Qt6::Test
+target_link_libraries(device_lifecycle_probe PRIVATE Lidar::ChartCore Lidar::FamilyCore Lidar::Serial Qt6::Quick Qt6::GuiPrivate Qt6::Test
     Lidar::Pcap Lidar::SimGimbal Lidar::SimCard OpenMP::OpenMP_CXX)
 # 显式构建这两个目标应失败：分别验证测试夹具缺少必填构造参数、GMB 派生类未实现全部纯虚接口。
 foreach(hook IN ITEMS arguments decode)
@@ -34,7 +34,7 @@ foreach(hook IN ITEMS arguments decode)
     target_include_directories(reject_missing_${hook} PRIVATE "${REPO}/include"
          )
     target_compile_options(reject_missing_${hook} PRIVATE /W4 /WX /utf-8 /external:W0 /MP4)
-    target_link_libraries(reject_missing_${hook} PRIVATE ${LIDAR_RESIDENCE_TARGETS} Lidar::ChartCore Lidar::TaskCore Lidar::Serial Qt6::Quick Qt6::GuiPrivate Qt6::Test
+    target_link_libraries(reject_missing_${hook} PRIVATE ${LIDAR_RESIDENCE_TARGETS} Lidar::ChartCore Lidar::FamilyCore Lidar::Serial Qt6::Quick Qt6::GuiPrivate Qt6::Test
         Lidar::Pcap Lidar::SimGimbal Lidar::SimCard OpenMP::OpenMP_CXX)
 endforeach()
 enable_testing()

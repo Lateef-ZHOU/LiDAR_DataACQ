@@ -1,3 +1,15 @@
+## 2026-11-14：协程下移与 FamilyCore 本地更名（用户定）
+
+- DeviceCoro.h 整体迁入 DeviceCore；仅将等待器的 FamilyLike 约束改为自身实际消费的 AwaitableDevice 契约，删除 FamilyBase 头依赖。协程帧、完成回调、锁与取消逻辑未改。原 TaskCore 本地目录、CMake 主目标/选项和 FetchContent 名称改为 FamilyCore；设备族、保存、可选任务参考业务/UI 仍在本库，不新增仓库或运行时包装层。
+- DeviceCore/build-params：Windows/MSVC Release、公开头独立编译与 CTest 2/2 通过。独立测试不包含 FamilyCore/Algorithm，覆盖正常完成、外部撤锁、拒收、销毁后排队完成；配置拒绝向上层或 GUI/QML 反向依赖。
+- FamilyCore 新目录配置：build-core 纯业务构建/CTest 4/4；build-family 启用 QML 和网口表单，构建及公开头编译/CTest 5/5。验证 GMB/DAQ 族均符合 AwaitableDevice。
+- 主程序原 build 重新配置并完成 Release 构建；原启动入口仍指向 build/Release/LiDAR_DataACQ.exe。8 秒离屏存活检查通过、stderr 为空，随后仅终止该测试进程，不计作自然退出或实物验证。
+- build/virtual-lifecycle：首轮 7/8，综合项的两个旧夹具用 [now, now] 查询历史，与已有“必须和实际历史相交”语义冲突。仅改夹具为最近一秒窗口后，该项 1/1 通过；其余七项（含三个任务与等待器/取消/替换专项）在首轮全部通过。生产历史与采样语义不改。
+- simonly/build-gmb：重新配置和 Release 构建通过，CTest 10/10，包含三任务、采样、落盘及退出。仅调整源码依赖名称；未更新 Docker、镜像或既有交付包。
+- 主程序 all_qmllint 返回 0，日志为 build/family-qmllint.log；仍有既有 Qt.AlignTop 与模板派生设备到 QObject 的静态识别告警，不宣称零告警。实际 QML 测试和主程序冒烟通过。
+- DeviceCore 本地提交 0863713，FamilyCore 473ff99；消费方同步新名称并本地提交。GitHub 尚未改名或推送，原远端 URL TaskCore.git 和旧固定提交暂留；本轮验证均用配套相邻源码覆盖，不宣称远端干净拉取通过。
+- 证据：DeviceCore/build-params/coro-build.log、FamilyCore/build-{core,family}/family-build.log 和各 Testing/Temporary/LastTest.log；主程序 build/family-build.log、build/family-smoke.out/err/json、build/virtual-lifecycle/family-{test,recheck}.log；simonly/build-gmb/family-{build,test}.log。未执行 Linux、板端或硬件验证。不推送、不发 Release。
+
 ## 2026-11-14：仿真真值改用标准风廓线帧，删除 WindField（用户定）
 
 - 删除 Algorithm/include/WindField.h。SimCardDevice 的生成、场景历史、采样和真值绘图直接共享 VerticalWindProfileUnit<SimCardChannelSpec>；90° 高度角保留原 0 m 起点、60 m 步长和 450 层真值网格。匀强/线性剪切生成并入 WindFieldSource，网格检查与 ENU 插值进入 WindProfile.h。固定累积窗口、请求号、随机序列、四束历史、反演和保存格式未改。

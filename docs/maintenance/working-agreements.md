@@ -1,3 +1,7 @@
+## 2026-11-14：协程归 DeviceCore、设备族归 FamilyCore（用户定）
+
+DeviceCoro.h、RunAwaiter 迁入 DeviceCore，使用实际提交/撤单接口的编译期约束，不依赖 FamilyBase。原 TaskCore 更名 FamilyCore，族继承约束留在本层。可选任务参考业务和 UI 保留现有用途，不在本轮迁移。运行、重试、取消及保存行为不变。本轮仅本地验证，不推送或改名远端仓库。
+
 ## 2026-11-14：删除 WindField.h（用户定）
 
 仿真真值统一为 `VerticalWindProfileUnit<SimCardChannelSpec>`，使用 450 层、0 m 起点、60 m 间距及 90° 高度角，保持原真值高度网格。帧在最终地址填充后发布只读共享份额，场景历史、在途采样与真值图共用原数组；不新增包装层。`WindField.h` 与其动态 `Frame`、工厂入口删除。
