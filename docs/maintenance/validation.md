@@ -1,3 +1,11 @@
+## 2026-11-14：GMB 实测位形借用接口（用户定）
+
+- FamilyCore 的 GMBCollector::measured 改为 const & 限定、返回 const optional<PanTiltModel>&，const && 显式删除；普通及 const 右值均不能调用。借用不保活 Collector，收集期间不得与 feed 并发读；完成交付后可在结果份额保活范围内读取冻结结果。TaskBase 同步换算使用 const 引用，不复制关节存储。
+- 铭辰 McztConfig 的驻留注释纠正为出圈清空区间、再入圈重新计时。坐标换算、标定、驻留判据、重试和取消链不变。
+- FamilyCore/build-family 的 gmb_collector_contract Windows/MSVC Release 构建及 CTest 1/1 通过；新增左右值调用与精确返回类型断言、原槽借用验证，保留出圈再入圈、停止回报、重试及完成冻结检查。冻结测试比较独立的期望位形，避免改为引用后变成自身比较。
+- 主程序原 build Windows/MSVC Release 增量构建通过，日志未发现 C++ 编译警告或错误；原入口可执行文件已更新。8 秒离屏存活冒烟通过，stderr 为空，与前轮基线一致；随后仅终止本次测试进程，不计作自然退出、实物或 GPU 绘制验证。
+- 证据：FamilyCore/build-family/measured-borrow-build.log、Testing/Temporary/LastTest.log；主程序 build/measured-borrow-build.log、measured-borrow-smoke.{out,err,json}。保留本地源码覆盖及远端固定版本，仅本地提交，不推送、不发 Release。
+
 ## 2026-11-14：DAQ 算法头直接依赖清理（用户定）
 
 - FamilyCore 的 RadialWind.h、WindProfile.h 删除未直接使用的 ObjectPolicy.h，WindProfile.h 删除无用的 <utility>；DAQChannelSpec.h 继续自行包含对象约束。同步 FamilyCore README。
