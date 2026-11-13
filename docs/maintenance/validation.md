@@ -1,3 +1,10 @@
+## 2026-11-14：任务 QML 登记头包含整理（用户定）
+
+- FamilyCore/optional/qml/TaskQmlTypes.h 删除 DeviceBase.h、GMBFamily/GMBDevice.h、DAQFamily/DAQDevice.h 三条多余包含；ChartTypes.h 保留。同步 FamilyCore README，UICore 依赖拆分继续暂缓，算法和数据传输不变。
+- 主程序原 build Windows/MSVC Release 增量构建通过，包含 TaskUI 的 AUTOMOC、QML 类型登记与编译；未见 C++ 编译警告。沿用相邻源码覆盖和原启动入口，不更新远端固定版本。
+- 8 秒离屏冒烟通过，stderr 为空，与上一轮基线一致；随后仅终止该测试进程，不视为自然退出验证。证据：build/task-qml-includes-build.log、build/task-qml-includes-smoke.{out,err,json}。
+- 本轮仅本地提交，不推送、不发 Release；没有操作板卡或实物设备。
+
 ## 2026-11-14：FamilyCore 双入口一致性与归档验证指向（用户定）
 
 - FamilyModels 在 CMake 配置阶段比较库源码指纹（相对路径及 SHA256，覆盖公开头、可选模块和构建文件），完整入口复用同一检查；不同源码或缺少来源标记的目标立即拒绝。文档与测试不参与指纹，不依赖 Git。源码变化会触发增量重新配置；不同目录的相同源码可接入。依赖固定提交约定保持，不新增运行时状态。
