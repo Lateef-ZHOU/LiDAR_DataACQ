@@ -1,3 +1,10 @@
+## 2026-11-14：FamilyDevice 类型约束与回调契约（用户定）
+
+- FamilyDevice 模板入口要求 CollectorLike、Collector 派生自本族 CollectorBase、Params 与 Request 精确一致；删除构造体中的延后断言。补清 begin/stop 主线程调用、不泵事件、正常完成排队交付与撤单可同步交回空结果的契约。验锁、重试、取消链和运行状态未改。
+- FamilyCore/build-family 的 module_smoke（含合法接入、同参数异族、同族异请求、抽象与无关类型的编译期断言）、public_headers Windows/MSVC Release 构建通过，CTest module_smoke 1/1 通过。证据：family-contract-build.log、family-contract-test-rebuild.log、family-contract-test.log。配置仍有既有 Qt GuiPrivate 版本绑定提示。
+- 主程序原 build 的 Windows/MSVC Release 增量构建通过，日志未发现 C++ 编译警告或错误。8 秒离屏存活检查通过，stderr 只有既有 FT_New_Face 字体提示；与前轮空 stderr 不完全相同，没有新增类别的诊断或 QML 加载错误。仅终止本次测试进程，不计作自然退出、GPU 绘制或硬件验证。
+- 主程序证据：build/family-contract-build.log、family-contract-smoke.{out,err,json}。原入口仍指向已更新的 build/Release/LiDAR_DataACQ.exe；保留本地源码覆盖及远端固定版本，仅本地提交，不推送、不发 Release。
+
 ## 2026-11-14：GMB 标定与模型析构契约注释（用户定）
 
 - 纠正 GMBDevice 标定写入注释：空令牌仅在未被锁占用时放行，手动定位存在 run 不构成拒绝条件。GimbalModel 的受保护、非虚析构说明删除与 GMBFamily 的过时类比。同步 FamilyCore README。
