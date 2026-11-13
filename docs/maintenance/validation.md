@@ -1,3 +1,11 @@
+## 2026-11-13：风廓线高度接口整理（用户定）
+
+- Algorithm：删除 VerticalWindProfileUnit::heightAt；测试直接验证高度起点 15 m、步进 7.5 m。构造函数按 Spec 默认构造补条件 noexcept，编译期同时验证不抛异常和可能抛异常的规格；清理 DAQChannelSpec.h 无用的 <utility>，测试显式包含自身所需的该头。
+- 数据布局、四束历史和算法不变。Windows/MSVC Release：Algorithm build-1110 增量构建及公开头独立编译通过，CTest 6/6；主程序 LiDAR_DataACQ、laser_assembly 增量构建通过，构建日志无编译器警告。
+- 主程序离屏存活 8 秒后仅终止本次测试进程；laser_assembly 自行正常退出，四设备、三任务及九图页装配通过，两份 stderr 为空。未验证实物、Linux 或主程序自然退出。
+- Algorithm 本地提交 9b65e74；主程序继续使用本地源码覆盖，原启动入口不变，未改远端固定版本，不推送、不发 Release。
+- 证据：Algorithm/build-1110/profile-interface-build.log、Testing/Temporary/LastTest.log；主程序 build/profile-interface-build.log、profile-interface-smoke.out/err、profile-interface-assembly.out/err。
+
 ## 2026-11-13：通道规格与行视图借用（用户定）
 
 - Algorithm：Spectrum::row 仅允许左值调用，const 右值重载删除；DAQChannelSpec 要求 default_initializable 且非 final。数据布局、四束历史和算法不变。
