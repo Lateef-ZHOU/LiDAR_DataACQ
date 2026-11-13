@@ -1,4 +1,4 @@
-#include "DAQCollector.h"
+#include "DAQFamily/DAQCollector.h"
 #include "HfnlRunSide.h"
 #include "LidarQRunSide.h"
 #include "SimCardRunSide.h"

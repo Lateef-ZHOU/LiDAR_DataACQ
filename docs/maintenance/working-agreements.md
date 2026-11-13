@@ -1,3 +1,7 @@
+## 2026-11-14：FamilyCore 头文件目录（用户定）
+
+FamilyCore/include 内按 DAQFamily、GMBFamily 分组，AcqSaver 归 DAQFamily，FamilyBase.h 留在公共根目录。消费方直接包含族目录下的头文件，不加旧路径兼容头或子目录搜索入口。只整理物理目录与引用，业务、重试和取消逻辑保持。
+
 ## 2026-11-14：协程归 DeviceCore、设备族归 FamilyCore（用户定）
 
 DeviceCoro.h、RunAwaiter 迁入 DeviceCore，使用实际提交/撤单接口的编译期约束，不依赖 FamilyBase。原 TaskCore 更名 FamilyCore，族继承约束留在本层。可选任务参考业务和 UI 保留现有用途，不在本轮迁移。运行、重试、取消及保存行为不变。本轮仅本地验证，不推送或改名远端仓库。

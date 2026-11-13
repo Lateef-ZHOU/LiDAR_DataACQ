@@ -1,3 +1,11 @@
+## 2026-11-14：FamilyCore 按设备族整理 include（用户定）
+
+- DAQDevice.h、DAQCollector.h、AcqSaver.h 移入 include/DAQFamily；GMBDevice.h、GMBCollector.h 移入 include/GMBFamily。FamilyBase.h 留在 include 根目录；不保留旧路径转发头，不添加兼容包含目录。
+- 同步 FamilyCore 的 CMake/AUTOMOC、可选任务与 QML 入口，以及七个官邸和主程序测试的包含路径。类型、运行、保存、重试与取消逻辑不变。
+- FamilyCore/build-family 重新配置、Windows/MSVC Release 构建和公开头独立编译通过，CTest 5/5 通过；主程序原 build Release 增量构建通过，沿用原启动入口。
+- 主程序两次离屏存活 8 秒通过，随后只终止各自测试进程，不计为自然退出验证。首次提示 Qt 默认字体目录不存在；指定 Windows 字体目录后仍有 FT_New_Face 字体提示，未发现 QML 加载错误。不把离屏存活检查计作实际图形或硬件验证。
+- 证据：FamilyCore/build-family/folders-{configure,build}.log、Testing/Temporary/LastTest.log；主程序 build/family-folders-build.log、family-folders-smoke{,-final}.{out,err,json}。本轮未运行 Linux、板端或全量 qmllint。仅本地提交，不推送、不发 Release。
+
 ## 2026-11-14：协程下移与 FamilyCore 本地更名（用户定）
 
 - DeviceCoro.h 整体迁入 DeviceCore；仅将等待器的 FamilyLike 约束改为自身实际消费的 AwaitableDevice 契约，删除 FamilyBase 头依赖。协程帧、完成回调、锁与取消逻辑未改。原 TaskCore 本地目录、CMake 主目标/选项和 FetchContent 名称改为 FamilyCore；设备族、保存、可选任务参考业务/UI 仍在本库，不新增仓库或运行时包装层。
