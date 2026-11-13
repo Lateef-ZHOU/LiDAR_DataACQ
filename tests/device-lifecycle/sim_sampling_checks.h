@@ -7,8 +7,7 @@
 inline SimSamplingInput samplingInput(RxTime begin)
 {
     LidarForward::Detector detector{2, 16, 0, 60, 1, -8, 10, 0.2, 500, 2, 1, 0, 65535};
-    auto profile = shareWindProfile(std::make_shared<const WindField::Frame>(
-        WindField::Frame{begin, LinearArray<std::optional<LinAlg::Vec3>>(0, 60, {LinAlg::Vec3{5, 0, 0}, LinAlg::Vec3{5, 0, 0}})}));
+    auto profile = shareWindProfile(std::make_shared<const WindField::Frame>(begin, 0, 60, std::vector<std::optional<LinAlg::Vec3>>{LinAlg::Vec3{5, 0, 0}, LinAlg::Vec3{5, 0, 0}}));
     return {{{begin, WorldModel(0, 0)}}, {{profile, {detector, 0, 10, 7}}}};
 }
 
@@ -50,8 +49,7 @@ inline void synthesisHistory()
     require(!dense.synthesize(1, begin, end, frequent).isEmpty(), "high-frequency angles rounded every subinterval to zero");
     require(missing.synthesize(1, begin, end, {}).isEmpty(), "missing history produced a spectrum");
     auto varying = stationary;
-    auto changedProfile = shareWindProfile(std::make_shared<const WindField::Frame>(
-        WindField::Frame{begin + std::chrono::milliseconds(500), LinearArray<std::optional<LinAlg::Vec3>>(0, 60, {LinAlg::Vec3{0, 5, 0}, LinAlg::Vec3{0, 5, 0}})}));
+    auto changedProfile = shareWindProfile(std::make_shared<const WindField::Frame>(begin + std::chrono::milliseconds(500), 0, 60, std::vector<std::optional<LinAlg::Vec3>>{LinAlg::Vec3{0, 5, 0}, LinAlg::Vec3{0, 5, 0}}));
     varying.scenes.push_back({changedProfile, stationary.scenes.front().settings});
     SimSpectrumGenerator fieldChange;
     require(fieldChange.synthesize(1, begin, end, varying) != base, "synthesis ignored wind history");

@@ -1,3 +1,14 @@
+## 2026-11-13：对象操作策略与旧数组跨库迁移（用户定）
+
+- Algorithm 新增 DISABLE_COPY / DISABLE_MOVE / DISABLE_COPY_MOVE、ValueObject / StationaryObject；concept 检查操作能力，不反射函数体或证明 default 写法。新旧大数组、风场帧和历史禁止复制移动，普通数学值接入编译期断言。
+- TaskCore、ChartCore、国实、国耀、仿真卡和 CDL5 的谱/径向风/CNR 传输同步改为只读共享份额；QML 元类型在边界登记。保存仍读取原字段，格式、算法、重试和取消行为不变。风廓线视图保活具体帧并借用数据，历史通过所有者指针替换。
+- Windows/MSVC Release：Algorithm build-1110 CTest 6/6；TaskCore build-params 5/5；ChartCore build-current 4/4；HfnlDevice build-daq 1/1；LidarQDevice build-daq 1/1；SimCardDevice build-params 2/2；cdl5Device build-1109 3/3；主程序 build-wind-history 1/1，共 23/23。各库公开头独立编译通过。新增验证覆盖禁复制/移动、排队消息和隐藏图页保活同一数据地址、替换后释放旧帧。
+- 主程序 LiDAR_DataACQ 与 laser_assembly Release 增量构建通过。原 build/Release/LiDAR_DataACQ.exe 离屏运行 8 秒存活后由测试终止；laser_assembly 8 秒自行正常退出，确认四设备、三任务、九个平铺图页和唯一后端；两者 stderr 均为空。主程序存活测试不证明自然退出或真实硬件采集。
+- all_qmllint 完成，退出码 0；19 条 Info（如未使用 import），零 Warning/Error。最终构建日志未出现编译器警告。
+- 本地配套提交：Algorithm cc89cc9、TaskCore 86d0672、ChartCore 1564eac、HfnlDevice c03c49a、LidarQDevice b49f9fe、SimCardDevice 4d8159e、cdl5Device 6998eb0。
+- 使用 build/CMakeCache.txt 的本地源码覆盖，原启动脚本及固定远端提交不变。旧 device-lifecycle、module-boundaries、sim-surface 原型仅适配源码，本轮未声明其完整构建通过；实际执行范围以上述测试为准。未验证 Linux、远端干净拉取或板卡，不推送、不发 Release。
+- 证据：各库构建目录 object-policy-*-build.log、Testing/Temporary/LastTest.log；主程序 build/object-policy-build.log、object-policy-smoke.out/err、object-policy-assembly.out/err。
+
 ## 2026-11-12 Vec3 缺测外置与数值运算（用户定）
 
 - Algorithm：Vec3 删除有效位、Empty 和 bool 转换；缺测由风廓线层的 optional<Vec3> 表达。补齐向量减法/取负与矩阵右数乘。

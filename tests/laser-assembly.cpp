@@ -94,9 +94,9 @@ int main(int argc, char **argv)
         auto *barbs = cdlPage->findChild<WindBarbItem *>(QString("barbsADC%1").arg(channel));
         if (!radial || !barbs || !radial->findChild<Wind2DItem *>("windSpeed")
             || !radial->findChild<Wind2DItem *>("cnr")) return 13;
-        const LinearArray<double> gates(Cdl5::RangeStartM, Cdl5::GateSpacingM[channel], std::vector<double>(Cdl5::Rows, 1));
+        const auto gates = std::make_shared<const LinearArray<double>>(Cdl5::RangeStartM, Cdl5::GateSpacingM[channel], std::vector<double>(Cdl5::Rows, 1));
         Q_EMIT cdl5->radialReady(channel, gates, gates);
-        const VerticalWindProfilePtr column = shareWindProfile(std::make_shared<const WindField::Frame>(WindField::Frame{std::chrono::system_clock::now(), LinearArray<std::optional<LinAlg::Vec3>>(0.0, 8.0, std::vector<std::optional<LinAlg::Vec3>>{LinAlg::Vec3{1,2,0},LinAlg::Vec3{3,4,0},LinAlg::Vec3{5,6,0}})}));
+        const VerticalWindProfilePtr column = shareWindProfile(std::make_shared<const WindField::Frame>(std::chrono::system_clock::now(), 0.0, 8.0, std::vector<std::optional<LinAlg::Vec3>>{LinAlg::Vec3{1,2,0},LinAlg::Vec3{3,4,0},LinAlg::Vec3{5,6,0}}));
         Q_EMIT cdl5->profileReady(channel, column);
         engine.collectGarbage();
         if (column.use_count() != 2) return 15; // 仅目标通道的常驻风羽历史保留这一列。
@@ -126,14 +126,14 @@ int main(int argc, char **argv)
              {"pa3Current", 1 + std::sin(x) * 0.3}, {"sdCurrent", 0.03 + std::sin(x) * 0.005},
              {"voltage", 24 + std::cos(x) * 0.1}, {"pztOffset", 2 + std::cos(x) * 0.1}});
         for (int channel = 0; channel < 3; ++channel) {
-            LinearArray2D<double> spectrum(Cdl5::Rows, Cdl5::Columns, Cdl5::RangeStartM, Cdl5::GateSpacingM[channel],
+            auto spectrum = std::make_shared<LinearArray2D<double>>(Cdl5::Rows, Cdl5::Columns, Cdl5::RangeStartM, Cdl5::GateSpacingM[channel],
                                            Cdl5::FirstBin * Cdl5::BinMHz, Cdl5::BinMHz,
                                            std::vector<double>(Cdl5Collector::Points));
             for (int row = 0; row < Cdl5::Rows; ++row)
                 for (int bin = 0; bin < Cdl5::Columns; ++bin) {
                     const double f = (bin - (42.0 + channel * 15.0)) / 9.0;
                     const double r = (row - 200.0) / 100.0;
-                    spectrum[row * Cdl5::Columns + bin] = 1.0 + (100 + 10 * std::sin(x)) * std::exp(-f*f-r*r);
+                    (*spectrum)[row * Cdl5::Columns + bin] = 1.0 + (100 + 10 * std::sin(x)) * std::exp(-f*f-r*r);
                 }
             Q_EMIT cdl5->spectrumReady(channel, spectrum);
         }

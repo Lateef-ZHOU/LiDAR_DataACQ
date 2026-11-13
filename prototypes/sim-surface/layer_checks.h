@@ -21,7 +21,7 @@ public:
     std::vector<QSGGeometry::ColoredPoint2D> geometry(const std::optional<LinAlg::Vec3> &wind)
     {
         const RxTime at(std::chrono::seconds(1000));
-        appendColumn(shareWindProfile(std::make_shared<const WindField::Frame>(WindField::Frame{at, {50.0, 60.0, {wind}}})));
+        appendColumn(shareWindProfile(std::make_shared<const WindField::Frame>(at, 50.0, 60.0, std::vector<std::optional<LinAlg::Vec3>>{wind})));
         xAxis_.lo = 990; xAxis_.hi = 1010;
         yAxis_.lo = 0; yAxis_.hi = 100;
         QSGNode root;
@@ -65,7 +65,7 @@ inline VerticalWindProfilePtr windProfileFixture(RxTime time, const QVector<doub
     std::vector<std::optional<LinAlg::Vec3>> winds(static_cast<std::size_t>(heights.size()));
     for (std::size_t i = 0; i < winds.size(); ++i)
         winds[i] = WindField::velocity(speeds[static_cast<qsizetype>(i)], directions[static_cast<qsizetype>(i)], 0.0);
-    return shareWindProfile(std::make_shared<const WindField::Frame>(WindField::Frame{time, {heights.front(), heights[1] - heights[0], std::move(winds)}}));
+    return shareWindProfile(std::make_shared<const WindField::Frame>(time, heights.front(), heights[1] - heights[0], std::move(winds)));
 }
 
 // 从设备信号进入真实 QML，观察绘图器公开的轴/悬停结果，不添加生产测试接口。
@@ -163,8 +163,8 @@ void checkChartLayers(QQmlEngine &engine, QQuickWindow &window, SimCardDevice &c
     const RxTime profileAt = configAt + std::chrono::microseconds(123456) + RxTime::duration(1);
     std::vector<std::optional<LinAlg::Vec3>> winds(static_cast<std::size_t>(card.rows()));
     for (auto &velocity : winds) velocity = LinAlg::Vec3{12.5, 0, -1.25};
-    const VerticalWindProfilePtr profile = shareWindProfile(std::make_shared<const WindField::Frame>(WindField::Frame{profileAt,
-        {RangeGate::rangeOf(0, card.gateSpacing()), card.gateSpacing(), std::move(winds)}}));
+    const VerticalWindProfilePtr profile = shareWindProfile(std::make_shared<const WindField::Frame>(profileAt,
+        RangeGate::rangeOf(0, card.gateSpacing()), card.gateSpacing(), std::move(winds)));
     Q_EMIT card.profileReady(profile);
     auto *profileCapture = window.findChild<QObject *>("arrivalCapture");
     QVariant frameValue = profileCapture ? profileCapture->property("profile") : QVariant{};

@@ -605,9 +605,9 @@ void liveDevices()
         DeviceFixture hub;
         auto &gimbal = dynamic_cast<SimGimbalDevice &>(hub.gimbals().back().get());
         auto &card = dynamic_cast<SimCardDevice &>(hub.cards().back().get());
-        QObject::connect(&card, &SimCardDevice::spectrumReady, &card, [&](int, const LinearArray2D<double> &values) {
-            require(values.complete() && values.rows == SimCardConfig::geometry.row && values.columns == SimCardConfig::geometry.col
-                    && values.rowStep == SimCardConfig::gateSpacingM, "invalid live spectrum");
+        QObject::connect(&card, &SimCardDevice::spectrumReady, &card, [&](int, const LinearSpectrumPtr &values) {
+            require(values && values->complete() && values->rows == SimCardConfig::geometry.row && values->columns == SimCardConfig::geometry.col
+                    && values->rowStep == SimCardConfig::gateSpacingM, "invalid live spectrum");
             ++frames;
         });
         AngleChartItem history(gimbal.chartParameters().value("configuration").toMap());
@@ -733,8 +733,8 @@ public:
 Q_SIGNALS:
     void submitted(const std::shared_ptr<const RoutingCollector> &frame);
     void lockChanged(HandleCore::ResourcePhase) override;
-    void spectrumReady(int, const LinearArray2D<double> &) override;
-    void radialReady(int, const LinearArray<double> &, const LinearArray<double> &) override;
+    void spectrumReady(int, const LinearSpectrumPtr &) override;
+    void radialReady(int, const LinearSeriesPtr &, const LinearSeriesPtr &) override;
     void profileReady(int, VerticalWindProfilePtr) override;
 private:
     void PreDestruction() noexcept final

@@ -1,3 +1,11 @@
+## 2026-11-13 对象分类与跨库大数组传输（用户定）
+
+Algorithm 的 ObjectPolicy.h 提供 DISABLE_COPY、DISABLE_MOVE、DISABLE_COPY_MOVE 和 ValueObject / StationaryObject。concept 只检查操作能力，不验证函数体或 = default；值类型允许必要的带参构造，移动可退化为复制。数学小值、配置值保持可复制；拟合实例、只读风廓线视图及大数组对象禁止复制/移动。
+
+新固定帧、旧 LinearArray/LinearArray2D、WindField::Frame、WallClockHistory 均在最终地址构建，不整对象搬运。std 容器构建缓冲仍可移动。完成数组经 LinearSpectrumPtr / LinearSeriesPtr（shared_ptr<const ...>）穿过 TaskCore、各采集卡信号、QML 与 ChartCore；Qt 元类型登记在绘图边界。保存仍借用同一 Collector 和帧，文件格式不变。发布后禁止通过其他可写别名继续改帧，也不通过显式基类转换绕过禁令。
+
+历史重建用新对象替换 unique_ptr；抽取借用本身不保活，追加/销毁前结束使用。指针所有权转移不会移动数组或历史。原参数、算法、重试、取消和不排空语义保持。
+
 ## 2026-11-12 Vec3 缺测（用户定）
 
 Vec3/Mat3 只存分量，不内置有效位或 Empty。风廓线每层用 std::optional<Vec3> 表示有无值，静风零向量仍有效；向量运算直接计算。Vec3 支持二元减法、一元取负，Mat3 支持右侧数乘。此前 Vec3 缺测哨兵说明由此取代。

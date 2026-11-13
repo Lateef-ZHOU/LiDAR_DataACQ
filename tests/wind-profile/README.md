@@ -1,6 +1,6 @@
 # 统一垂直风廓线存储验证
 
-`VerticalWindProfileUnit` 在 Algorithm 的 `WindProfile.h` 中定义，按值保存墙钟时间和 `LinearArray<std::optional<LinAlg::Vec3>>`（起始高度、层间距、ENU 层数组）；缺测用 nullopt，零向量为静风。历史改用 `WallClockHistory<帧份额, 时间提取器>`，复用 Boost 环形容器；发布和后台快照仍持有 `shared_ptr<const VerticalWindProfileUnit>`。高度、插值和反演行为不变。
+`VerticalWindProfileUnit<Spec>` 在 Algorithm 的 `DAQChannelSpec.h` 中定义，保存墙钟时间、高度角和静态定长 ENU 数组；缺测用 nullopt，零向量为静风。整帧禁止复制和移动，先在最终对象内计算，再交出只读共享份额。`WindProfileView` 保活具体帧并借用其数组，提供统一的时间、高度轴和采样接口。历史由 `WallClockHistory<帧份额, 时间提取器>` 持有，复用 Boost 环形容器；高度、插值和反演行为不变。
 
 在仓库根执行，CMake 路径见[维护操作](../../docs/maintenance/validation.md)：
 

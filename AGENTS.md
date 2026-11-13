@@ -22,7 +22,7 @@
 - 网口端点：Windows 192.168.100.200 ↔ 板端 192.168.100.100；CDL5 UDP 55200、激光 55100、温控 55300。界面只选网卡，不要求给系统网卡配置这些 IP；对端 MAC 由 ARP 学习。
 
 **依赖与构建入口**
-- 2026-11-13 本地未发布：VerticalWindProfileUnit<Spec> 直接继承规格与可填充固定数组，构造时固定时间和高度角，完成后发布只读份额；大数组显式禁拷贝，固定数组不提供整帧移动，WallClockArray 中间层已删除；原 build 使用相邻自有仓库源码覆盖验证，远端固定版本尚未更新。类型边界及验证见技术说明、维护操作本日条目。
+- 2026-11-13 本地未发布：Algorithm 已定义 ValueObject / StationaryObject 及复制/移动禁令宏；固定数据帧、旧 LinearArray/LinearArray2D、风场帧和墙钟历史禁止复制/移动。TaskCore、绘图库及各采集卡统一用只读共享数组份额交接，QML 保活同一帧；重建历史替换所有者指针。原 build 使用相邻源码覆盖验证，远端固定版本未更新；说明与验证见维护操作本日条目。
 - 版本入口：`cmake/HandleDependency.cmake`、`ModuleDependencies.cmake`、`ResidenceDependencies.cmake`；清单和职责见 [modules/README.md](modules/README.md)。
 - 原 `build/` 于 2026-11-12 清除全部自有依赖的相邻源码覆盖，18 项按 GitHub 地址和完整提交固定检出；保留本机 Boost 第三方缓存。DeviceCore `2686df4`、TaskCore `6433d81` 及必要的 Algorithm、官邸配套提交已推送，具体版本见模块清单。运行 `build/run_LiDAR_DataACQ.cmd`（指向 `build/Release/LiDAR_DataACQ.exe`），仍原地更新这一入口，不另建版本目录或启动脚本（2026-10-29 用户定）；本轮不发新 Release。
 - 2.4.0 含 11-09 以来全部改造（DAQ 族去处理线程、参数请求、统一处理与 JSON 落盘、收包与解析分离、二维功率谱、FamilyBase、虚函数收包钩子等），相关 9 个依赖与主程序、simonly 已推送 master；发布构建 `build/r240` 无源码覆盖，18 项依赖远端拉取与声明一致。准确版本见 modules/README。
