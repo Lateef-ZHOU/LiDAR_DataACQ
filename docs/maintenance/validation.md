@@ -2580,3 +2580,10 @@ Windows/MSVC Release 验证：Algorithm 5/5（新增不可写、不可赋值、�
 原程序八秒离屏冒烟通过；装配验证确认四设备、三任务、唯一后端、CDL 九图与整帧共享历史，八秒正常退出。离屏日志有 Qt 字体目录缺失提示；装配使用 Null 图形后端另有 No QRhi 提示，不作为真实 GPU 渲染验证。测试发现旧 editor-submit 替身仍按旧对象读取速度，已同步为数值参数；radialReady/FirstBin 的旧测试引用也已适配。
 
 证据：build/immutable-final-build.log、immutable-qmllint.log、immutable-smoke.err、immutable-assembly.log，以及各模块现有构建目录的 CTest 记录。本轮仅本机源码覆盖验证，未验证 Linux 或操作实物；远端固定提交未更新，不推送、不发 Release。
+
+
+### 2026-11-13 合并风廓线整帧中间层（用户定）
+
+删除 WallClockArray，VerticalWindProfileUnit<Spec> 直接公开继承 Spec 与 std::array<const optional<Vec3>, Spec::rangeGateCount>，直接持有 const 时间和高度角。数组遍历、下标、尺寸接口直接使用基类；共享指针替换、算法和 WallClockElement 保持。公开数组借用遵循标准容器寿命，不能借临时帧后长期保存迭代器。
+
+Algorithm Windows Release 及独立头文件构建通过，CTest 5/5；TaskCore 重新构建 processing_contract/saving_contract，2/2 通过。主程序原 build Release 增量构建通过（无编译器 warning C/error C），八秒离屏冒烟通过，仅有原有 Qt 字体目录提示。证据：build/profile-flat-build.log、profile-flat-smoke.err，模块构建目录对应 profile-flat-build.log 与 CTest 记录。本地提交，不推送，远端版本未更新，未操作实物。
