@@ -2564,3 +2564,9 @@ GMB/DAQ 族组合持有 Device，分别继承 QObject / QThread；Device 的 onS
 2026-10-17 用户明确要求一次迁移完成，不以长期存档或回查 Claude 聊天补足上下文。新会话依据这些维护文件、源码和 Git 提交继续工作，不读取旧助手笔记或聊天。未决技术事实用当前源码/官方资料核实；若缺少用户意图则直接问清，不猜测历史决定。
 需要保留的验证记录和少量项目素材统一放 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/`，不含旧聊天库。旧 `CLAUDE.md` 退出当前工作树；Git 已有提交仍保留正常项目历史，不改写。
 2026-11-04 用户定：Device.start 先验 canEngage 再验原型，允许在线替换未完成请求；HandleT::send 后统一以 if/else 设置看门狗，正超时重启、非正超时停旧表；发送失败不自动撤单，返回 true 仅表示请求已接受。旧请求已取得的完成权仍交付，未完成旧回调不通知，调用方负责旧等待寿命。专项、增量构建和冒烟通过；本地提交，未推送。
+
+### 2026-11-13 通道规格尺寸命名（用户定）
+
+DAQChannelSpec 的尺寸改为 rangeGateCount（距离门数量）和 frequencyBinCount（每门频点数量），同步 Algorithm、TaskCore、四类采集卡规格及主程序测试。静态 Spectrum 的数组长度与行主序不变；通用二维传输对象及 SpectrumLike 的 rows/columns 读取接口保持。
+
+本地源码覆盖下，主程序 build/virtual-lifecycle Release 增量构建通过，daq_request_lifecycle 1/1 通过。算法库和各官邸的独立验证记录见各自提交。未更改远端固定版本，暂不推送。

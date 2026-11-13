@@ -638,7 +638,7 @@ struct RoutingChannelSpec
 {
     static constexpr const char *name = "";
     static constexpr double wavelengthM = 1.55e-6, zeroWindMHz = 1.5;
-    static constexpr int rows = 1, columns = 4;
+    static constexpr int rangeGateCount = 1, frequencyBinCount = 4;
     static constexpr double rangeStartM = 0, rangeStepM = 1, frequencyStartMHz = 0, frequencyStepMHz = 1;
 };
 class RoutingCollector final : public TypedDAQCollector<DAQChannel<RoutingChannelSpec>>
