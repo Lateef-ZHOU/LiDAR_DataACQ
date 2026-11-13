@@ -22,11 +22,14 @@ Windows 2.3.0 发布使用下表的 GitHub 固定提交。TCM232Device 公开仓
 |---|---|
 | HandleCore / `Lidar::HandleCore` | 线程、连接、通用收发；Serial、Pcap 默认关闭，按需启用 |
 | DeviceCore / `Lidar::DeviceCore` | Device、Collector、DeviceLock、原子运行槽、协程与等待器 |
-| FamilyCore / `Lidar::FamilyCore` | GMB/DAQ 族能力、收集契约与 AcqSaver；核心仅 Qt Core |
+| FamilyCore / `Lidar::FamilyCore` | GMB/DAQ 族能力、收集与保存；DAQFamily 持有通道数据契约、径向风与风廓线算法，GMBFamily 持有转台模型与标定算法；完整入口引入 FamilyModels、DeviceCore、Qt Core、OpenMP 和 Boost |
+| FamilyCore / `Lidar::FamilyModels` | `models/` 独立轻量头文件入口，提供族数据契约与模型，只传递 Algorithm，不加载族运行层、Qt 或 OpenMP |
 | FamilyCore 可选目标 | `TaskSupport` 任务业务，`TaskUI` 参考分区/预览，`PcapForms` 网口输入适配；均默认关闭 |
 | UICore / `Lidar::UICore` | 基础控件、Section、ModulePage、WorkbenchWindow；登记 HandleCore 的 ResourcePhase 原枚举，不认识具体设备/任务 |
-| ChartCore / `Lidar::ChartCore` | 2D/Surface 绘制器、QML 图窗、绘图参数与值类型 QML 适配 |
-| Algorithm / `Lidar::Algorithm` | 几何、风廓线、风场、谱数学；不依赖设备或 QML |
+| ChartCore / `Lidar::ChartCore` | 2D/Surface 绘制器、QML 图窗、绘图参数与值类型 QML 适配；族数据契约通过 FamilyModels 获取 |
+| Algorithm / `Lidar::Algorithm` | 通用矩阵、旋转、拟合、数组、墙钟历史与对象约束；仅依赖标准库和 Boost，不引入 Qt、设备族或 OpenMP |
+
+`FamilyModels` 与完整入口来自同一仓库，分别使用 FetchContent 名 `lidar_familymodels`（`SOURCE_SUBDIR models`）和 `lidar_familycore`，须固定同一版本；配置和增量重配置会检查源码一致性。轻量入口供绘图库读取 `DAQFamily/DAQChannelSpec.h`、`GMBFamily/GimbalModel.h` 等头；RadialWind/WindProfile 的并行计算入口使用完整 FamilyCore 提供的 OpenMP。UICore 的 HandleCore 依赖暂不拆分，因此轻量族依赖不代表绘图库全部依赖中没有 HandleCore。
 
 模块归属不改变运行时所有权：族基定义标准能力，官邸实例持有自身状态。FamilyCore 不实现三个固定编排。
 
@@ -47,7 +50,7 @@ Windows 2.3.0 发布使用下表的 GitHub 固定提交。TCM232Device 公开仓
 | [cdl5Device](https://github.com/Lateef-ZHOU/cdl5Device) | `Lidar.Cdl5` | `Cdl5Module`（UDP） | `4378870c8b4b359e21b763347cb2d0eb555d4cea` |
 | [TCM232Device](https://github.com/Lateef-ZHOU/TCM232Device) | `Lidar.Tcm232` | `Tcm232UdpModule`（另有串口 `Tcm232Module`） | `ecd5c9620155cafdc4c94a97b5b832f83dfc40e8` |
 
-每仓同时维护具体后端、型号 Collector/协议/处理逻辑、页面及控制区。SqafDevice 包含 Pelco-D 适配；LidarQDevice 共用模板但输出两个不同设备类型；SimCardDevice 保留历史窗口、随机序列和 SimCardWire 成帧，纯数学仍来自 Algorithm。
+每仓同时维护具体后端、型号 Collector/协议/处理逻辑、页面及控制区。SqafDevice 包含 Pelco-D 适配；LidarQDevice 共用模板但输出两个不同设备类型；SimCardDevice 持有 LidarForward、风场生成、历史窗口、随机序列和 SimCardWire 成帧；风廓线帧与插值来自 FamilyCore，通用数学来自 Algorithm。
 
 后端 final 类型由页面通过 Qt attached 对象唯一创建，QObject parent 为该页；不恢复中央工厂、Hub 或运行时加载框架。设备借出 `family` 族引用；任务接收 GMB/DAQ 族列表，自持参数并在启动时生成快照，三个计划和协程相互独立。ModulePage 仅调整可视父项。
 
