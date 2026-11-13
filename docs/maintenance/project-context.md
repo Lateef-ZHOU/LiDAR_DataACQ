@@ -1,3 +1,11 @@
+## 2026-11-14：族模型与算法归属（用户定）
+
+FamilyCore/DAQFamily 现持有 DAQChannelSpec（Spectrum、RadialWind、VerticalWindProfileUnit）、RadialWindCalculation 和 WindProfile；GMBFamily 现持有 GimbalModel 与 SiteCalibration。Algorithm 留下 Matrix、SO3、GaussFit、LinearArray、WallClockHistory、ObjectPolicy，仅依赖标准库和 Boost，不再查找 Qt 或 OpenMP。LidarForward 属于唯一生产使用方 SimCardDevice。
+
+ChartCore 通过 Lidar::FamilyModels 轻量头文件目标读取族的数据契约。models/ 是 FamilyCore 仓库内的独立构建入口，只传递 Algorithm；完整族运行入口另外引入 DeviceCore、Qt Core 和 OpenMP。ChartCore 使用独立 FetchContent 名 lidar_familymodels（SOURCE_SUBDIR models），不会抢占完整 lidar_familycore；两者须使用同一版本。UICore 原有 ResourcePhase 到 HandleCore 的依赖保持。
+
+各调用方使用带 DAQFamily/GMBFamily 的头路径，旧 Algorithm 头已删除，不加转发头或运行时包装。四束历史、算法主体、数组布局、只读共享份额、保存格式与取消链不变。联调继续使用相邻源码覆盖，暂未推送，不能把本轮结果视为远端干净拉取验证。
+
 ## 2026-11-14：DeviceCore 与 FamilyCore 边界（用户定）
 
 DeviceCoro.h 已从原 TaskCore 移入 DeviceCore；协程、锁请求、等待器只依赖 DeviceBase/RunBase，通过 AwaitableDevice 检查 begin/stop 与请求/结果类型，不反向依赖设备族或算法。FamilyBase/FamilyLike、GMB/DAQ 族及保存、可选任务参考业务和 QML 保留在原仓库，该仓库本地改名 FamilyCore，主目标 Lidar::FamilyCore，开关 FAMILYCORE_WITH_*，FetchContent 名 lidar_familycore。TaskSupport/TaskUI 保留用途对应名称。

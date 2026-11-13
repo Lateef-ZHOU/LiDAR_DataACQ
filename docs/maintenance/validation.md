@@ -1,3 +1,14 @@
+## 2026-11-14：族算法迁移与轻量绘图依赖（用户定）
+
+- FamilyCore 接收 DAQFamily/DAQChannelSpec、RadialWind、WindProfile，GMBFamily/GimbalModel、SiteCalibration；SimCardDevice 接收 LidarForward。Algorithm 保留通用数学、拟合、数组、对象约束及墙钟历史，CMake/测试/工作流不再查找 Qt 或 OpenMP。旧头与对应旧测试入口删除，测试按职责迁入。
+- 新增 FamilyCore/models 独立入口和 Lidar::FamilyModels INTERFACE 目标，仅传递 Algorithm。ChartCore 使用此目标，不引入 DeviceCore、完整 FamilyCore 或 OpenMP；UICore 原有 ResourcePhase 到 HandleCore 的依赖保留。模型入口与完整入口复用同名目标，独立 FetchContent 名避免抢占完整库加载。
+- 六个迁移头剔除 include/注释/空白后与迁移前主体一致。四束历史、公式、阈值、数据布局、共享只读份额、保存格式、采样与取消链保持。具体官邸与任务头仅调整族路径。
+- Windows/MSVC Release：Algorithm/build-core 新目录构建及单头通过，CTest 4/4；FamilyCore/build-models 无 Qt/Device/Handle/OpenMP 的独立构建与单头通过，CTest 1/1；FamilyCore/build-family 构建、单头与 CTest 9/9；ChartCore/build-current 构建、单头与 CTest 4/4；SimCardDevice/build-params 构建、单头与 CTest 4/4，新增前向投影目标补齐严格编译后复测 1/1。
+- 主程序原 build Release 增量构建通过，沿用 build/run_LiDAR_DataACQ.cmd；8 秒离屏存活检查通过，随后只终止该测试进程。stderr 仅既有 Qt 默认 fonts 目录提示，不作为自然退出或硬件验证。主程序 CTest 首轮 7/8；laser_assembly 缺运行库路径而未启动，按原入口补齐 PATH 后复测 1/1 通过。
+- build/virtual-lifecycle 增量构建与 CTest 8/8，覆盖三任务、等待器、取消和替换；build-wind-history 更新为显式引用 SimCardDevice，构建及 CTest 1/1，验证实际反演、历史、共享帧与仿真正向投影。
+- 证据：各构建目录 migration-*.log、Testing/Temporary/LastTest.log；主程序 build/migration-smoke.{out,err,json}，build/virtual-lifecycle/migration-test.log。编译日志未发现 C++ warning/error；配置保留 Qt GuiPrivate/Vulkan 等环境提示。不运行板端、Linux、远端干净拉取或新一轮 qmllint。
+- 仅本地提交，不推送、不发 Release。FamilyCore 远端仍暂名 TaskCore；本轮各消费方联调使用配套源码覆盖，主程序现行远端快照不会自动获得这些未发布接口，发布时须一起更新固定版本。
+
 ## 2026-11-14：FamilyCore 按设备族整理 include（用户定）
 
 - DAQDevice.h、DAQCollector.h、AcqSaver.h 移入 include/DAQFamily；GMBDevice.h、GMBCollector.h 移入 include/GMBFamily。FamilyBase.h 留在 include 根目录；不保留旧路径转发头，不添加兼容包含目录。

@@ -17,6 +17,8 @@
 
 - 2026-11-14 本地未发布：WindField.h 已删除；仿真真值、采样与绘图直接共享 VerticalWindProfileUnit<SimCardChannelSpec>，生成归仿真官邸、插值归算法层；原网格与数值行为保持。验证见维护操作当日条目。
 
+- 2026-11-14 本地未发布：族数据与算法移入 FamilyCore/DAQFamily、GMBFamily；绘图库链接轻量 FamilyModels（独立 models/ 入口），不引入族运行层。Algorithm 仅保留通用数学/数组/历史，删除 Qt/OpenMP 构建依赖；LidarForward 属于 SimCardDevice。详情与验证见维护操作，联调仍用本地源码覆盖。
+
 **装配**（`include/Workbench.qml`，`include/` 只有工作台启动与静态装配）
 - 设备页：铭辰转台 `McztModule`、CDL5 10 kHz `Cdl5Module`、温控网口 `Tcm232UdpModule`、激光网口 `LaserUdpModule`。
 - 任务页：单轴 `FixedTaskModule`、环形四轴 `CycleTaskModule`、蛇形四轴 `SnakeTaskModule`；三个任务只登记铭辰（GMB）与 CDL5（DAQ）族引用。

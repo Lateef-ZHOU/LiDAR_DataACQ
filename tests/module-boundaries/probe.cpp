@@ -5,8 +5,7 @@
 #include "DeviceCoro.h"
 #include "DAQFamily/DAQDevice.h"
 #include "GMBFamily/GMBDevice.h"
-#include "WindProfile.h"
-#include "LidarForward.h"
+#include "DAQFamily/WindProfile.h"
 struct ProbeSpec {
     static constexpr const char *name = "test";
     static constexpr int rangeGateCount = 1, frequencyBinCount = 1;

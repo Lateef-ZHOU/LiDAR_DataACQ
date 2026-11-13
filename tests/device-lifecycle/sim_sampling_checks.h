@@ -1,5 +1,5 @@
 #pragma once
-#include "WindProfile.h"
+#include "DAQFamily/WindProfile.h"
 #include <algorithm>
 #include <initializer_list>
 #include <optional>
