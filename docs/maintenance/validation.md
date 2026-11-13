@@ -1,3 +1,11 @@
+## 2026-11-14：风廓线只读接口与头文件整理（用户定）
+
+- DAQDevice::invert 补 const；WindProfile.h 删除无用的 cstddef，WindBarbItem.h 删除 QDateTime/QVector，直接包含 QList、chrono、cstddef、optional。四束历史、算法、保存格式和共享指针传输保持。
+- Windows/MSVC Release 增量构建及公开头独立编译通过：Algorithm/build-1110、TaskCore/build-params、ChartCore/build-current；CTest 分别 6/6、5/5、4/4，共 15/15。主程序 LiDAR_DataACQ 与 laser_assembly 增量构建通过，构建日志未发现编译器 Warning/Error。
+- laser_assembly 8 秒装配验证通过并正常退出；stderr 有离屏字体目录及 No QRhi 提示，不计作实际图形渲染验证。主程序离屏存活 8 秒后仅终止本次测试进程，stderr 为空，不计作自然退出或实物采集验证。
+- 原启动入口对应 build/Release/LiDAR_DataACQ.exe 已更新；沿用本地源码覆盖，不修改远端固定版本。无 QML 改动，未重跑全量 qmllint；未做 Linux 或板端测试。不推送、不发 Release。
+- 证据：各库 profile-const-build.log、Testing/Temporary/LastTest.log；主程序 build/profile-const-build.log、profile-const-assembly.out/err、profile-const-smoke.out/err。
+
 ## 2026-11-14：风廓线分配与保存收尾（用户定）
 
 - ChartCore 删除构造时随即被实际配置替换的历史环分配；TaskCore 保存端直接遍历原帧，不分配三组风向/风速数组，线程只捕获已有 DAQParameters、同步时间和结果元组。Algorithm 纠正四束业务下限注释。四束历史、数学算法、JSON 格式与 detached 退出边界保持，无新包装层。
