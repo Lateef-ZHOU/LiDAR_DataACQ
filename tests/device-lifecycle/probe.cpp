@@ -605,9 +605,10 @@ void liveDevices()
         DeviceFixture hub;
         auto &gimbal = dynamic_cast<SimGimbalDevice &>(hub.gimbals().back().get());
         auto &card = dynamic_cast<SimCardDevice &>(hub.cards().back().get());
-        QObject::connect(&card, &SimCardDevice::spectrumReady, &card, [&](int, const LinearSpectrumPtr &values) {
-            require(values && values->complete() && values->rows == SimCardConfig::geometry.row && values->columns == SimCardConfig::geometry.col
-                    && values->rowStep == SimCardConfig::gateSpacingM, "invalid live spectrum");
+        QObject::connect(&card, &SimCardDevice::channelsReady, &card, [&](const SimCardDevice::Channels &channels) {
+            const auto &values = std::get<0>(*channels).spectrum;
+            require(values && values->rangeGateCount == SimCardConfig::geometry.row && values->frequencyBinCount == SimCardConfig::geometry.col
+                    && values->rangeStepM == SimCardConfig::gateSpacingM, "invalid live spectrum");
             ++frames;
         });
         AngleChartItem history(gimbal.chartParameters().value("configuration").toMap());
@@ -656,7 +657,9 @@ private:
     {
         buf_ = item.toByteArray();
         frameTime_ = at;
-        return Frame{DAQChannel<RoutingChannelSpec>(std::vector<double>{1, 2, 9, 2})};
+        auto values = std::make_unique<Spectrum<RoutingChannelSpec>>();
+        (*values)[0] = 1; (*values)[1] = 2; (*values)[2] = 9; (*values)[3] = 2;
+        return Frame{DAQChannel<RoutingChannelSpec>(std::move(values))};
     }
     QByteArray buf_;
 };
@@ -734,8 +737,7 @@ public:
 Q_SIGNALS:
     void submitted(const std::shared_ptr<const RoutingCollector> &frame);
     void lockChanged(HandleCore::ResourcePhase) override;
-    void spectrumReady(int, const LinearSpectrumPtr &) override;
-    void radialReady(int, const LinearSeriesPtr &, const LinearSeriesPtr &) override;
+    void channelsReady(const Channels &) override;
     void profilesReady(const Profiles &) override;
 private:
     void PreDestruction() noexcept final

@@ -1,3 +1,18 @@
+## 2026-11-14：DAQ 静态帧贯通（用户定）
+
+- 功率谱、径向风、CNR 分别使用 Spectrum<Spec>、RadialWind<Spec>、CNR<Spec> 固定数组；后两者每门一个 double，类型不同。国实、国耀两规格、CDL5 三路及仿真卡在最终数组中解析数值，不再先生成动态 double 向量再转存。原始字节凑帧及协议校验保持。
+- DAQChannel 精确收取同 Spec 的最终谱唯一份额，构造时计算径向风/CNR，再发布三份只读共享指针；DAQChannelLike 不再接受任意字段形似对象。算法入口、四束径向风和具体 Qt 信号/图窗一路保留 Spec，删除动态轴副本及类型已保证的完整性、门数和同轴检查。QML 创建配置仍是动态边界，因此图窗保留规格匹配检查。
+- channelsReady 以只读共享通道元组跨 Qt/QML；小元组复制指针，不复制数组，不为显示额外保活 Collector 原始字节缓冲。隐藏谱页只留最新份额，显示时才准备 GPU 数值；径向风/CNR 图保留最新剖面。四束 Collector 历史、风廓线、公式阈值、保存 JSON 格式及取消链不变。
+- Windows/MSVC Release：FamilyCore/build-family 构建、公开头及 CTest 16/16；ChartCore/build-current 构建、公开头及 CTest 4/4；HfnlDevice/build-daq 1/1；LidarQDevice/build-daq 1/1；cdl5Device/build-1109 3/3；SimCardDevice/build-params 4/4。相关构建日志未发现 C++ 编译警告。专项覆盖原帧地址/生命周期、编译期错误类型拒绝、HOM 大端 I/Q 与 CDL 功率解码、国耀两规格全部逐包元素、CDL FP32 小端、径向风数值及四束反演、保存字段/顺序/六位有效数字/null/单频点空结果数组。
+- 主程序 build/virtual-lifecycle 构建和 CTest 8/8，build-wind-history 构建和 CTest 1/1；合计 38 项专项回归通过。主程序原 build/Release/LiDAR_DataACQ.exe 和 laser_assembly 增量构建通过，原 build/run_LiDAR_DataACQ.cmd 无需改变。生产程序离屏存活 8 秒通过，随后只结束测试进程；stderr 仅已有 Qt 默认字体目录提示。laser_assembly 另完成八秒装配、自行退出和原生 Windows/D3D11 合成曲面截图，不连接硬件。
+- 离屏平台的 D3D11 截图出现无曲面/控件绘制异常，不能用作视觉验收；同一测试改用 Windows 平台后曲面、坐标及界面正常，日志无异常。证据：主程序 build/static-frames-native-{workbenchWindow,tcm232}.png 与 static-frames-native.log。数据接收、图窗准备及保活另有独立断言验证。
+- 构建证据：各库 build 目录的 static-frames*.log 与 Testing/Temporary/LastTest.log；主程序 build/static-frames-final.log、static-frames-smoke.{out,err,json}，build/virtual-lifecycle 与 build-wind-history 的日志。
+- simonly/build-gmb 重新配置、Release 构建及 CTest 11/11 通过，包含三任务、采样、落盘和取消退出。仅适配测试的通道通知，生产源码、Docker 和交付包不变；FamilyModels 与完整 FamilyCore 共用相邻源码。
+- 主程序 all_qmllint 返回 0。保留既有模板派生设备到 QObject、Qt.AlignTop 的静态识别提示；本轮 SurfaceChart/Wind2DView 另有三处 setData 提示，因为公共绘图基类不声明具体 Spec 的 Qt 入口，入口由官邸的具体图窗提供。真实 QML 通道传递与装配测试通过，不据此声称 qmllint 零告警。CDL5 配置访问补齐 root 限定，专项 qmllint 返回 0 且已无 unqualified 提示（build/static-frames-cdl-qmllint-final.log）。
+- QML 限定访问收尾后，串行重建原 Release 入口及 laser_assembly 成功（static-frames-qml-final-rebuild.log，无 C++ 警告），再次完成装配与生产程序 8 秒冒烟，最终 stderr 为空（static-frames-final-assembly.log、static-frames-final-smoke.{out,err}）。此前同时启动构建和 qmllint 引发同一 obj 文件占用 C1083；停止并行构建后串行复测通过，没有为该环境冲突修改代码。
+- 本地配套提交：FamilyCore a953275、ChartCore f73f3e1、HfnlDevice dfdf38b、LidarQDevice 0fb4eca、cdl5Device 8804bce + 594f3ff、SimCardDevice be8c4db、simonly 测试 e6fd3ce。
+- Linux DMA pipeline 测试已适配静态类型，本轮未运行 Linux、板端、实物采集或远端干净拉取。联调继续使用相邻源码覆盖，暂不更新远端固定提交、不推送、不发 Release。
+
 ## 2026-11-14：任务 QML 登记头包含整理（用户定）
 
 - FamilyCore/optional/qml/TaskQmlTypes.h 删除 DeviceBase.h、GMBFamily/GMBDevice.h、DAQFamily/DAQDevice.h 三条多余包含；ChartTypes.h 保留。同步 FamilyCore README，UICore 依赖拆分继续暂缓，算法和数据传输不变。

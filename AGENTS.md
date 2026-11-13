@@ -9,6 +9,10 @@
 3. 区分三类信息：**用户已定**是约束，**代码现状**是可验证事实，**待定**不能擅自落实。
 4. 当前用户指示优先。代码与旧裁定冲突时记录差异、核查依据；代码存在本身不等于用户批准。
 
+## 2026-11-14：DAQ 静态帧接入
+
+四类采集卡直接填写最终 Spectrum 数组，径向风/CNR 保留 Spec 和只读份额；动态轴状态及重复检查删除，绘图数值转换留在边界。四束历史、算法、保存格式和取消链保持。联调仍用本地源码覆盖，不更新远端固定提交、不推送；验证见维护操作。
+
 ## 2026-11-14：族模型双入口收尾
 
 FamilyCore 的轻量模型与完整入口已在配置及增量重配置时核对库源码一致性，拒绝不同源码混用；重复依赖准备已清理。UICore 依赖拆分暂缓，算法与传输不变。sim-surface 仅作历史原型，当前验证入口及本轮结果见维护操作。仅本地提交，尚未推送。
@@ -48,7 +52,7 @@ FamilyCore 的轻量模型与完整入口已在配置及增量重配置时核对
 - 分层：Handle（传输与协议，HandleCore）→ Device（锁、运行槽、看门狗，DeviceCore）→ 设备族 GMB/DAQ（FamilyCore）→ 具体官邸（各设备仓库）；任务以协程编排（DeviceCore 协程 + FamilyCore 参考业务 + 三个任务仓库）。UICore 管公共界面，ChartCore 管绘图；FamilyCore/DAQFamily 持有通道数据契约、径向风与风廓线算法，GMBFamily 持有转台模型与标定算法。Algorithm 仅提供通用矩阵、旋转、拟合、数组、墙钟历史与对象约束；LidarForward 归 SimCardDevice。
 - `Lidar::FamilyModels` 是 FamilyCore 仓库内 `models/` 的轻量头文件目标，只传递 Algorithm，供 ChartCore 读取族数据契约和模型，不加载族运行层、Qt 或 OpenMP。完整 `Lidar::FamilyCore` 入口再引入 DeviceCore、Qt Core 和 OpenMP；两个入口须固定同一版本，并检查源码一致性。UICore 的现有依赖保持。
 - 唯一 QObject 来自 Handle；Device 继承具体 Handle 与纯 C++ DeviceBase，直接实现 `onData`。官邸 QML 页通过 attached 属性唯一创建并拥有 final 后端；不设中央工厂或 Hub。
-- 云台族（2026-11-09）：末端官邸直接继承 `GMBDevice<HandleT, CollectorT>`，后者经 `FamilyDevice` 同时继承 Device 与纯 C++ 的 `GMBFamily`（不得继承 QObject；族基继承 `FamilyBase<Request, CollectorBase>`，2026-11-10）；QML 中云台以 QtObject 持有，C++ 收 QObject* 交叉转换验族。协程按束保存 `GMBParameters`（目标、停稳、速度），官邸 `paramsFor` 是造出参数的唯一入口（以 *this 出示通行证，2026-11-11），族口 `begin` 将请求交给 Device::start，由 Device 以参数构造 Collector。采集卡族同样直接继承（2026-11-09 第一步）：无处理线程，官邸 Collector 自己持有原始帧缓冲与凑帧状态，族层只认 `assemble(字节, 时刻)`：未凑齐返回空，凑齐那一口解析出通道（构造即算径向风/CNR），settled 当且仅当已返回通道（2026-11-10），族层在主线程发显示信号、提交独立线程保存并反演风廓线；功率谱当前通过 `LinearSpectrumPtr` 共享 `LinearArray2D<double>`（行轴斜距、列轴频率），径向风/CNR 通过 `LinearSeriesPtr` 共享 `LinearArray<double>`；风廓线直接传递 `shared_ptr<const VerticalWindProfileUnit<Spec>>`，类型定义归 FamilyCore/DAQFamily，按规格和高度角换算高度，不再用 LinearArray 表达整帧风廓线；请求为按值参数 `DAQParameters`（累积时间、朝向、落盘根、会话、同步位，2026-11-10 并入原 DAQContext），同样只能由官邸 `paramsFor` 造出（越界拒绝），型号收集器以参数公开构造。
+- 云台族（2026-11-09）：末端官邸直接继承 `GMBDevice<HandleT, CollectorT>`，后者经 `FamilyDevice` 同时继承 Device 与纯 C++ 的 `GMBFamily`（不得继承 QObject；族基继承 `FamilyBase<Request, CollectorBase>`，2026-11-10）；QML 中云台以 QtObject 持有，C++ 收 QObject* 交叉转换验族。协程按束保存 `GMBParameters`（目标、停稳、速度），官邸 `paramsFor` 是造出参数的唯一入口（以 *this 出示通行证，2026-11-11），族口 `begin` 将请求交给 Device::start，由 Device 以参数构造 Collector。采集卡族同样直接继承（2026-11-09 第一步）：无处理线程，官邸 Collector 自己持有原始帧缓冲与凑帧状态，族层只认 `assemble(字节, 时刻)`：未凑齐返回空，凑齐那一口解析出通道（构造即算径向风/CNR），settled 当且仅当已返回通道（2026-11-10），族层在主线程发显示信号、提交独立线程保存并反演风廓线；功率谱、径向风和 CNR 分别通过 `shared_ptr<const Spectrum<Spec>>`、`shared_ptr<const RadialWind<Spec>>` 和 `shared_ptr<const CNR<Spec>>` 保留静态规格，`channelsReady` 共享通道元组交给各型号 Qt 绘图入口；风廓线直接传递 `shared_ptr<const VerticalWindProfileUnit<Spec>>`，类型定义归 FamilyCore/DAQFamily，按规格和高度角换算高度，不再用 LinearArray 表达整帧风廓线；请求为按值参数 `DAQParameters`（累积时间、朝向、落盘根、会话、同步位，2026-11-10 并入原 DAQContext），同样只能由官邸 `paramsFor` 造出（越界拒绝），型号收集器以参数公开构造。
 - 连接阶段统一为 `ResourcePhase`：主动 close 在所属线程促断前同步发 `AboutToRelease`，供收尾发送、撤单、释锁（激光关光也挂在这里）；`Acquired`/`Released` 只用于回读事实，自动重连不发 `AboutToRelease`。
 - 末端析构首句执行私有 `PreDestruction`（安全版析构）：先停访问源并等待，再清本层状态，最后接续父层。
 - 一次采集 = 一只 Collector；运行槽单槽 CAS 决定交付权；完成帧在主线程先提交 onConsume，再通知等待器。普通取消保留已完成帧；退出只保证生命周期安全，不排空保存。

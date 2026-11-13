@@ -38,11 +38,13 @@ int main(int argc, char **argv)
         static_assert(std::same_as<decltype(std::declval<const Frame &>()[0]), const std::optional<LinAlg::Vec3> &>);
         const RxTime at = RxTime(std::chrono::seconds(1700000000)) + RxTime::duration(1234567);
         // 真反演：四束沿东、北、西、南，已知 (u,v,w) = (3,-4,1)。
-        std::array<WindProfile::Input, 4> beams;
+        std::array<WindProfile::Input<ProfileSpec>, 4> beams;
         for (int i = 0; i < 4; ++i) {
             const WorldModel direction(90.0 * i, 60.0);
             const double radial = LinAlg::Vec3::dot(LidarForward::beamVector(direction), LinAlg::Vec3{3, -4, 1});
-            beams[i] = {direction, std::make_shared<const LinearArray<double>>(0.0, 60, std::vector<double>(3, radial))};
+            auto speeds = std::make_shared<RadialWind<ProfileSpec>>();
+            std::fill(speeds->begin(), speeds->end(), radial);
+            beams[i] = {direction, std::move(speeds)};
         }
         const auto real = WindProfile::Calc<ProfileSpec>(beams, at);
         require(real && real->at == at && real->values().size() == 3, "real product lost type, shape or exact timestamp");
@@ -53,7 +55,8 @@ int main(int argc, char **argv)
         }
         require(close(real->heightStartM(), real->heightStartM())
             && close(real->heightStepM(), 60 * std::sin(std::numbers::pi / 3)), "grid start or step changed");
-        auto missing = std::make_shared<LinearArray<double>>(beams[1].ws->start, beams[1].ws->step, std::vector<double>(beams[1].ws->begin(), beams[1].ws->end()));
+        auto missing = std::make_shared<RadialWind<ProfileSpec>>();
+        std::copy(beams[1].ws->begin(), beams[1].ws->end(), missing->begin());
         (*missing)[1] = std::numeric_limits<double>::quiet_NaN();
         beams[1].ws = std::move(missing);
         const auto invalid = WindProfile::Calc<ProfileSpec>(beams, at);

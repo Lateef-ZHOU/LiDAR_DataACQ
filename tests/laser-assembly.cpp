@@ -16,6 +16,22 @@
 #include <Wind2DItem.h>
 #include <WindBarbItem.h>
 
+Cdl5Channels sampleChannels(double x)
+{
+    const auto channel = [x]<int Channel>() {
+        using Spec = Cdl5ChannelSpec<Channel>;
+        auto spectrum = std::make_unique<Spectrum<Spec>>();
+        for (int row = 0; row < Spec::rangeGateCount; ++row)
+            for (int bin = 0; bin < Spec::frequencyBinCount; ++bin) {
+                const double f = (bin - (42.0 + Channel * 15.0)) / 9.0;
+                const double r = (row - 200.0) / 100.0;
+                (*spectrum)[row * Spec::frequencyBinCount + bin] = 1.0 + (100 + 10 * std::sin(x)) * std::exp(-f*f-r*r);
+            }
+        return DAQChannel<Spec>(std::move(spectrum));
+    };
+    return std::make_shared<Cdl5Channels::element_type>(channel.operator()<0>(), channel.operator()<1>(), channel.operator()<2>());
+}
+
 int main(int argc, char **argv)
 {
     QQuickWindow::setGraphicsApi(argc > 1 ? QSGRendererInterface::Direct3D11 : QSGRendererInterface::Null);
@@ -64,7 +80,7 @@ int main(int argc, char **argv)
             auto *radial = devices.at(1)->findChild<QObject *>(QString("radialADC%1").arg(channel));
             if (!radial) return 16;
             for (const auto &name : {"windSpeed", "cnr"}) {
-                auto *plot = radial->findChild<Wind2DItem *>(name);
+                auto *plot = qobject_cast<Wind2DItem *>(radial->property(QByteArray(name) == "windSpeed" ? "windPlot" : "cnrPlot").value<QObject *>());
                 if (!plot) return 16;
                 // 纵轴视口单位是门格：第 k 门的格心 k+½，读数为斜距 起点 + k·门宽。
                 for (int gate : {0, 199, 200, 210, Cdl5::Rows - 1}) {
@@ -91,11 +107,10 @@ int main(int argc, char **argv)
     for (int channel = 0; channel < 3; ++channel) {
         auto *radial = cdlPage->findChild<QObject *>(QString("radialADC%1").arg(channel));
         auto *barbs = cdlPage->findChild<WindBarbChart *>(QString("barbsADC%1").arg(channel));
-        if (!radial || !barbs || !radial->findChild<Wind2DItem *>("windSpeed")
-            || !radial->findChild<Wind2DItem *>("cnr")) return 13;
-        const auto gates = std::make_shared<const LinearArray<double>>(Cdl5::RangeStartM, Cdl5::GateSpacingM[channel], std::vector<double>(Cdl5::Rows, 1));
-        Q_EMIT cdl5->radialReady(channel, gates, gates);
+        if (!radial || !barbs || !qobject_cast<Wind2DItem *>(radial->property("windPlot").value<QObject *>())
+            || !qobject_cast<Wind2DItem *>(radial->property("cnrPlot").value<QObject *>())) return 13;
     }
+    Q_EMIT cdl5->channelsReady(sampleChannels(0));
     Cdl5Profiles profiles;
     std::apply([](auto &...column) {
         ((column = [] {
@@ -134,18 +149,7 @@ int main(int argc, char **argv)
              {"pa1Current", 3 + std::sin(x) * 0.2}, {"pa2Current", 2 + std::cos(x) * 0.3},
              {"pa3Current", 1 + std::sin(x) * 0.3}, {"sdCurrent", 0.03 + std::sin(x) * 0.005},
              {"voltage", 24 + std::cos(x) * 0.1}, {"pztOffset", 2 + std::cos(x) * 0.1}});
-        for (int channel = 0; channel < 3; ++channel) {
-            auto spectrum = std::make_shared<LinearArray2D<double>>(Cdl5::Rows, Cdl5::Columns, Cdl5::RangeStartM, Cdl5::GateSpacingM[channel],
-                                           Cdl5::FirstBin * Cdl5::BinMHz, Cdl5::BinMHz,
-                                           std::vector<double>(Cdl5Collector::Points));
-            for (int row = 0; row < Cdl5::Rows; ++row)
-                for (int bin = 0; bin < Cdl5::Columns; ++bin) {
-                    const double f = (bin - (42.0 + channel * 15.0)) / 9.0;
-                    const double r = (row - 200.0) / 100.0;
-                    (*spectrum)[row * Cdl5::Columns + bin] = 1.0 + (100 + 10 * std::sin(x)) * std::exp(-f*f-r*r);
-                }
-            Q_EMIT cdl5->spectrumReady(channel, spectrum);
-        }
+        Q_EMIT cdl5->channelsReady(sampleChannels(x));
     });
     if (argc > 1) sample.start(100); // 演示数据仅用于截图，不进入生产程序。
     QTimer::singleShot(8000, &app, [&] {

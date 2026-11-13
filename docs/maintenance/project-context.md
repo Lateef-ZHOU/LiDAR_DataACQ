@@ -1,3 +1,15 @@
+## 2026-11-14：DAQ 静态帧与边界（用户定）
+
+功率谱、径向风和 CNR 分别使用 Spectrum<Spec>、RadialWind<Spec>、CNR<Spec>，固定数组禁止复制和移动。DAQChannel 只接收已填满的非空 unique_ptr<Spectrum<Spec>>，计算后发布三种只读份额；DAQChannelLike 只接受这一精确类型，不能用字段相似但不一致的对象混入。径向风与四束反演全程保留 Spec，删除动态轴副本、动态谱兼容入口及类型已保证的尺寸/同轴检查；数值、空份额和朝向检查保留。
+
+DAQDevice::channelsReady 交付 shared_ptr<const Frame>，Frame 是通道元组，仅复制小型共享指针，不复制数组或保活 Collector 的原始收包缓冲。Qt 元类型登记及具体绘图入口归型号。四束历史、公式、阈值、重试和取消保持；保存直接遍历原数组，JSON 字段、顺序、六位有效数字、null 及不足两频点的空结果数组保持。
+
+功率谱和径向风/CNR 入口接收具体静态帧的只读份额，直到实际绘图才借用数值 span；不生成 LinearArray 传输副本。具体 Qt 绘图类型由型号注册，公共 QML 接收这些图实例。隐藏功率谱页只保留最新的共享通道元组，显示或量程改变时才准备 GPU 数据。
+
+功率谱创建轴配置只分配一次，显示快照共享它，不再逐帧重建轴。首帧前仍为零平面；径向风/CNR 仍有全部默认零点。QML 创建配置的规格核对保留，防止不同规格数组误接到图窗。LinearArray2D 目前仅作为功率谱创建坐标配置留用，不再承载采集帧；风羽历史与渲染算法保持。
+
+国实、国耀、CDL5、仿真卡直接解码到最终 Spectrum 数组。原始协议字节仍由各 Collector 凑齐并校验，数据排列、字节序不改。旧 LinearSpectrumPtr/LinearSeriesPtr 传输及逐通道无类型信号已退出生产链；下方带日期的旧记录仅作历史。UICore 依赖拆分继续暂缓。
+
 ## 2026-11-14：族模型与算法归属（用户定）
 
 FamilyCore/DAQFamily 现持有 DAQChannelSpec（Spectrum、RadialWind、VerticalWindProfileUnit）、RadialWindCalculation 和 WindProfile；GMBFamily 现持有 GimbalModel 与 SiteCalibration。Algorithm 留下 Matrix、SO3、GaussFit、LinearArray、WallClockHistory、ObjectPolicy，仅依赖标准库和 Boost，不再查找 Qt 或 OpenMP。LidarForward 属于唯一生产使用方 SimCardDevice。
