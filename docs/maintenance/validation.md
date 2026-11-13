@@ -1,3 +1,10 @@
+## 2026-11-14：TaskBase 线程与同步通知契约（用户定）
+
+- TaskBase 补清登记、启停、销毁的主线程约束及不泵事件要求；协程执行中的同步日志/进度接收槽不得直接重入启停或销毁当前任务，需要时排队执行。cancelRun 仅在协程挂起或结束时调用，末端析构首句取消的要求保持。
+- 删除多余的默认析构声明，补齐 QList、QString 的直接包含，同步 FamilyCore README 与协作约束。设备登记、验锁、取消链及运行状态未改，不新增状态。
+- 主程序原 build 的 Windows/MSVC Release 增量构建通过，覆盖任务业务、三任务及 QML 重新编译，日志未发现 C++ 编译警告或错误。8 秒离屏存活冒烟通过，stderr 与上一轮一致，仅有既有 FT_New_Face 字体提示，没有新增诊断。随后仅终止该测试进程，不计作自然退出或硬件验证。
+- 证据：build/taskbase-contract-build.log、taskbase-contract-smoke.{ps1,out,err,json}。原入口仍指向已更新的 build/Release/LiDAR_DataACQ.exe。保留本地源码覆盖与远端固定版本；仅本地提交，不推送、不发 Release。
+
 ## 2026-11-14：FamilyDevice 类型约束与回调契约（用户定）
 
 - FamilyDevice 模板入口要求 CollectorLike、Collector 派生自本族 CollectorBase、Params 与 Request 精确一致；删除构造体中的延后断言。补清 begin/stop 主线程调用、不泵事件、正常完成排队交付与撤单可同步交回空结果的契约。验锁、重试、取消链和运行状态未改。
