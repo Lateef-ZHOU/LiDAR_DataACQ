@@ -2729,3 +2729,11 @@ Windows/MSVC Release 验证：Algorithm 5/5、TaskCore 5/5、ChartCore 4/4、Sim
 - Windows/MSVC Release：Algorithm/build-core、FamilyCore/build-family 与主程序原 build 增量构建通过；两库公开头独立编译通过，module_smoke 各 1/1 通过。构建日志未发现 C++ 编译警告或错误。
 - 主程序原入口的可执行文件已更新，8 秒离屏存活检查通过，stderr 为空；随后仅终止本次测试进程，不作为自然退出或硬件验证。
 - 证据：三个 build 目录的 axes-cleanup-build.log，两库 Testing/Temporary/LastTest.log；主程序 build/axes-cleanup-smoke.{out,err,json}。未运行 Linux、板端或远端拉取验证。本地源码覆盖与远端固定版本保持，仅本地提交，不推送、不发 Release。
+
+## 2026-11-14：二维谱行借用入口收紧（用户定）
+
+- Algorithm 的 LinearArray2D::row 限定 const &，const && 重载显式删除；补充普通与 const 左值可调用、两种右值拒绝的编译期断言，以及 span 不保活数组、借用期间存储和布局须有效的契约。
+- 算法、数据布局和共享份额传输保持不变，UICore 依赖拆分继续暂缓；本地源码覆盖与远端固定提交未改。
+- Windows/MSVC Release：Algorithm/build-core 增量构建及公开头独立编译通过，object_policy、module_smoke 2/2 通过；主程序原 build 增量构建通过。两份构建日志未发现 C++ 编译警告或错误。
+- 原入口可执行文件已更新；8 秒离屏存活检查通过，stderr 为空，随后仅终止本次测试进程。不代表自然退出或硬件验证。
+- 证据：Algorithm/build-core/row-borrow-build.log 和 Testing/Temporary/LastTest.log；主程序 build/row-borrow-build.log、row-borrow-smoke.{out,err,json}。未做 Linux、板端或远端拉取验证。本地提交，不推送、不发 Release。
