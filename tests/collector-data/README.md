@@ -2,9 +2,9 @@
 
 ## 当前入口（2026-11-12）
 
-GMB 的目标与驻留测试已迁入 `TaskCore/tests/gmb_collector.cpp`，CTest 名为 `gmb_collector_contract`。使用已校验的 GMBParameters 直接构造实例；重试从 parameters 构造新实例，目标从 parameters.target 读取。覆盖出圈重置连续驻留、重试从零、停止回报不自行完成及完成冻结。旧 createPrototype/makeSelf/target() 测试和 `--gmb-dwell` 入口已删除。
+GMB 的目标与驻留测试已迁入 `FamilyCore/tests/gmb_collector.cpp`，CTest 名为 `gmb_collector_contract`。使用已校验的 GMBParameters 直接构造实例；重试从 parameters 构造新实例，目标从 parameters.target 读取。覆盖出圈重置连续驻留、重试从零、停止回报不自行完成及完成冻结。旧 createPrototype/makeSelf/target() 测试和 `--gmb-dwell` 入口已删除。
 
-下面的 DAQ 原型测试及性能数据保留历史依据；probe.cpp 中剩余 DAQ 测试仍依赖旧接口，不是当前版本的验证入口。本轮未运行该历史程序。现行通道处理、保存与实例生命周期分别由 TaskCore 的 processing_contract、saving_contract 和本项目 device-lifecycle 覆盖。
+下面的 DAQ 原型测试及性能数据保留历史依据；probe.cpp 中剩余 DAQ 测试仍依赖旧接口，不是当前版本的验证入口。本轮未运行该历史程序。现行通道处理与保存由 FamilyCore 的 processing_contract、saving_contract 覆盖，取消与等待器由本项目 virtual-lifecycle 覆盖；绘图共享份额与 QML 装配由 ChartCore 独立测试及本项目 laser_assembly 覆盖。
 
 ## 历史接口与验证记录
 
@@ -37,7 +37,7 @@ Handle 仍交 `QByteArray`，Collector 收到每包后直接解码到自己的 d
 - 虚拟卡长度校验和未对齐整帧 quint16 读取。虚拟 Handle 的量化与数据类型保持原状。
 - 未完成不交付、完成帧不可再写、按协议确定的帧时间（未完成时换帧可更新）、重试工厂保留上下文但重置帧时间和收集区、数组按值共享、消费者写入时分离以及共享份额跨 Collector 寿命存活。
 
-国耀仍沿用原来的计数判齐，没有新增分包位图或去重；这套测试不把重复包风险当作已解决。线程发布、取消保留完成帧与看门狗隔离由 [device-lifecycle](../device-lifecycle/README.md) 覆盖。实际 worker 出图数组与 Collector 共享、各型号数值、小端 double 文件和 QML 链由 [sim-surface](../../prototypes/sim-surface/README.md) 覆盖；保存失败与异步保活由 [spectrum-save](../spectrum-save/README.md) 专项测试覆盖。
+本节为历史验证范围，其中 sim-surface 与旧 spectrum-save 不再是现行验证入口。当前通道处理、保存、取消与图表验证入口见本文开头；不为归档测试恢复已删除的类型或二进制保存格式。
 
 ## 收包侧微基准
 

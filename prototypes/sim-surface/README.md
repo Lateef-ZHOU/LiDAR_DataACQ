@@ -1,4 +1,4 @@
-> 历史原型：本目录保留早期接口快照，已不适配当前 DAQ 和风廓线接口，不作为当前构建/验证入口。2026-11-14 原帧直传改造使用 Algorithm、TaskCore、ChartCore、各采集卡的独立测试，以及主程序 tests/laser-assembly.cpp、tests/wind-profile/probe.cpp 覆盖；不为本原型恢复旧视图或兼容接口。下文结果均为当时记录。
+> 历史原型：本目录保留早期接口快照，已不适配当前 DAQ 和风廓线接口，不作为当前构建/验证入口。2026-11-14 原帧直传改造使用 Algorithm、FamilyCore、ChartCore、各采集卡的独立测试，以及主程序 tests/laser-assembly.cpp、tests/wind-profile/probe.cpp 覆盖；不为本原型恢复旧视图或兼容接口。下文结果均为当时记录。
 
 # Surface 主程序 Direct3D 探针
 
@@ -11,7 +11,7 @@
 
 2026-10-17：用户已确认主程序效果，批准彻底移除 VTK。当前仅保留共享 QRhi Surface；旧图、颜色表、设备成员/属性/谱信号接线及 VTK 构建打包依赖已删除。主程序、独立原型和本探针都使用 Direct3D11。
 
-## 试用
+## 历史试用步骤（已停用）
 
 1. 连接虚拟云台；在虚拟采集卡“架设与风场”选择它，连接并开始采集。
 2. “功率谱 3D”支持无 Roll 旋转、整幅视图滚轮缩放、三轴刻度、曲面网格和固定 SSAA。
@@ -20,13 +20,13 @@
 
 [接口与分层](../rhi-spectrum/README.md)是现行说明。SurfaceChart.qml 保存最新 double 原谱、Z 范围，并决定何时提交；绘制层只保存处理后的高度，负责相机手势和无参视角复位。2D 不设独立控制器，QML 只创建绘图器、布局和接线。主窗口 4× MSAA 用于 2D 几何，Surface 固定宽高各 2 倍 SSAA，两者不混用。
 
-## 重复验证
+## 历史验证记录（非现行入口）
 
 2026-10-18 分层迁移验证：证据在 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-18/chart-layers/`。在线 **74 项通过**，包含 2D 隐藏采样完整、风速/CNR 悬停与 Y 轴联动不回发、真值首列、原谱共享、无参复位不准备/上传高度、全部型号页面，以及真实 Workbench 创建/销毁。2D 与 Surface 的实际截图已检查。主工程 Release /W4 零警告，69 个单头零诊断，qmllint 仍只有 3 条既有提示，8 秒离屏 stderr 与基线一致。
 
 450×200 谱经实际 QML 控制器重放，100 ms / 16 ms 节拍各 120 帧均上传 120 次；QML 调用连同钳值、轴准备的 CPU 中位耗时约 0.2 ms/次。字段 `qml_submit_and_prepare` 包含整个同步提交，不再把它标成纯 C++ 准备时间；不包含完整 GPU 时间，也不等于纯跨语言成本。
 
-在仓库根执行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File prototypes/sim-surface/run.ps1`。默认构建到 `%TEMP%/lidar_sim_surface_build`，支持 -BuildDirectory / -ResultDirectory。探针只连接自建虚拟设备，结束后关闭自己的窗口；文件格式检查仅在指定结果目录落盘。
+原 run.ps1 仅随历史源码保留，不用于当前版本构建。当前绘图验证运行 ChartCore 的独立测试；通道处理与保存运行 FamilyCore 的 processing_contract、saving_contract；端到端装配及历史采样分别见主程序 tests/laser-assembly.cpp 和 tests/wind-profile。不要用下文历史通过数量代替现行验证结果。
 
 探针编译真实设备和 QML 页面；独立绘图夹具 Probe*Charts 只在测试目标中接外部设备，并使用生产 TabPane。真实官邸由 Workbench 检查覆盖，包括各卡谱信号、隐藏收报及恢复一次显示。检查：
 

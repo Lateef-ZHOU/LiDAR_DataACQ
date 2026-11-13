@@ -1,3 +1,12 @@
+## 2026-11-14：FamilyCore 双入口一致性与归档验证指向（用户定）
+
+- FamilyModels 在 CMake 配置阶段比较库源码指纹（相对路径及 SHA256，覆盖公开头、可选模块和构建文件），完整入口复用同一检查；不同源码或缺少来源标记的目标立即拒绝。文档与测试不参与指纹，不依赖 Git。源码变化会触发增量重新配置；不同目录的相同源码可接入。依赖固定提交约定保持，不新增运行时状态。
+- 删除完整 FamilyCore 重复的 Algorithm/Boost 准备分支，保留实际使用的 Boost 链接。UICore 对 HandleCore 的依赖暂不拆分；算法、四束历史和共享份额传输代码未改。
+- 标明 sim-surface 的试用与验证步骤均为历史，移除其现行运行指向；collector-data 与 wind-profile 说明指向 FamilyCore、ChartCore 和现行装配验证，修正新风廓线帧的归属。历史结果保留，不恢复兼容类型。
+- Windows/MSVC Release：FamilyCore/build-models 构建/单头及 1/1；build-family 构建/单头及 16/16（含两种加载顺序、相同副本、不同头文件、不同构建文件、未知目标、增量修改拒绝七项）；ChartCore/build-current 构建/单头及 4/4。
+- 主程序原 build Release 增量构建、CTest 8/8（沿原入口补齐 DLL PATH）、8 秒离屏存活冒烟通过；stderr 为空，随后只终止测试进程，不据此宣称自然退出或硬件测试。沿用原启动入口和本地源码覆盖，不更新远端固定提交。
+- 证据：FamilyCore/build-family/entry-{build,all-tests}.log、build-family/tests/entry-*/configure.log 与 incremental.log；FamilyCore/build-models/entry-build.log；ChartCore/build-current/entry-{build,test}.log；主程序 build/entry-{build,test}.log 与 entry-smoke.{out,err,json}。未见 C++ 编译警告。本轮未做 Linux、硬件或远端拉取验证；仅本地提交，不推送、不发 Release。
+
 ## 2026-11-14：族算法迁移与轻量绘图依赖（用户定）
 
 - FamilyCore 接收 DAQFamily/DAQChannelSpec、RadialWind、WindProfile，GMBFamily/GimbalModel、SiteCalibration；SimCardDevice 接收 LidarForward。Algorithm 保留通用数学、拟合、数组、对象约束及墙钟历史，CMake/测试/工作流不再查找 Qt 或 OpenMP。旧头与对应旧测试入口删除，测试按职责迁入。
