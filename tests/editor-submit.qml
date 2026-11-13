@@ -11,7 +11,7 @@ Item {
         property var mounting: ({ azimuth: 0, elevation: 0, roll: 0,
             gimbalAngles: function(az, el) { return {pan: az + 5, tilt: el + 2} } })
         signal anglesReady(var at, real p, real ti, real az, real el)
-        function issueGoTo(p, t, parameters) { ++sends; last = [p, t, parameters.speed]; return false }
+        function issueGoTo(p, t, panSpeed, tiltSpeed) { ++sends; last = [p, t, panSpeed]; return false }
         function sendParams(v) { ++sends; last = [v]; return false }
     }
     QtObject {

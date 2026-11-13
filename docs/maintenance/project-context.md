@@ -549,3 +549,10 @@ TaskCore 公共 DAQControl 删除国耀“下发”按钮，每次合法编辑�
 ## 表单分隔、气泡与预览状态行（2026-11-05）
 
 2026-11-05 用户定：UICore统一FormSeparator与FormToolTip，保留原主题留白、独立气泡及400ms延时；任务预览状态行复用FieldRow。业务、按钮横纵排布和组间距保持。增量构建、UICore 3/3、四窗装配及八秒冒烟通过，原入口更新，仅本地提交、不推送。
+
+
+### 2026-11-13：静态不可变风廓线帧（用户定）
+
+当前定义以此条取代上述旧的动态 VerticalWindProfileUnit 描述。Algorithm/DAQChannelSpec.h 的 WallClockArray 私有继承 array<const T,N>，时间为 const；VerticalWindProfileUnit<Spec> 继承静态通道规格和墙钟数组，高度角也是 const。反演先计算可写局部数组，再一次构造整帧。帧不能赋值；历史替换共享指针，保留外部旧份额的寿命。WallClockElement 和历史窗口语义保持。
+
+Qt/QML 与 AcqSaver 的统一接口仍交 VerticalWindProfilePtr，内部为持有原帧的只读 WindProfileView，只在边界记录时间/轴并借用原数组，不复制风矢量。虚拟风场的动态高度网格独立放在 WindField::Frame，同样先计算后构造不可变帧；不伪装为采集通道。保存格式、重试及取消链不变。

@@ -2570,3 +2570,13 @@ GMB/DAQ 族组合持有 Device，分别继承 QObject / QThread；Device 的 onS
 DAQChannelSpec 的尺寸改为 rangeGateCount（距离门数量）和 frequencyBinCount（每门频点数量），同步 Algorithm、TaskCore、四类采集卡规格及主程序测试。静态 Spectrum 的数组长度与行主序不变；通用二维传输对象及 SpectrumLike 的 rows/columns 读取接口保持。
 
 本地源码覆盖下，主程序 build/virtual-lifecycle Release 增量构建通过，daq_request_lifecycle 1/1 通过。算法库和各官邸的独立验证记录见各自提交。未更改远端固定版本，暂不推送。
+
+### 2026-11-13 不可变墙钟数组与静态风廓线（用户定）
+
+WallClockArray 的固定数组元素和时间戳均为 const；VerticalWindProfileUnit<Spec> 定义在 DAQChannelSpec.h，继承规格与墙钟数组，高度角为 const。算法先完成局部结果数组，再一次构造整帧。不可赋值对象由历史中的共享指针替换；WallClockElement、历史单调追加及区间抽取未改。异构 Qt/绘图/保存入口用保活原帧的 WindProfileView，只借用数组，不复制风矢量；动态仿真风场保留自己的不可变 Frame。
+
+Windows/MSVC Release 验证：Algorithm 5/5（新增不可写、不可赋值、右值借用拒绝、历史覆盖后共享保活），ChartCore 4/4，TaskCore 5/5（含静态帧落盘），SimCardDevice 2/2，HfnlDevice 1/1，LidarQDevice 1/1，cdl5Device 3/3，主程序 wind-profile 1/1，共 22 项通过。相关独立头文件目标随模块构建通过。原 build 的 LiDAR_DataACQ 与 laser_assembly 构建通过，无编译器 warning C/error C；qmllint 目标通过。
+
+原程序八秒离屏冒烟通过；装配验证确认四设备、三任务、唯一后端、CDL 九图与整帧共享历史，八秒正常退出。离屏日志有 Qt 字体目录缺失提示；装配使用 Null 图形后端另有 No QRhi 提示，不作为真实 GPU 渲染验证。测试发现旧 editor-submit 替身仍按旧对象读取速度，已同步为数值参数；radialReady/FirstBin 的旧测试引用也已适配。
+
+证据：build/immutable-final-build.log、immutable-qmllint.log、immutable-smoke.err、immutable-assembly.log，以及各模块现有构建目录的 CTest 记录。本轮仅本机源码覆盖验证，未验证 Linux 或操作实物；远端固定提交未更新，不推送、不发 Release。
