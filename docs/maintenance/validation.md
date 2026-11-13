@@ -1,3 +1,10 @@
+## 2026-11-14：GMB 析构声明与定位注释整理（用户定）
+
+- 删除 FamilyCore 的 GMBDevice 多余默认析构声明，末端预析构与继承清理链保持。纠正 GMBDevice、GimbalSection 的手动定位注释：编辑完成后启动运行槽和型号看门狗，页面不等待完成、不另记成功日志，底层继续验锁并报告拒绝原因。同步 FamilyCore README。
+- 坐标换算、标定、重试和取消逻辑未改；按小改范围执行增量构建和冒烟，不新增测试或重跑全套专项。
+- 主程序原 build Windows/MSVC Release 增量构建通过，未发现 C++ 编译警告或错误；原入口可执行文件已更新。8 秒离屏存活冒烟通过，stderr 为空，与前轮基线一致；随后仅终止本次测试进程，不计作自然退出、实物或 GPU 绘制验证。
+- 证据：build/gmb-cleanup-build.log、build/gmb-cleanup-smoke.{out,err,json}。保留本地源码覆盖与远端固定版本，仅本地提交，不推送、不发 Release。
+
 ## 2026-11-14：GMB 实测位形借用接口（用户定）
 
 - FamilyCore 的 GMBCollector::measured 改为 const & 限定、返回 const optional<PanTiltModel>&，const && 显式删除；普通及 const 右值均不能调用。借用不保活 Collector，收集期间不得与 feed 并发读；完成交付后可在结果份额保活范围内读取冻结结果。TaskBase 同步换算使用 const 引用，不复制关节存储。
