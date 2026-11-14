@@ -39,7 +39,7 @@ int main(int argc, char **argv)
     // 两帧之间的 13 个边界任意拆分：8192 种分片，验证帧头所在读取块的时间。
     for (unsigned mask = 0; mask < (1u << 13); ++mask)
     {
-        SerialRxProbe<PelcoDHandle> receiver;
+        SerialRxProbe<PelcoDHandle, PelcoFrame::Size / 2> receiver;
         std::vector<QByteArray> frames;
         std::vector<RxTime> times;
         std::array<RxTime, 2> expected{};
@@ -58,7 +58,7 @@ int main(int argc, char **argv)
         require(times == std::vector<RxTime>{expected[0], expected[1]}, "frame timestamp did not follow its header block");
     }
     {
-        SerialRxProbe<PelcoDHandle> receiver;
+        SerialRxProbe<PelcoDHandle, PelcoFrame::Size / 2> receiver;
         std::vector<QByteArray> frames;
         const std::function<void(std::span<const unsigned char>, RxTime)> collect = [&](std::span<const unsigned char> frame, RxTime) { frames.emplace_back(reinterpret_cast<const char *>(frame.data()), static_cast<qsizetype>(frame.size())); };
         QByteArray bad = a; bad[6] = 0;

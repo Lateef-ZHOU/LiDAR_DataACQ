@@ -1,3 +1,15 @@
+## 2026-11-15：按半个最小帧长分块上传（用户定）
+
+SerialHandle 使用编译期分块上限：激光器 6、Pelco-D 3、温控 1 字节。SerialConn 仍最多读取 256 字节，再顺序交付不超过上限的非空 span，不等待短块凑满。一次 onRX 最多交付一帧，长坏候选重同步后的积压严格等后续非空输入。设计考量与从空缓冲开始的反例已写入 HandleCore/docs/reference.md：分块减少调用，接受异常恢复更慢，不把单字节或半帧上限误当作永不积压的保证，也不假设只有高整体丢包率才会触发。环形容量同步增加最多一块减一的余量，保留协议最大帧长；TX、75 ms 温控节奏、重连和关闭链保持。
+
+- Windows Release、公开头及专项：HandleCore 6/6、激光器 9/9、亚安 2/2、温控 1/1、主程序串口协议 1/1，共 19/19。覆盖分块顺序和时间、短块立即交付、54 字节坏候选恢复、无新输入不排空、最大帧末块与下一帧头及重连清理。
+- 原主程序 Release 增量构建通过，无 C++ 编译/链接警告；8 秒离屏冒烟通过，stderr 与既有 37 字节字体基线一致，原启动入口已更新。
+- 主程序、激光器、温控、亚安四个配置的 qmllint 目标返回 0；保留两条亚安模板设备到 QObject 的既有静态识别告警。本轮没有运行全量 all_qmllint，没有 QML 页面或业务接口修改。
+- Linux Release：HandleCore 6/6、DeviceCore 2/2、CDL5 3/3、BridgeCore 4/4，共 15/15；最终串口头文件同步后已重建复验。首次新目录配置漏传 DeviceCore 所用的依赖覆盖名而尝试远端拉取，补齐显式本地覆盖后通过，没有改远端版本。
+- 证据：build/serial-chunk-*-{build,test}.log、serial-chunk-linux.log、serial-chunk-qmllint.log、serial-chunk-qmllint-result.json、serial-chunk-smoke.json；Linux 为 ArchHFNL:~/serial-chunk-20261115。协议专项旧 build/serial-byte-pelco 复用配置，本轮日志用 serial-chunk-pelco 前缀。
+
+各库与主程序仅本地提交，继续原 build 相邻源码覆盖；未推送、未发 Release、未更新板端或操作实物。
+
 ## 2026-11-15：串口逐字节上传，由 onRX 成帧（用户定）
 
 HandleCore 删除 SerialFramer 和 SerialConn/SerialHandle 的 Framer 模板参数。底层仍每次最多读取 256 字节，按原顺序将每个新字节同步交入 onRX，不使用空输入排空，不增加按最小帧长度计算的分块配置。激光、Pelco-D 和温控的半帧及重同步状态收回具体 Handle，connOpen 在每次打开前清空；结果成员存储保活同步借用。TX 只读 vector、75 ms 温控发送队列、重连和关闭链保持。
