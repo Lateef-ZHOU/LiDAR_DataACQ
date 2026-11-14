@@ -195,7 +195,7 @@ Q_SIGNALS:
     void connectionChanged(HandleCore::ResourcePhase) override;
     void logMessage(const std::string &) const final;
 private:
-    void onData(const QByteArray &, RxTime) override {}
+    void onData(std::span<const unsigned char>, RxTime) override {}
     std::shared_ptr<PcapParams> connOpen(const PcapParams &params) override
     {
         const std::lock_guard guard(gate_);

@@ -1,3 +1,11 @@
+## 2026-11-14：onData 只读 span 验证
+
+Handle 上传虚接口改为只读 span；Device、激光、温控在既有解析入口同步借用 Qt 视图，Bridge 入队持有 vector。测试替身与说明同步；TXRuling 保留标准支持的 vector<unsigned char>，单包/批量 send 继续使用只读 span。
+
+Windows 主程序 Release 增量构建无 C++ 编译/链接警告；生命周期 8/8；HandleCore 6/6、DeviceCore 2/2、激光 9/9、温控 1/1、Pelco-D 2/2、仿真转台 2/2、仿真采集 1/1。8 秒离屏冒烟存活，stderr 37 字节，与原字体提示基线一致。原入口指向的 build/Release/LiDAR_DataACQ.exe 已更新。
+
+Linux x86_64 Release：HandleCore 6/6、DeviceCore 2/2、CDL5 3/3、BridgeCore 4/4。证据 build/ondata-*.log、ondata-smoke.json，以及 ArchHFNL:~/ondata-20261114。没有修改 QML 或对 QML 暴露的信号接口，本轮未重复全量 qmllint。未操作硬件，不推送、不发 Release，远端固定依赖声明不改。
+
 ## 2026-11-14：发送裁决所有权与收发 span（用户定）
 
 TXRuling 改为公开继承 vector<unsigned char>，onTX 输入只读 span；其余指定收发接口与派发回调统一只读 span，连接通知补齐 Q_EMIT。异步字节仍由实际入队处取得所有权，onData/协议编解码的 Qt 边界暂留；不新增成员状态。发送顺序、重连和同步关闭保持。

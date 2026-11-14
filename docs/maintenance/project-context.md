@@ -1,3 +1,7 @@
+## 2026-11-14：Handle 上传只读视图（用户定）
+
+onData(std::span<const unsigned char>, RxTime) 在收包线程同步借用字节，视图本身不保活。HandleBase 不再包含或构造 QByteArray；Decode 直接交出 RXRuling 的视图。Device/具体设备仅在现有 Qt 解析入口构造零拷贝适配，异步使用必须先取得字节所有权。发送、重连、关闭与取消链不变。 Bridge 两个方向入队时复制为标准 vector，测试替身在本地适配既有 Qt 断言。TXRuling 维持标准库支持的 vector<unsigned char>，send 维持单层/嵌套只读 span。
+
 ## 2026-11-14：Handle 收发视图与发送所有权（用户定）
 
 TXRuling 公开继承 std::vector<unsigned char>，Encode 裁决持有最终报文；onTX 只同步借用 std::span<const unsigned char> 输入，返回值在 connSend 完成前存活。Queued 由实际队列持有报文，Drop 拒收。RXRuling 继续借用只读 span。connLoop 的 sink、makeDispatch、connSend、onRX、onTX 全部使用只读 span，不增加别名、成员缓冲或转发层。连接通知补齐 Q_EMIT，发送顺序、失败短路、重连和关闭行为不变。
