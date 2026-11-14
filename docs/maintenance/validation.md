@@ -1,3 +1,17 @@
+## 2026-11-15：串口逐字节上传，由 onRX 成帧（用户定）
+
+HandleCore 删除 SerialFramer 和 SerialConn/SerialHandle 的 Framer 模板参数。底层仍每次最多读取 256 字节，按原顺序将每个新字节同步交入 onRX，不使用空输入排空，不增加按最小帧长度计算的分块配置。激光、Pelco-D 和温控的半帧及重同步状态收回具体 Handle，connOpen 在每次打开前清空；结果成员存储保活同步借用。TX 只读 vector、75 ms 温控发送队列、重连和关闭链保持。
+
+用户明确接受：激光坏帧重同步后若还有完整帧，一次只交付一帧，其余等待新字节；没有新输入就继续保留，重连清空。激光与温控使用触发交付块的时间，Pelco-D 保留帧头块时间。新增针对性测试覆盖该边界和重连时旧半帧清理。
+
+- Windows Release、公开头及 CTest：HandleCore 6/6、RayshiningDevice 9/9、SqafDevice 2/2、TCM232Device 1/1；主程序串口协议 1/1，共 19/19。旧串口测试缓存指向迁移前路径，本轮在 build/serial-byte-pelco 重新配置，没有更改旧缓存。
+- 原 build 的主程序 Release 增量构建通过，无 C++ 编译/链接警告；8 秒离屏冒烟通过，stderr 与既有 37 字节字体基线完全一致。原启动入口已更新。
+- CMake all_qmllint 返回 0，日志为 build/serial-byte-qmllint.log，结果记录为 serial-byte-qmllint-result.json；仍有现有的 Qt.AlignTop、绘图基类 setData 以及模板设备到 QObject 的静态识别告警，不宣称零告警。
+- Linux Release：HandleCore 6/6、DeviceCore 2/2、CDL5 3/3、BridgeCore 4/4，共 15/15；验证 Bridge 的串口端点编译和转发。没有执行 Linux 激光器独立 9 项测试，也未操作实物设备。
+- 日志：build/serial-byte-*-{build,test}.log、serial-byte-linux.log、serial-byte-smoke.json；Linux 源码及构建在 ArchHFNL:~/serial-byte-20261115。
+
+依赖本地提交：HandleCore 1484df9、RayshiningDevice f6f85c0、SqafDevice 96b13d2、TCM232Device 4cef3b8。仍以相邻源码覆盖联调，未改远端固定版本；本轮不推送、不发 Release、不更新板端。
+
 ## 2026-11-14：温控发送直接检查 span（用户定）
 
 TCM232Device::Handle::onTX 直接检查 span 是否为空及是否包含 CR/LF，删除 QByteArray::fromRawData 适配；波特率枚举转换改为 static_cast<int>。发送队列、75 ms 间隔、末条冷却、重连和关闭保持。

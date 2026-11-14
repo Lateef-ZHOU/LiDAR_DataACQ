@@ -1,3 +1,11 @@
+## 2026-11-15：单字节 onRX 成帧（用户定）
+
+SerialConn/SerialHandle 不再带 Framer 模板参数，SerialFramer concept 与独立 Framer 类删除。串口仍批量读取（最多 256 字节），按序将每个新字节作为长度恰为 1 的只读 span 同步交入 onRX，沿用同一读取块的 RxTime；不调用空输入，不设置按最小帧长推算的分块参数。具体协议 Handle 的 onRX 保存半帧、校验和重同步状态，每次返回 Drop 或至多一帧；不改变 HandleBase 的单项裁决接口。
+
+接收状态仅由工作线程访问。具体 Handle 覆盖 connOpen，在每次打开（含自动重连）前清空旧半帧，再调用 SerialHandle::connOpen；关闭仍由原机制等待收包结束。RXRuling 借用的连续结果存于 Handle，保持至下一次 onRX，onData 同步消费，异步使用须取得所有权。TX vector 只读引用、发送顺序及关闭链保持；温控 75 ms 队列不变。
+
+激光器坏帧仍仅丢一字节重新找头。一次新字节最多交付一帧；若重同步后还剩完整帧，严格等待后续新字节触发，不增设空输入排空、定时补发或后台队列。若不再有输入，剩余帧就留在缓冲中，重新连接时清空。激光/温控结果使用触发交付的读取块时刻，Pelco-D 保留帧头所在块的时刻。 原 build 使用本地源码覆盖，远端固定版本不变，不推送。
+
 ## 2026-11-14：connSend 使用自有数组的只读引用（用户定）
 
 connSend 统一接受 const std::vector<unsigned char>&，各串口、网口、DMA 和仿真实现保持同一虚接口。Encode 直接引用自有 TXRuling；SerialHandle 直接把同一数组交给 SerialConn::send，删除临时 vector 复制。RX 与 onTX 输入仍为只读 span，异步回复和定时发送队列自行持有字节。发送顺序、失败短路、重连和关闭保持。 温控定时队列持有 vector；Pcap 异步回复在排队前拥有最终字节。其余协议编码器仍可在现有边界由 QByteArray 转为 vector。使用本地源码覆盖联调，不更新远端版本，不推送。
