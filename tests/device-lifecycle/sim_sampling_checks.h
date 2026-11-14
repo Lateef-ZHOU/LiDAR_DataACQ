@@ -1,3 +1,4 @@
+#include <vector>
 #pragma once
 #include <QSemaphore>
 #include "DAQFamily/WindProfile.h"
@@ -7,10 +8,11 @@
 #include <QSignalSpy>
 
 
-// 仅供同步发送表达式借用；返回视图不保活参数，不能跨语句保存。
-static std::span<const unsigned char> samplingSendBytes(const QByteArray &bytes)
+// 将既有 Qt 测试命令转换为自有字节。
+static std::vector<unsigned char> samplingSendBytes(const QByteArray &bytes)
 {
-    return {reinterpret_cast<const unsigned char *>(bytes.constData()), static_cast<std::size_t>(bytes.size())};
+    return {reinterpret_cast<const unsigned char *>(bytes.constData()),
+            reinterpret_cast<const unsigned char *>(bytes.constData()) + bytes.size()};
 }
 
 // 固定输入便于验证线程与窗口；沿真实 Handle/合成器/Collector 接口，不替换取数机制。

@@ -1,6 +1,14 @@
+## 2026-11-14：发送入口使用 vector 只读引用（用户定）
+
+单包 `send(const std::vector<unsigned char>&)`，批量 `send(const std::vector<std::vector<unsigned char>>&)`。外层 const 引用同时限制内层修改；批量以 `const auto &` 逐条访问，参数传递和遍历不复制数组。不保留 span 发送重载。同步调用期间调用方存储有效，异步队列仍在入队处取得独立所有权。
+
+`onTX`、`connSend` 与接收链继续使用只读 span；TXRuling 仍拥有 vector 字节。当前 Qt 命令工厂未迁移，Device 在手动发送、启动/重试、撤单三个现有边界将 QByteArray 复制为 vector；激光和温控在协议生成后做同样转换。这是边界转换成本，不是引用传参复制。Bridge 队列已有 vector，可直接传引用。顺序、首败短路、空批次、Queued、重连和关闭保持。
+
+以下带日期的单层/嵌套 span 发送入口记录为历史方案，由本条取代；不改变内部收发视图契约。本轮不推送。
+
 ## 2026-11-14：Handle 上传只读视图（用户定）
 
-onData(std::span<const unsigned char>, RxTime) 在收包线程同步借用字节，视图本身不保活。HandleBase 不再包含或构造 QByteArray；Decode 直接交出 RXRuling 的视图。Device/具体设备仅在现有 Qt 解析入口构造零拷贝适配，异步使用必须先取得字节所有权。发送、重连、关闭与取消链不变。 Bridge 两个方向入队时复制为标准 vector，测试替身在本地适配既有 Qt 断言。TXRuling 维持标准库支持的 vector<unsigned char>，send 维持单层/嵌套只读 span。
+onData(std::span<const unsigned char>, RxTime) 在收包线程同步借用字节，视图本身不保活。HandleBase 不再包含或构造 QByteArray；Decode 直接交出 RXRuling 的视图。Device/具体设备仅在现有 Qt 解析入口构造零拷贝适配，异步使用必须先取得字节所有权。发送、重连、关闭与取消链不变。 Bridge 两个方向入队时复制为标准 vector，测试替身在本地适配既有 Qt 断言。TXRuling 维持标准库支持的 vector<unsigned char>，send 的现行契约见顶部 vector 只读引用条目。
 
 ## 2026-11-14：Handle 收发视图与发送所有权（用户定）
 

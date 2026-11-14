@@ -1,3 +1,11 @@
+## 2026-11-14：vector 引用发送验证
+
+Handle 单包和批量 send 改成 const vector&，内部 onTX/connSend 与上传保持只读 span。Device/激光/温控现有 Qt 命令在边界复制为 vector；本轮未迁移命令工厂，引用传参本身不复制。
+
+Windows 主程序 Release 增量构建无 C++ 编译/链接警告；HandleCore 6/6、DeviceCore 2/2、温控 1/1、激光 9/9、Pelco-D 2/2、仿真转台 2/2、仿真采集 1/1、生命周期 8/8、主程序串口 1/1，合计 32/32。8 秒离屏冒烟存活，stderr 37 字节，与原字体提示基线一致。原启动入口指向的 build/Release/LiDAR_DataACQ.exe 已更新。
+
+Linux Release：HandleCore 6/6、DeviceCore 2/2、CDL5 3/3、BridgeCore 4/4，合计 15/15。证据 build/vectorsend-*.log、vectorsend-smoke.json 和 ArchHFNL:~/vectorsend-20261114。本轮无 QML/对 QML 暴露的信号接口变动，未重复全量 qmllint。不推送、不发 Release，未操作硬件，远端固定声明不改。
+
 ## 2026-11-14：onData 只读 span 验证
 
 Handle 上传虚接口改为只读 span；Device、激光、温控在既有解析入口同步借用 Qt 视图，Bridge 入队持有 vector。测试替身与说明同步；TXRuling 保留标准支持的 vector<unsigned char>，单包/批量 send 继续使用只读 span。
