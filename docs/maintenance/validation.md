@@ -1,3 +1,12 @@
+## 2026-11-14：接收裁决只读 span 与异步所有权（用户定）
+
+- HandleCore `ee830c0`：RXRuling 继承 std::span<const unsigned char>，同步 Decode 通过 QByteArray 视图借用原缓冲；Reject 复制字节后投递。Pcap 在同一作用域构造并捕获 ARPReply，不返回临时拥有型报文的 span。重连、关闭、原连接保活和销毁移除队列保持。
+- 各 Handle 配套本地提交：SqafDevice `7ece197`、RayshiningDevice `d5ff3b7`、TCM232Device `8fd871c`、SimGimbalDevice `f5571d0`、SimCardDevice `16f73cd`、cdl5Device `92deb94`；同步上传接口仍为 QByteArray 视图，异步留存测试均显式取得所有权。FamilyCore `b0cc5aa` 仅适配处理链测试。BridgeCore `a11802c` 的设备侧转发也显式复制，DMA 测试接入现行 ADC0 夹具。
+- Windows/MSVC/Qt 6.11.2：HandleCore Release/公开头构建及 CTest 6/6；亚安串口 1/1、激光串口 1/1、温控后端/串口 1/1、仿真卡 Handle 1/1、仿真转台 2/2、FamilyCore processing_contract 1/1 全部通过。日志分别为 HandleCore/build-virtual-all、SqafDevice/build-params、RayshiningDevice/build-rxspan、TCM232Device/build-rxspan、SimCardDevice/build-rxspan、SimGimbalDevice/build-rxspan、FamilyCore/build-core 下的 rxspan-{build,test}.log。独立验证复用本地源码覆盖；旧缓存中的迁移前库名和已卸载编译器路径未作为当前源码缺陷处理。
+- ArchHFNL Linux/GCC/Qt 6.8.3：HandleCore 6/6、cdl5Device DMA/UDP 3/3、BridgeCore 4/4 全部通过。覆盖缓冲复用、串口帧释放后投递、DMA 整帧转发、所属线程发送及进程退出；证据 ~/rxspan-20261114/*-{config,build,test}.log。测试使用硬件替身，本轮未做 ARM 交叉构建、硬件通信或板端部署。
+- 主程序 build/virtual-lifecycle 增量构建及生命周期 CTest 8/8 通过（92.02 秒），覆盖 device_lifecycle、task_sequences、run_awaiter_rejection、device_coro_contracts、run_awaiter_requests、run_awaiter_handoffs、daq_request_lifecycle、start_replacement。无 C++ 编译警告或错误；证据该目录 rxspan-{build,test}.log。
+- 主程序原 build Windows Release 增量构建通过，无新增 C++ 编译警告或错误。8 秒离屏存活冒烟通过，stderr 37 字节，与上轮基线完全相同（仅 FT_New_Face 提示）；随后仅终止测试进程，不计作自然退出或 GPU/硬件验证。证据 build/rxspan-build.log、build/rxspan-smoke.{ps1,out,err,json}。原入口仍指向 build/Release/LiDAR_DataACQ.exe；保留本地源码覆盖与远端固定版本，不推送、不发 Release。
+
 ## 2026-11-14：径向风规格读取与峰位说明（用户定）
 
 - FamilyCore `d07b48d`：删除 RadialWindCalculation::Calc 中四个仅转写 Spec 字段的局部常量，直接读取距离门数、频点数、频率起点和步进。纠正峰位 x0 为频点坐标、多普勒频移需减去零风速参考的说明。循环外派生系数、运算顺序、算法、阈值、缺测、分配和并行写入保持不变。

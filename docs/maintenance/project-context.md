@@ -1,3 +1,7 @@
+## 2026-11-14：接收裁决与字节所有权（用户定）
+
+2026-11-14 接收所有权：RXRuling 改为 std::span<const unsigned char>；Handle.onData 仍以 QByteArray 零拷贝视图同步交付，视图仅在回调期间有效。同步 Collector 直接消费；原始字节跨线程留存须复制取得所有权。Bridge 两个方向均先复制，ARP 回复在构造处捕获自有报文排队；重连、关闭和原连接保活规则不变。
+
 ## 2026-11-14：DAQ 静态帧与边界（用户定）
 
 功率谱、径向风和 CNR 分别使用 Spectrum<Spec>、RadialWind<Spec>、CNR<Spec>，固定数组禁止复制和移动。DAQChannel 只接收已填满的非空 unique_ptr<Spectrum<Spec>>，计算后发布三种只读份额；DAQChannelLike 只接受这一精确类型，不能用字段相似但不一致的对象混入。径向风与四束反演全程保留 Spec，删除动态轴副本、动态谱兼容入口及类型已保证的尺寸/同轴检查；数值、空份额和朝向检查保留。
