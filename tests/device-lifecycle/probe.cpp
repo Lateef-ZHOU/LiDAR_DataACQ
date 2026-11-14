@@ -1,3 +1,4 @@
+#include <string>
 #include "CallbackHandle.h"
 #include "ChartTypes.h"
 #include <algorithm>
@@ -98,7 +99,7 @@ public:
     ~ProbeHandle() override = default;
 Q_SIGNALS:
     void connectionChanged(HandleCore::ResourcePhase) override;
-    void logMessage(const QString &text) const final;
+    void logMessage(const std::string &text) const final;
 private:
     std::shared_ptr<ProbeConn> connOpen(const ProbeParams &params) override
     {
@@ -141,7 +142,7 @@ private:
     {
         if (!conn)
         {
-            Q_EMIT logMessage(QStringLiteral("设备未连接，无法发送数据"));
+            Q_EMIT logMessage("设备未连接，无法发送数据");
             return false;
         }
         if (bytes == "start") ++conn->state->starts;
@@ -156,7 +157,7 @@ private:
             ++conn->state->stops;
         if (!conn->state->sendSucceeds)
         {
-            Q_EMIT logMessage(QStringLiteral("测试传输发送失败"));
+            Q_EMIT logMessage("测试传输发送失败");
             return false;
         }
         return true;
@@ -186,7 +187,7 @@ public:
     PcapParams snapshot(int i) const { const std::lock_guard guard(gate_); return opened_.at(i); }
 Q_SIGNALS:
     void connectionChanged(HandleCore::ResourcePhase) override;
-    void logMessage(const QString &) const final;
+    void logMessage(const std::string &) const final;
 private:
     void onData(const QByteArray &, RxTime) override {}
     std::shared_ptr<PcapParams> connOpen(const PcapParams &params) override
@@ -252,7 +253,7 @@ public:
         : state_(std::move(state)), sentinel_{state_},
           core_(new ProbeCore([this](const QByteArray &raw, RxTime) -> std::optional<QByteArray> {
               ++state_->active; ++state_->callbacks;
-              Q_EMIT core_->logMessage(QStringLiteral("probe stream message"));
+              Q_EMIT core_->logMessage("probe stream message");
               state_->entered.release();
               acquire(state_->allowCallback);
               require(state_->cleanups == 0 && state_->membersDestroyed == 0, "callback saw destroyed state");
@@ -484,6 +485,7 @@ void qmlThreadLogging()
     QQmlComponent component(&engine);
     component.setData(R"(
         import QtQml
+        import Lidar.UI
         QtObject {
             id: root
             required property QtObject source
@@ -513,13 +515,13 @@ void qmlThreadLogging()
     // 同一 QML 处理器直接监听 TaskBase 的运行日志；设置日志由官邸负责。
     audit.messages.clear();
     require(panel->setProperty("source", QVariant::fromValue(static_cast<QObject *>(&task))), "cannot bind TaskBase source");
-    Q_EMIT task.logMessage(QStringLiteral("启动检查"));
+    Q_EMIT task.logMessage("启动检查");
     task.stop();
     require(audit.messages == QStringList{QStringLiteral("启动检查"), QStringLiteral("没有在跑的任务")},
             "task settings or operation log missing or duplicated");
     TaskBase *source = &task;
     require(source != nullptr, "task log source is not TaskBase");
-    std::jthread worker([&] { Q_EMIT source->logMessage(QStringLiteral("task worker message")); });
+    std::jthread worker([&] { Q_EMIT source->logMessage("task worker message"); });
     worker.join();
     require(audit.messages.size() == 2, "task worker log executed QML without GUI event delivery");
     require(spinUntil([&] { return audit.messages.size() == 3; }), "task worker log missing or duplicated");
@@ -1001,7 +1003,7 @@ void onlineReplacement()
     auto &core = owner;
     QString failure;
     QObject::connect(&core, &TimedCore::logMessage, &owner,
-                     [&](const QString &text) { failure = text; });
+                     [&](const std::string &utf8Message) { const QString text = QString::fromUtf8(utf8Message.data(), qsizetype(utf8Message.size())); failure = text; });
     require(!core.start(TimedRequest{}, [](auto) {}, {}) && failure.contains(QStringLiteral("未连接")),
             "disconnected device accepted a request or missed its admission log");
     require(core.open(ProbeParams{state}) && spinUntil([&] { return core.isOpen(); }), "replacement open failed");
@@ -1552,7 +1554,7 @@ void teardownSendFailures()
         auto *source = &device->device();
         require(source != nullptr, "teardown probe log source missing");
         QObject::connect(source, &ProbeHandle::logMessage, &logReceiver,
-                         [&](const QString &message) { logs.push_back(message); });
+                         [&](const std::string &utf8Message) { const QString message = QString::fromUtf8(utf8Message.data(), qsizetype(utf8Message.size())); logs.push_back(message); });
         require(device->device().open(ProbeParams{state}) && spinUntil([&] { return device->device().isOpen(); }), "teardown probe open failed");
         int canceled = 0;
         const auto done = [&](auto frame) { require(!frame, "failed stop returned a completed frame"); ++canceled; };
@@ -1670,7 +1672,7 @@ void manualSendFailures()
     QStringList serialLogs;
     CallbackHandle<PelcoDHandle> serial([](const QByteArray &, const RxTime) {});
     QObject::connect(&serial, &PelcoDHandle::logMessage, &serial,
-                     [&](const QString &message) { serialLogs.push_back(message); });
+                     [&](const std::string &utf8Message) { const QString message = QString::fromUtf8(utf8Message.data(), qsizetype(utf8Message.size())); serialLogs.push_back(message); });
     require(!serial.send(QByteArray("bad")) && serialLogs.size() == 1
             && serialLogs.front().contains(QStringLiteral("指令长度错误")),
             "serial malformed command did not report its own failure");
@@ -1683,7 +1685,7 @@ void manualSendFailures()
     auto *source = &gimbal;
     require(source != nullptr, "virtual command log source missing");
     QObject::connect(source, &SimGimbalHandle::logMessage, &gimbal,
-                     [&](const QString &message) { simulatedLogs.push_back(message); });
+                     [&](const std::string &utf8Message) { const QString message = QString::fromUtf8(utf8Message.data(), qsizetype(utf8Message.size())); simulatedLogs.push_back(message); });
     // 停止只验锁：未连接时通过验锁、不发停机命令、不记日志。
     require(gimbal.issueStop() && simulatedLogs.isEmpty(), "offline stop did not pass the lock check silently");
     std::atomic<bool> ready{false}, readyWasOpen{false};
@@ -1764,7 +1766,7 @@ void mountingLockChecks()
     int changed = 0;
     QStringList mountingLogs;
     auto *logSource = &gimbal;
-    QObject::connect(logSource, &SimGimbalHandle::logMessage, &gimbal, [&](const QString &message) {
+    QObject::connect(logSource, &SimGimbalHandle::logMessage, &gimbal, [&](const std::string &utf8Message) { const QString message = QString::fromUtf8(utf8Message.data(), qsizetype(utf8Message.size()));
         if (message.contains(QStringLiteral("安装标定"))) mountingLogs.push_back(message);
     });
     QObject::connect(&gimbal, &SimGimbalDevice::mountingChanged, &gimbal, [&] { ++changed; });
@@ -2177,7 +2179,7 @@ void pcapParametersAndSnapshots()
 {
     CallbackHandle<PcapHandle> parser([](const QByteArray &, RxTime) {});
     QStringList logs;
-    QObject::connect(&parser, &PcapHandle::logMessage, &parser, [&](const QString &s) { logs << s; });
+    QObject::connect(&parser, &PcapHandle::logMessage, &parser, [&](const std::string &utf8Message) { const QString s = QString::fromUtf8(utf8Message.data(), qsizetype(utf8Message.size())); logs << s; });
     const auto defaults = PcapForm::connectionParameters();
     const auto names = defaults["networkInterfaceOptions"].toStringList();
     const auto parse = [&](int index, QString host, int hp, QString device, int dp, std::optional<QString> mac) {

@@ -1,3 +1,9 @@
+## 2026-11-14：UTF-8 日志（用户定）
+
+Handle 和 TaskBase 的 logMessage 统一为 const std::string&，字节为 UTF-8；派生信号、设备、族和桥接接收端同步适配。动态 C++ 日志使用 std::format，已有定点精度与十六进制宽度保留。Npcap 的本地编码错误和仍属 Qt 的名称/路径在来源处转入 UTF-8；输出到 QString 的转换集中 UICore，UI 自身仍使用 QML string。无新官邸中继或日志缓存。
+
+跨线程排队拥有字符串副本；同步接口不延长外部引用寿命。LogText 随 UI 类型登记双向转换，保留直接调用设备信号的 UI 提示。MSVC 强制 UTF-8 执行字符集，Linux 需要具备 std::format 的标准库。收包、发送、重连、关闭、75 ms 温控节奏和业务链不变。
+
 ## 2026-11-14：发送裁决与缓冲寿命（用户定）
 
 TXRuling 继承 std::span<const unsigned char>。send 按值接收 QByteArray，onTX 用可写引用在这份局部缓冲中保存封装结果，裁决借用其全部或部分字节。connSend 同步消费；异步队列自行拥有字节或已解析的值对象。调用方命令不被修改，不增加成员缓存；发送结果、线程、重连、关闭与取消链保持。

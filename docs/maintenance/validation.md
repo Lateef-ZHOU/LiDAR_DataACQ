@@ -1,3 +1,16 @@
+## 2026-11-14：logMessage UTF-8 标准字符串（用户定）
+
+Handle、设备、族和任务信号统一为 const std::string&，动态日志使用 std::format。UICore 集中登记 UI 双向文本转换，无新增官邸中继。桥接控制台直接写 UTF-8。收发、重连、关闭、温控节奏、算法、保存和取消链不变；本轮未推送、未发 Release，也未部署 ARM 或操作硬件。
+
+验证：
+- Windows MSVC/Qt 6.11.2：HandleCore 全模块/公开头构建及 6/6；UICore 4/4；视强串口 1/1；激光器全部 9/9（含 QML）；温控串口/业务/QML 联合 1/1；仿真转台 2/2、仿真卡 1/1；FamilyCore processing_contract 1/1。
+- 主程序全部官邸增量构建通过，无新增 C++ 编译警告；设备/任务生命周期 8/8。8 秒离屏冒烟存活、零额外 stderr；仍只有既有 FT_New_Face 一行（37 字节），与原基线相同。原启动脚本继续指向 build/Release/LiDAR_DataACQ.exe。
+- 新增 UI 测试验证中文、格式化精度/十六进制、工作线程发射后改写和销毁原字符串、GUI 接收线程、QML 调用设备信号以及生产 LogSection 实际内容。队列消息保有完整字节，不借用原字符串。
+- Linux ArchHFNL/GCC 16.2.1/Qt 6.8.3：HandleCore 6/6、CDL5 3/3、BridgeCore 4/4，均构建通过。证据 ~/logstring-20261114/*-{config,build,test}.log。
+- 温控串口专项首次出现一次既有 burst interval（>=75 ms）断言失败；保持生产定时器和断言不变，复跑连续 5 次通过，含 QML 的联合测试另行通过。记录此计时边界波动，不将复跑描述成原首跑通过。
+
+Windows 证据：build/logstring-{core,ui,lifecycle}-{build,test}.log、logstring-main-final-build.log、logstring-smoke.json、logstring-tcm-repeat.log；各官邸 build*/logstring-*.log。构建配置仍有既有可选 Qt TaskTree/Vulkan 查找提示，不作为新增编译警告。
+
 ## 2026-11-14：TXRuling 只读 span 与发送缓冲（用户定）
 
 - HandleCore `671c94a`：TXRuling 同样继承 std::span<const unsigned char>。send 按值接收 QByteArray，onTX 通过可写引用将本次局部缓冲替换为封装结果，Encode 返回其全部或部分字节的视图并同步发送。调用方原始命令不变，不增加成员缓存；Queued 仍自行持有报文，Drop/发送失败返回值、线程、重连及关闭保持。
