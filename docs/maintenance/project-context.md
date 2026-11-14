@@ -1,3 +1,11 @@
+## 2026-11-14：串口成帧接收接口使用只读 span（用户定）
+
+SerialFramer 的 feed 输入与 deliver 输出、SerialConn::loop 回调统一为 std::span<const unsigned char>。SerialConn 使用 unsigned char 读取缓冲并直接借出有效区间，SerialHandle 同步向 sink 传递帧视图，删除两处 QByteArray 适配及 SerialHandle.h 的 QByteArray 包含。
+
+输入只在 feed 期间有效，输出只在 deliver 期间有效；成帧器不得缓存输入视图或回调。跨读取的半帧仍存入自有缓冲，协议检查及现有缓冲容器不在本轮改写。Pelco-D 保留帧头块时间，激光与温控保留补齐帧的读取时刻。异步投递仍在入队处取得所有权，发送、队列间隔、重连和关闭行为保持。
+
+此前成帧器 QByteArray 接口说明由本条取代。本轮不推送。
+
 ## 2026-11-14：串口枚举使用 std::vector（用户定）
 
 availablePorts() 返回 std::vector<SerialPortInfo>；SerialPort.h 只依赖标准库和 libserialport，不再包含 Qt 头文件。亚安官邸的端口缓存同步改为 const vector，使用 empty()，在拒绝负下标后按 size_t 比较和索引。激光、温控和 Bridge 原有范围遍历可直接消费新容器，无需新增转换层。

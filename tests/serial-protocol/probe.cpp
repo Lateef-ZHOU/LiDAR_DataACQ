@@ -9,6 +9,12 @@
 #include <vector>
 #include <QCoreApplication>
 
+// 仅用于本次同步 feed 表达式；不延长 Qt 测试输入的生命周期。
+static std::span<const unsigned char> rxBytes(const QByteArray &bytes)
+{
+    return {reinterpret_cast<const unsigned char *>(bytes.constData()), static_cast<std::size_t>(bytes.size())};
+}
+
 namespace
 {
 void require(bool ok, const char *what) { if (!ok) qFatal("%s", what); }
@@ -36,7 +42,7 @@ int main(int argc, char **argv)
         std::vector<QByteArray> frames;
         std::vector<RxTime> times;
         std::array<RxTime, 2> expected{};
-        const std::function<void(const QByteArray &, RxTime)> collect = [&](const QByteArray &frame, RxTime at) { frames.push_back(frame); times.push_back(at); };
+        const std::function<void(std::span<const unsigned char>, RxTime)> collect = [&](std::span<const unsigned char> frame, RxTime at) { frames.emplace_back(reinterpret_cast<const char *>(frame.data()), static_cast<qsizetype>(frame.size())); times.push_back(at); };
         int start = 0;
         for (int end = 1; end <= both.size(); ++end)
         {
@@ -44,7 +50,7 @@ int main(int argc, char **argv)
             const auto at = origin + std::chrono::milliseconds(end);
             for (int index = 0; index < 2; ++index)
                 if (start <= index * 7 && index * 7 < end) expected[index] = at;
-            framer.feed(both.mid(start, end - start), at, collect);
+            framer.feed(rxBytes(both.mid(start, end - start)), at, collect);
             start = end;
         }
         require(frames == std::vector<QByteArray>{a, b}, "partition lost or combined frames");
@@ -53,11 +59,11 @@ int main(int argc, char **argv)
     {
         PelcoDFramer framer;
         std::vector<QByteArray> frames;
-        const std::function<void(const QByteArray &, RxTime)> collect = [&](const QByteArray &frame, RxTime) { frames.push_back(frame); };
+        const std::function<void(std::span<const unsigned char>, RxTime)> collect = [&](std::span<const unsigned char> frame, RxTime) { frames.emplace_back(reinterpret_cast<const char *>(frame.data()), static_cast<qsizetype>(frame.size())); };
         QByteArray bad = a; bad[6] = 0;
-        framer.feed(QByteArray(4096, 'x') + bad + a + b.first(3), origin, collect);
+        framer.feed(rxBytes(QByteArray(4096, 'x') + bad + a + b.first(3)), origin, collect);
         require(frames == std::vector<QByteArray>{a}, "noise/checksum/tail handling failed");
-        framer.feed(b.mid(3) + a + b, origin, collect);
+        framer.feed(rxBytes(b.mid(3) + a + b), origin, collect);
         require(frames == std::vector<QByteArray>{a, b, a, b}, "tail plus burst delivery failed");
     }
 

@@ -1,3 +1,11 @@
+## 2026-11-14：串口成帧 span 验证
+
+串口成帧输入、完整帧输出与 SerialConn::loop 回调统一只读 span，删除通用串口层的 QByteArray 适配。各协议仍持有半帧/连续输出缓冲，回调只在同步调用内借用。发送、75 ms 节流、校验、帧时间、重连和关闭保持。
+
+Windows 主程序 Release 增量构建无 C++ 编译/链接警告；HandleCore 6/6、温控 1/1、激光 9/9、亚安 2/2、主程序串口 1/1，共 19/19；公开头编译通过。温控输入覆盖后的半帧续接和 Pelco-D 8192 种分片验证通过。8 秒离屏冒烟通过，stderr 与原 37 字节字体基线一致，原入口构建已更新。
+
+Linux Release：HandleCore 6/6、DeviceCore 2/2、CDL5 3/3、BridgeCore 4/4，共 15/15。日志 build/framerspan-*.log、framerspan-smoke.json 与 ArchHFNL:~/framerspan-20261114。无 QML 公开接口变化，未重复全量 qmllint。仅本地提交，不推送、不发 Release，未操作板卡。
+
 ## 2026-11-14：串口标准容器验证
 
 availablePorts 和亚安官邸端口缓存改用 std::vector<SerialPortInfo>；SerialPort.h 清除最后一个 Qt 包含。范围遍历调用方不需改写，保留枚举顺序、缓存时机、编码、连接与关闭行为。
