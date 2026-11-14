@@ -1,3 +1,9 @@
+## 2026-11-14：单条发送只读 span（用户定）
+
+Handle::send 的单条入口改为 std::span<const unsigned char>，只在本次同步调用内借用输入，可直接传 std::array 或其他连续字节区间。原 QList<QByteArray> 命令表入口逐条借用，不保留 QByteArray 单条兼容重载。onTX 仍使用 send 的局部 QByteArray 视图完成协议封装，修改时取得独立存储，不新增成员缓存；Encode 在局部封装缓冲析构前同步发送。
+
+调用方负责原字节活到 send 返回；跨调用留存须在实际入队处取得所有权。Pcap 未知 MAC 的 pending 从借用输入复制完整主体，温控在补回车时构造自有队列报文。worker 排队回复原有复制保持；发送结果、命令顺序、75 ms 节流、重连和关闭保持。本轮仅本地验证，不推送。
+
 ## 2026-11-14：标准二元停止门（用户定）
 
 HandleCore 的 stopGate_ 改为 std::binary_semaphore{0}；停止令牌、同步 AboutToRelease、connBreak、wait、重连一秒等待与关闭后清理次序保持，不新增停止状态。依赖已核查的 MSVC 14.52.37025 二元 exchange 和 Linux x86_64/libstdc++ 16（20260810）二元 strong CAS，不能仅凭符合 C++20 推断没有伪失败。标准库/架构变化须复核；ARM 未验证。详细实现依据与哈希在 HandleCore/docs/reference.md。本轮不推送。

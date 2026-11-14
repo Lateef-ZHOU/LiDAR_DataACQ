@@ -8,7 +8,7 @@ endif()
 set(HANDLECORE_WITH_SERIAL ON)
 include("${REPO}/cmake/HandleDependency.cmake")
 include("${REPO}/cmake/ModuleDependencies.cmake")
-FetchContent_MakeAvailable(lidar_devicecore)
+FetchContent_MakeAvailable(lidar_devicecore lidar_algorithm)
 
 include("${REPO}/cmake/ResidenceHeaders.cmake")
 add_executable(pelco_serial_probe probe.cpp
@@ -17,7 +17,7 @@ add_executable(pelco_serial_probe probe.cpp
 set_target_properties(pelco_serial_probe PROPERTIES AUTOMOC ON)
 target_include_directories(pelco_serial_probe PRIVATE ${LIDAR_RESIDENCE_HEADER_PATHS}
     "${lidar_handle_core_SOURCE_DIR}/tests/serial")
-target_link_libraries(pelco_serial_probe PRIVATE Lidar::DeviceCore Lidar::Serial)
+target_link_libraries(pelco_serial_probe PRIVATE Lidar::DeviceCore Lidar::Serial Boost::circular_buffer)
 target_compile_definitions(pelco_serial_probe PRIVATE QT_NO_KEYWORDS)
 if(MSVC)
     target_compile_options(pelco_serial_probe PRIVATE /W4 /WX /utf-8)

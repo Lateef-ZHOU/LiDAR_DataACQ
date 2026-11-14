@@ -6,6 +6,13 @@
 #include <optional>
 #include <QSignalSpy>
 
+
+// 仅供同步发送表达式借用；返回视图不保活参数，不能跨语句保存。
+static std::span<const unsigned char> samplingSendBytes(const QByteArray &bytes)
+{
+    return {reinterpret_cast<const unsigned char *>(bytes.constData()), static_cast<std::size_t>(bytes.size())};
+}
+
 // 固定输入便于验证线程与窗口；沿真实 Handle/合成器/Collector 接口，不替换取数机制。
 using SceneFrame = VerticalWindProfileUnit<SimCardChannelSpec>;
 static std::shared_ptr<const SceneFrame> sceneFrame(RxTime at,
@@ -113,7 +120,7 @@ inline void mainThreadSampling()
     require(handle.open(params) && spinUntil([&] { return handle.isOpen(); }), "sampling handle did not open");
     QSignalSpy requests(&handle, &LidarSimCardHandle::logMessage);
     const auto commandAt = std::chrono::system_clock::now();
-    require(handle.send(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Accumulate, 1, 1})), "timer start failed");
+    require(handle.send(samplingSendBytes(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Accumulate, 1, 1}))), "timer start failed");
     QThread::msleep(1150); // 明确阻塞 GUI，验证工作线程不来取数据，窗口也不随迟到回调滑动。
     require(queries == 0 && frames == 0, "accumulation timer still runs on worker");
     require(spinUntil([&] { return frames == 1; }), "delayed GUI did not resume sampling");
@@ -121,23 +128,23 @@ inline void mainThreadSampling()
             && queriedEnd - queriedBegin == std::chrono::seconds(1)
             && queriedEnd < std::chrono::system_clock::now() && receivedAt == queriedEnd && receivedId == 1,
             "window shifted at capture or computation ran on GUI");
-    require(handle.send(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Accumulate, 1, 2}))
-            && handle.send(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Stop, 0, 2})), "cancel command failed");
+    require(handle.send(samplingSendBytes(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Accumulate, 1, 2})))
+            && handle.send(samplingSendBytes(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Stop, 0, 2}))), "cancel command failed");
     QThread::msleep(1050); QCoreApplication::processEvents();
     require(queries == 1 && frames == 1, "canceled timer still queried history");
-    require(handle.send(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Accumulate, 1, 3}))
-            && handle.send(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Accumulate, 1, 4}))
-            && handle.send(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Stop, 0, 3})), "replacement failed");
+    require(handle.send(samplingSendBytes(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Accumulate, 1, 3})))
+            && handle.send(samplingSendBytes(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Accumulate, 1, 4})))
+            && handle.send(samplingSendBytes(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Stop, 0, 3}))), "replacement failed");
     require(spinUntil([&] { return frames == 2; }) && receivedId == 4 && queries == 2,
             "old stop canceled the replacement or old timer survived");
     handle.close();
     params.capture = [&](RxTime, RxTime) { ++queries; return std::optional<SimSamplingInput>{}; };
     require(handle.open(params) && spinUntil([&] { return handle.isOpen(); }), "sampling reconnect failed");
     const int logsBefore = requests.size();
-    require(handle.send(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Accumulate, 1, 5})), "empty sampling start failed");
+    require(handle.send(samplingSendBytes(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Accumulate, 1, 5}))), "empty sampling start failed");
     require(spinUntil([&] { return queries == 3; }), "empty sampling not called");
     require(frames == 2 && requests.size() == logsBefore, "missing input uploaded data or logged a sampling error");
-    require(handle.send(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Accumulate, 1, 6})), "pending-stop start failed");
+    require(handle.send(samplingSendBytes(SimCardWire::encode(SimCardWire::Command{SimCardWire::Command::Accumulate, 1, 6}))), "pending-stop start failed");
     handle.close();
     QThread::msleep(1050); QCoreApplication::processEvents();
     require(queries == 3, "stopped handle retained GUI timer");
@@ -166,12 +173,12 @@ inline void samplingShutdownAndStaleFrame()
         return input;
     };
     require(handle->open(params) && spinUntil([&] { return handle->isOpen(); }), "shutdown handle did not open");
-    require(handle->send(active->buildStart().first()), "shutdown acquisition did not start");
+    require(handle->send(samplingSendBytes(active->buildStart().first())), "shutdown acquisition did not start");
     require(spinUntil([&] { return entered.available() > 0; }), "worker did not reach delivery barrier");
     // 旧结果已经算好但尚未喂斗，主线程取消并开始新一轮；旧结果随后必须被新斗拒绝。
-    require(handle->send(active->buildStop().first()), "in-flight cancel failed");
+    require(handle->send(samplingSendBytes(active->buildStop().first())), "in-flight cancel failed");
     auto retry = std::make_shared<SimCardCollector>(active->parameters); receiving.store(retry);
-    require(handle->send(retry->buildStart().first()), "in-flight retry failed");
+    require(handle->send(samplingSendBytes(retry->buildStart().first())), "in-flight retry failed");
     std::jthread unblock([&] { QThread::msleep(60); release.release(); });
     QElapsedTimer elapsed; elapsed.start();
     handle.reset(); // 主线程不泵事件；后台仅用已持有输入，退出不需要 GUI 回复。

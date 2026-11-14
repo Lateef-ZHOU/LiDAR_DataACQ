@@ -35,6 +35,13 @@
 #include "CycleTask.h"
 #include "SnakeTask.h"
 
+
+// 仅供同步发送表达式借用；返回视图不保活参数，不能跨语句保存。
+static std::span<const unsigned char> sendBytes(const QByteArray &bytes)
+{
+    return {reinterpret_cast<const unsigned char *>(bytes.constData()), static_cast<std::size_t>(bytes.size())};
+}
+
 // 机制专项不经型号造参数：自行派生通行证（通行证只防误用，不防刻意派生）。
 struct TestDaqKey : DAQParamsKey { TestDaqKey() {} };
 DAQParameters daqParams(const int accumSec = 0, std::optional<WorldModel> pose = std::nullopt,
@@ -1673,10 +1680,10 @@ void manualSendFailures()
     CallbackHandle<PelcoDHandle> serial([](const QByteArray &, const RxTime) {});
     QObject::connect(&serial, &PelcoDHandle::logMessage, &serial,
                      [&](const std::string &utf8Message) { const QString message = QString::fromUtf8(utf8Message.data(), qsizetype(utf8Message.size())); serialLogs.push_back(message); });
-    require(!serial.send(QByteArray("bad")) && serialLogs.size() == 1
+    require(!serial.send(sendBytes(QByteArray("bad"))) && serialLogs.size() == 1
             && serialLogs.front().contains(QStringLiteral("指令长度错误")),
             "serial malformed command did not report its own failure");
-    require(!serial.send(SqafVocab::buildQueryPan()) && serialLogs.size() == 2
+    require(!serial.send(sendBytes(SqafVocab::buildQueryPan())) && serialLogs.size() == 2
             && serialLogs.back().contains(QStringLiteral("设备未连接")),
             "serial connection failure was missing or duplicated");
 
@@ -1702,7 +1709,7 @@ void manualSendFailures()
     require(!gimbal.issueStop() && simulatedLogs.isEmpty(), "stop bypassed a foreign lock");
     gimbal.device().releaseLock(owner);
     simulatedLogs.clear();
-    require(!source->SimGimbalHandle::send(QByteArray("bad")) && simulatedLogs.size() == 1
+    require(!source->SimGimbalHandle::send(sendBytes(QByteArray("bad"))) && simulatedLogs.size() == 1
             && simulatedLogs.front().contains(QStringLiteral("指令格式错误")),
             "virtual malformed command did not report its own failure");
     require(gimbal.issueGoTo(10, 20, 0, 0) && gimbal.issueStop() && simulatedLogs.size() == 1,

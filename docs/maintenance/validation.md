@@ -1,3 +1,15 @@
+## 2026-11-14：Handle 单条发送只读 span（用户定）
+
+单条 send 改为 std::span<const unsigned char>，不保留 QByteArray 单条重载；QList 命令表逐条借用。局部 QByteArray 视图仅适配现有 onTX 封装；同步发送不主动复制，Pcap pending 入队取得所有权，温控补回车生成自有队列报文。激光、温控和桥接器在各自原有拥有型字节作用域内借出 span，不增加生产转发层。发送结果、75 ms 节流、重连、停止和取消链保持。
+
+- Windows HandleCore Release/公开头构建和 6/6 通过。编译期检查单条签名，运行时验证 std::array 直传、同步子区间地址不变、Pcap 暂存后调用方改写仍不破坏报文。
+- 亚安 2/2、激光器 9/9（含 QML）、温控 1/1、仿真转台 2/2、仿真卡 1/1 通过。温控新增 vector 借用入队后覆盖输入的测试，实际发送仍为原命令加回车。激光器首轮因测试进程缺少运行库搜索路径以 0xc0000135 退出；补齐本机 Qt、libserialport、Npcap 的 PATH 后全套通过，生产代码及测试断言未为此改动。
+- 主程序 Windows Release 增量构建通过，无 C++ 编译链接警告；设备/任务生命周期 8/8（90.50 秒），8 秒离屏冒烟存活。stderr 仍为既有 FT_New_Face 一行 37 字节，无额外日志，与基线相同。原启动入口继续指向本次 build/Release/LiDAR_DataACQ.exe。
+- 旧 tests/serial-protocol 同步适配 span；补齐 Boost.CircularBuffer 测试链接，复用既有测试 CallbackHandle 实现末端 onData，接收断言留存字节时复制拥有。独立构建及 1/1 通过，不修改生产协议或添加兼容入口。
+- Linux ArchHFNL 独立源码快照构建：HandleCore 6/6、CDL5 3/3、BridgeCore 4/4 通过；证据 ~/sendspan-20261114/*-{config,build,test}.log。未核查或部署 ARM，未操作实物设备。
+
+Windows 证据：各官邸 build-params 或 build-rxspan/sendspan-{build,test}.log（激光最终结果 sendspan-test-runtime.log）；HandleCore/build-virtual-all/sendspan-{build,test}.log；主程序 build/sendspan-main-build.log、sendspan-lifecycle-{build,test}.log、sendspan-serial-{build,test}.log、sendspan-smoke.json。本轮保留本地依赖覆盖，仅本地提交，不推送、不发 Release。
+
 ## 2026-11-14：标准二元停止门（用户定）
 
 HandleCore 的 stopGate_ 改为 std::binary_semaphore，保持停止请求跨打开、收包和重连等待保留，以及 close 等待退出后清理旧请求的顺序；没有新增停止标志或重复状态。主程序与 CDL5 测试显式包含自身使用的 QSemaphore，不再依赖生产头间接包含。

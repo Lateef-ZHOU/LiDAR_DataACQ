@@ -1,6 +1,7 @@
 #include <string>
 #include <functional>
 #include "PelcoDHandle.h"
+#include "../device-lifecycle/CallbackHandle.h"
 #include "FakeSerialPort.h"
 #include <atomic>
 #include <cstdio>
@@ -66,10 +67,10 @@ int main(int argc, char **argv)
     std::vector<QByteArray> received;
     std::atomic<bool> worker{true}, typedTime{true};
     {
-        PelcoDHandle handle([&](const QByteArray &frame, RxTime at) {
+        CallbackHandle<PelcoDHandle> handle([&](const QByteArray &frame, RxTime at) {
             worker = worker && QThread::currentThread() != app.thread();
             typedTime = typedTime && at != RxTime{};
-            const std::lock_guard lock(gate); received.push_back(frame);
+            const std::lock_guard lock(gate); received.emplace_back(frame.constData(), frame.size());
         });
         const auto count = [&] { const std::lock_guard lock(gate); return received.size(); };
         QStringList logs;
@@ -81,8 +82,10 @@ int main(int argc, char **argv)
         for (int i = 0; i < 1000; ++i) burst += a;
         enqueue(burst);
         require(until([&] { return count() == 1002; }), "large burst lost frames at serial read boundaries");
-        require(handle.send(a.mid(2, 4)) && writes() == std::vector<QByteArray>{a}, "production TX envelope changed");
-        require(!handle.send("bad"), "invalid command accepted");
+        require(handle.send({reinterpret_cast<const unsigned char *>(a.constData() + 2), 4})
+                && writes() == std::vector<QByteArray>{a}, "production TX envelope changed");
+        const unsigned char invalid[]{'b', 'a', 'd'};
+        require(!handle.send(invalid), "invalid command accepted");
         require(logs.contains("串口指令长度错误（3 字节），未发送"), "invalid TX diagnostic missing");
 
         const int readBefore = reads();
