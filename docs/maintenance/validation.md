@@ -1,3 +1,13 @@
+## 2026-11-14：批量发送嵌套 span（用户定）
+
+Handle 批量 send 接收 std::span<const std::span<const unsigned char>>，删除原 QList 重载及直接包含。Device 保留现有验锁命令表边界；手动命令、启动/重试、撤单三处保留命令字节集合并构造局部标准描述符数组，再同步调用 Handle。工厂返回拥有字节或借用静态存储的集合，不返回局部报文视图；国实固定命令原静态存储有效。没有新增成员缓存或发送转发函数，不复制报文字节。Pcap pending 和温控入队继续取得独立字节所有权。顺序、失败短路、Queued、重连、关闭和取消链保持。
+
+- Windows/MSVC/Qt 6.11.2：HandleCore Release/公开头构建和 CTest 6/6，DeviceCore Release/公开头构建和 2/2，温控串口/后端 1/1 通过。批次测试覆盖空表零发送、直接字节数组顺序发送、Drop/传输失败短路、Queued 后继续及空报文仍交协议；Pcap 与温控测试在批量调用后覆盖并销毁描述符/输入，异步补发仍为原字节。
+- 主程序 Windows Release 增量构建通过，未见 C++ 编译链接警告；设备/任务生命周期 8/8（90.90 秒）通过。8 秒离屏冒烟存活，stderr 保持原 FT_New_Face 一行 37 字节，无额外输出，原入口仍指向本次更新的 build/Release/LiDAR_DataACQ.exe。
+- Linux ArchHFNL/GCC 16.2.1/Qt 6.8.3 独立快照构建及测试通过：HandleCore 6/6、DeviceCore 2/2、CDL5 3/3、BridgeCore 4/4。没有部署 ARM 或进行实物通信验证。
+
+证据：HandleCore/build-virtual-all/batchspan-{build,test}.log；DeviceCore/build-batchspan/{build,test}.log；TCM232Device/build-rxspan/batchspan-{build,test}.log；主程序 build/batchspan-main-build.log、batchspan-lifecycle-{build,test}.log、batchspan-smoke.json；Linux ~/batchspan-20261114/*-{config,build,test}.log。本轮保留本地依赖覆盖，仅本地提交，不推送、不发 Release。
+
 ## 2026-11-14：Handle 单条发送只读 span（用户定）
 
 单条 send 改为 std::span<const unsigned char>，不保留 QByteArray 单条重载；QList 命令表逐条借用。局部 QByteArray 视图仅适配现有 onTX 封装；同步发送不主动复制，Pcap pending 入队取得所有权，温控补回车生成自有队列报文。激光、温控和桥接器在各自原有拥有型字节作用域内借出 span，不增加生产转发层。发送结果、75 ms 节流、重连、停止和取消链保持。

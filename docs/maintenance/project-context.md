@@ -1,3 +1,9 @@
+## 2026-11-14：批量发送嵌套 span（用户定）
+
+Handle 的批量入口为 std::span<const std::span<const unsigned char>>，不保留 QList<QByteArray> 重载；外层借用命令描述符数组，内层借用每条命令字节。两层都须活到同步 send 返回，依原顺序发送，首个 Drop 或传输失败即短路；空批次成功且不发送，空报文仍交协议裁决，Queued 返回接受并继续下一条。
+
+命令工厂仍返回持有字节或借用静态存储的集合，不能返回指向函数局部报文的 span。Device 在验锁手动发送、启动/重试、撤单三处保存命令集合并构造局部 std::vector<span> 描述符，再调用 Handle；没有新成员缓存、发送转发函数或字节复制。Pcap pending 和温控队列继续在入队处持有独立报文；发送时序、重连、关闭和取消链保持。
+
 ## 2026-11-14：单条发送只读 span（用户定）
 
 Handle::send 的单条入口改为 std::span<const unsigned char>，只在本次同步调用内借用输入，可直接传 std::array 或其他连续字节区间。原 QList<QByteArray> 命令表入口逐条借用，不保留 QByteArray 单条兼容重载。onTX 仍使用 send 的局部 QByteArray 视图完成协议封装，修改时取得独立存储，不新增成员缓存；Encode 在局部封装缓冲析构前同步发送。
