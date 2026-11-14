@@ -1,3 +1,7 @@
+## 2026-11-14：connSend 使用自有数组的只读引用（用户定）
+
+connSend 统一接受 const std::vector<unsigned char>&，各串口、网口、DMA 和仿真实现保持同一虚接口。Encode 直接引用自有 TXRuling；SerialHandle 直接把同一数组交给 SerialConn::send，删除临时 vector 复制。RX 与 onTX 输入仍为只读 span，异步回复和定时发送队列自行持有字节。发送顺序、失败短路、重连和关闭保持。 温控定时队列持有 vector；Pcap 异步回复在排队前拥有最终字节。其余协议编码器仍可在现有边界由 QByteArray 转为 vector。使用本地源码覆盖联调，不更新远端版本，不推送。
+
 ## 2026-11-14：SerialConn 发送使用 vector 引用（用户定）
 
 SerialConn::send 接受 const std::vector<unsigned char>&，同步调用 sp_blocking_write；完整写入才成功，负返回值与短写仍返回 false。上层虚接口 connSend 继续使用只读 span，因此 SerialHandle 在实际调用处构造临时 vector，新增一次字节复制；不宣称整条发送链零复制。不加兼容重载、转发层或成员缓存。

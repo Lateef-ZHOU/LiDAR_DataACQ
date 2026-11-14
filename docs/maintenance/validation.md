@@ -1,3 +1,9 @@
+## 2026-11-14：connSend 引用传输验证
+
+connSend 共用虚接口及串口、Pcap、DMA、仿真实现统一使用 const std::vector<unsigned char>&，SerialHandle 直接传同一数组；温控队列持有 vector 后直接发送，ARP 回复在构造作用域内取得 vector 所有权再投递。RX 和 onTX 保持 span，发送顺序、失败短路、75 ms 节奏、重连和关闭保持。
+
+Windows 主程序 Release 增量构建无 C++ 编译/链接警告；HandleCore 6/6、温控 1/1、激光 9/9、亚安 2/2、仿真转台 2/2、仿真采集 1/1、FamilyCore 15/15、生命周期 8/8，共 44/44。8 秒离屏冒烟通过，stderr 与原 37 字节字体基线一致，原入口构建已更新。Linux Release：HandleCore 6/6、DeviceCore 2/2、CDL5 3/3、BridgeCore 4/4，共 15/15。证据 build/connsend-*.log、connsend-smoke.json 和 ArchHFNL:~/connsend-20261114；无 QML 公开接口变化，未重跑全量 qmllint。仅本地提交，不推送、不发 Release，未操作硬件。
+
 ## 2026-11-14：SerialConn 发送引用验证
 
 SerialConn::send 使用 const std::vector<unsigned char>&；SerialHandle 在 span 虚接口与该入口之间构造临时 vector，新增一次复制。读取路径、发送顺序、失败判据、重连和关闭保持。

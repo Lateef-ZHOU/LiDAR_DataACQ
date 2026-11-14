@@ -146,7 +146,7 @@ private:
             state->allowData.release();
         }
     }
-    bool connSend(std::shared_ptr<ProbeConn> conn, std::span<const unsigned char> view) const override
+    bool connSend(std::shared_ptr<ProbeConn> conn, const std::vector<unsigned char> &view) const override
     {
         const auto bytes = QByteArray::fromRawData(reinterpret_cast<const char *>(view.data()), static_cast<qsizetype>(view.size()));
         if (!conn)
@@ -210,7 +210,7 @@ private:
         return clean_.exchange(true);
     }
     void connBreak(std::shared_ptr<PcapParams>) const override { clean_.store(true); loop_.release(); }
-    bool connSend(std::shared_ptr<PcapParams>, std::span<const unsigned char>) const override { return true; }
+    bool connSend(std::shared_ptr<PcapParams>, const std::vector<unsigned char> &) const override { return true; }
     RXRuling onRX(std::span<const unsigned char>, RxTime, std::shared_ptr<PcapParams>) override { return {}; }
     TXRuling onTX(std::span<const unsigned char>, std::shared_ptr<PcapParams>) const override { return {}; }
     mutable QSemaphore loop_;
