@@ -1,3 +1,9 @@
+## 2026-11-14：SerialConn 发送引用验证
+
+SerialConn::send 使用 const std::vector<unsigned char>&；SerialHandle 在 span 虚接口与该入口之间构造临时 vector，新增一次复制。读取路径、发送顺序、失败判据、重连和关闭保持。
+
+Windows 主程序 Release 增量构建无 C++ 警告；HandleCore 6/6、公开头编译通过。8 秒离屏冒烟通过，stderr 与原 37 字节字体基线相同，原入口构建已更新。Linux Release：HandleCore 6/6、DeviceCore 2/2、CDL5 3/3、BridgeCore 4/4，共 15/15。证据 build/serialsend-*.log、serialsend-smoke.json 与 ArchHFNL:~/serialsend-20261114。无 QML 公开接口变化，未重复全量 qmllint。不推送、不发 Release，未操作板卡。
+
 ## 2026-11-14：串口成帧 span 验证
 
 串口成帧输入、完整帧输出与 SerialConn::loop 回调统一只读 span，删除通用串口层的 QByteArray 适配。各协议仍持有半帧/连续输出缓冲，回调只在同步调用内借用。发送、75 ms 节流、校验、帧时间、重连和关闭保持。

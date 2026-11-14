@@ -1,3 +1,9 @@
+## 2026-11-14：SerialConn 发送使用 vector 引用（用户定）
+
+SerialConn::send 接受 const std::vector<unsigned char>&，同步调用 sp_blocking_write；完整写入才成功，负返回值与短写仍返回 false。上层虚接口 connSend 继续使用只读 span，因此 SerialHandle 在实际调用处构造临时 vector，新增一次字节复制；不宣称整条发送链零复制。不加兼容重载、转发层或成员缓存。
+
+接收成帧接口继续使用只读 span，发送所属线程、超时、重连和关闭保持。本轮不推送。
+
 ## 2026-11-14：串口成帧接收接口使用只读 span（用户定）
 
 SerialFramer 的 feed 输入与 deliver 输出、SerialConn::loop 回调统一为 std::span<const unsigned char>。SerialConn 使用 unsigned char 读取缓冲并直接借出有效区间，SerialHandle 同步向 sink 传递帧视图，删除两处 QByteArray 适配及 SerialHandle.h 的 QByteArray 包含。
