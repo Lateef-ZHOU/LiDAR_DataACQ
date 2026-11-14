@@ -1,3 +1,11 @@
+## 2026-11-14：串口标准字符串验证
+
+SerialPortInfo::portName/description 与 DataBits、StopBits、sp_parity 文本转换使用 std::string；库的原始字节编码保持，Qt 转换在 QML/CLI 边界。串口列表 QList 暂留，发送、重连、关闭不改。
+
+Windows 主程序 Release 增量构建无 C++ 编译/链接警告；HandleCore 6/6、温控 1/1、激光 9/9、亚安 2/2，共 18/18；各模块公开头编译通过。8 秒离屏冒烟通过，stderr 37 字节与原字体基线相同。原入口的 build/Release/LiDAR_DataACQ.exe 已更新。
+
+Linux Release：HandleCore 6/6、DeviceCore 2/2、CDL5 3/3、BridgeCore 4/4，共 15/15；桥接命令行配置文本验证通过。证据 build/serialstring-*.log、serialstring-smoke.json 和 ArchHFNL:~/serialstring-20261114。无 QML 公开签名变化，未重复全量 qmllint；未操作硬件、不推送、不发 Release。
+
 ## 2026-11-14：vector 引用发送验证
 
 Handle 单包和批量 send 改成 const vector&，内部 onTX/connSend 与上传保持只读 span。Device/激光/温控现有 Qt 命令在边界复制为 vector；本轮未迁移命令工厂，引用传参本身不复制。

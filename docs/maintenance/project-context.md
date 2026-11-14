@@ -1,3 +1,9 @@
+## 2026-11-14：串口文本改用 std::string（用户定）
+
+DataBits、StopBits、sp_parity 的 toString 返回 std::string；SerialPortInfo 的 portName、description 也改为 std::string，仍只按 portName 比较身份。枚举复制 libserialport 返回的字节，空 C 字符串指针转为空串；释放端口列表后字符串仍自有。连接使用 portName.c_str()，不再经过 Qt 往返转换。
+
+端口信息保留库的原始字节编码：Windows libserialport 使用本地代码页，不将其误当 UTF-8。官邸/QML 及 Bridge 命令行显示边界使用 fromLocal8Bit，用户输入经 toLocal8Bit 交给串口库；规格文本为 ASCII。串口列表仍为 QList，成帧器接口不在本轮迁移。发送、重连、关闭及队列间隔保持；不推送。
+
 ## 2026-11-14：发送入口使用 vector 只读引用（用户定）
 
 单包 `send(const std::vector<unsigned char>&)`，批量 `send(const std::vector<std::vector<unsigned char>>&)`。外层 const 引用同时限制内层修改；批量以 `const auto &` 逐条访问，参数传递和遍历不复制数组。不保留 span 发送重载。同步调用期间调用方存储有效，异步队列仍在入队处取得独立所有权。
