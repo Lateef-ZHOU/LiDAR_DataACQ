@@ -1,3 +1,9 @@
+## 2026-11-14：Handle 收发视图与发送所有权（用户定）
+
+TXRuling 公开继承 std::vector<unsigned char>，Encode 裁决持有最终报文；onTX 只同步借用 std::span<const unsigned char> 输入，返回值在 connSend 完成前存活。Queued 由实际队列持有报文，Drop 拒收。RXRuling 继续借用只读 span。connLoop 的 sink、makeDispatch、connSend、onRX、onTX 全部使用只读 span，不增加别名、成员缓冲或转发层。连接通知补齐 Q_EMIT，发送顺序、失败短路、重连和关闭行为不变。
+
+串口成帧器、现有协议编解码器及 onData 的 Qt 边界暂留；适配只在同步调用内借用字节。Pcap 待 ARP 主体、温控定时发送和通用 Reject 回复在实际入队处取得所有权；通用 Reject 使用 vector 持有字节，异步执行直接借用该存储。协议封装器目前返回 QByteArray 时，在 onTX 返回前复制进裁决的 vector；不将局部报文作为 span 返回。
+
 ## 2026-11-14：批量发送嵌套 span（用户定）
 
 Handle 的批量入口为 std::span<const std::span<const unsigned char>>，不保留 QList<QByteArray> 重载；外层借用命令描述符数组，内层借用每条命令字节。两层都须活到同步 send 返回，依原顺序发送，首个 Drop 或传输失败即短路；空批次成功且不发送，空报文仍交协议裁决，Queued 返回接受并继续下一条。

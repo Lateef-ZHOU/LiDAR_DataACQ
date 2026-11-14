@@ -1,3 +1,11 @@
+## 2026-11-14：发送裁决所有权与收发 span（用户定）
+
+TXRuling 改为公开继承 vector<unsigned char>，onTX 输入只读 span；其余指定收发接口与派发回调统一只读 span，连接通知补齐 Q_EMIT。异步字节仍由实际入队处取得所有权，onData/协议编解码的 Qt 边界暂留；不新增成员状态。发送顺序、重连和同步关闭保持。
+
+验证：Windows 主程序原 build/Release 增量构建，C++ 编译/链接无警告；生命周期 8/8；HandleCore 6/6、DeviceCore 2/2、FamilyCore processing 1/1、Pelco-D 2/2、激光 9/9、温控 1/1、仿真转台 2/2、仿真采集 1/1。主程序 8 秒离屏冒烟存活，stderr 37 字节，与原字体提示基线一致（wire-smoke.json）；原启动入口仍指向 build/Release/LiDAR_DataACQ.exe。
+
+Linux x86_64：HandleCore 6/6、DeviceCore 2/2、CDL5 DMA/UDP 3/3、BridgeCore 4/4，全端点构建和公开头验证通过。all_qmllint 完成且退出码为 0，但输出 72 条 CUSTOMBUILD 静态警告，涉及模板基类、foreign type 及绘图 setData 等识别；不是零警告结果。setData 警告也见此前 static-frames-qmllint.log，本轮不扩大到 QML 类型整理。原始日志为 build/wire-*.log，Linux 原始结果在 ArchHFNL:~/wire-20261114。未验证 ARM 或真实硬件，没有板端更新；保留本地依赖覆盖及远端固定声明，仅本地提交、不推送、不发 Release。
+
 ## 2026-11-14：批量发送嵌套 span（用户定）
 
 Handle 批量 send 接收 std::span<const std::span<const unsigned char>>，删除原 QList 重载及直接包含。Device 保留现有验锁命令表边界；手动命令、启动/重试、撤单三处保留命令字节集合并构造局部标准描述符数组，再同步调用 Handle。工厂返回拥有字节或借用静态存储的集合，不返回局部报文视图；国实固定命令原静态存储有效。没有新增成员缓存或发送转发函数，不复制报文字节。Pcap pending 和温控入队继续取得独立字节所有权。顺序、失败短路、Queued、重连、关闭和取消链保持。

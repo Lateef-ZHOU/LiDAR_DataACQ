@@ -116,7 +116,7 @@ private:
         return std::make_shared<ProbeConn>(params.state);
     }
     bool connLoop(std::shared_ptr<ProbeConn> conn,
-        std::function<void(std::shared_ptr<ProbeConn>, const QByteArray &, RxTime)> sink) override
+        std::function<void(std::shared_ptr<ProbeConn>, std::span<const unsigned char>, RxTime)> sink) override
     {
         const auto state = conn->state;
         state->loopEntered.release(); // 实际 Handle 已发布连接并发出 true；不要求 GUI 泵事件。
@@ -124,7 +124,7 @@ private:
         {
             if (state->waitData) acquire(state->allowData);
             if (state->repeatData && state->breaking.available() != 0) break;
-            sink(conn, state->payload, state->at);
+            sink(conn, {reinterpret_cast<const unsigned char *>(state->payload.constData()), static_cast<std::size_t>(state->payload.size())}, state->at);
             state->afterData.release();
             if (state->reconnect)
             {
@@ -145,8 +145,9 @@ private:
             state->allowData.release();
         }
     }
-    bool connSend(std::shared_ptr<ProbeConn> conn, const QByteArray &bytes) const override
+    bool connSend(std::shared_ptr<ProbeConn> conn, std::span<const unsigned char> view) const override
     {
+        const auto bytes = QByteArray::fromRawData(reinterpret_cast<const char *>(view.data()), static_cast<qsizetype>(view.size()));
         if (!conn)
         {
             Q_EMIT logMessage("设备未连接，无法发送数据");
@@ -169,15 +170,13 @@ private:
         }
         return true;
     }
-    RXRuling onRX(const QByteArray &raw, RxTime at, std::shared_ptr<ProbeConn>) override
+    RXRuling onRX(std::span<const unsigned char> view, RxTime at, std::shared_ptr<ProbeConn>) override
     {
-        return {{reinterpret_cast<const unsigned char *>(raw.constData()),
-                 static_cast<std::size_t>(raw.size())}, RXRuling::Decode, at};
+        return {view, RXRuling::Decode, at};
     }
-    TXRuling onTX(QByteArray &raw, std::shared_ptr<ProbeConn>) const override
+    TXRuling onTX(std::span<const unsigned char> view, std::shared_ptr<ProbeConn>) const override
     {
-        return {{reinterpret_cast<const unsigned char *>(raw.constData()),
-                 static_cast<std::size_t>(raw.size())}, TXRuling::Encode};
+        return {{view.begin(), view.end()}, TXRuling::Encode};
     }
     std::atomic<std::shared_ptr<ProbeState>> opening_;
 };
@@ -204,15 +203,15 @@ private:
         return std::make_shared<PcapParams>(params);
     }
     bool connLoop(std::shared_ptr<PcapParams>,
-        std::function<void(std::shared_ptr<PcapParams>, const QByteArray &, RxTime)>) override
+        std::function<void(std::shared_ptr<PcapParams>, std::span<const unsigned char>, RxTime)>) override
     {
         loop_.acquire();
         return clean_.exchange(true);
     }
     void connBreak(std::shared_ptr<PcapParams>) const override { clean_.store(true); loop_.release(); }
-    bool connSend(std::shared_ptr<PcapParams>, const QByteArray &) const override { return true; }
-    RXRuling onRX(const QByteArray &, RxTime, std::shared_ptr<PcapParams>) override { return {}; }
-    TXRuling onTX(QByteArray &, std::shared_ptr<PcapParams>) const override { return {}; }
+    bool connSend(std::shared_ptr<PcapParams>, std::span<const unsigned char>) const override { return true; }
+    RXRuling onRX(std::span<const unsigned char>, RxTime, std::shared_ptr<PcapParams>) override { return {}; }
+    TXRuling onTX(std::span<const unsigned char>, std::shared_ptr<PcapParams>) const override { return {}; }
     mutable QSemaphore loop_;
     mutable std::atomic<bool> clean_{true};
     mutable std::mutex gate_;
