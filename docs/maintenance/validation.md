@@ -1,3 +1,15 @@
+## 2026-11-15：PcapInterfaces 标准字符串（用户定）
+
+NetworkInterfaceInfo 的名称、描述和 pcap 设备标识统一改为 std::string。Windows 名称/描述从系统 UTF-16 转为 UTF-8；设备标识保存 pcap 原始字节，以 c_str() 打开，不经过 Qt 往返转换；NPF 匹配继续忽略大小写。Linux 地址匹配、MTU 查询和 pcap 使用同一份原始标识，缺描述回退名称。FamilyCore 网卡表单、激光器、温控和 Bridge 只在 UI/命令行边界转换 Qt 字符串。QList、MAC 和协议封装类型保持，收发、重连和关闭未改。
+
+- Windows Release 与专项：HandleCore 6/6、激光器 9/9、温控完整 QML 配置 1/1，共 16/16。公开头编译通过；新增原始非 UTF-8 标识传递检查，以及 Windows 系统文字独立核对，实际覆盖 1 个非 ASCII 适配器。
+- 原 build 的主程序 Release 增量构建通过；上述最终 C++ 编译/链接日志无警告。原启动入口已更新；8 秒离屏冒烟通过，stderr 仍为既有 37 字节字体提示，与基线一致。
+- 主程序、激光器和温控三个配置的 qmllint 目标返回 0，无 Warning/Error，仍有温控既有 unused-imports 信息提示；没有运行全量 all_qmllint。
+- Linux Release：HandleCore 6/6、DeviceCore 2/2、CDL5 3/3、BridgeCore 4/4，共 15/15；C++ 构建零警告。只在 ArchHFNL 验证构建/测试，网卡只读枚举；没有更新板端或发送实物指令。
+- 证据：build/pcap-string-*-{build,test}.log、pcap-string-linux.log、pcap-string-qmllint.log、pcap-string-smoke.json；Linux 源码与构建位于 ArchHFNL:~/pcap-string-20261115。
+
+本地依赖提交：HandleCore 15d9e62、FamilyCore 02c8729、RayshiningDevice 2b49a2c、TCM232Device ba2d65c、BridgeCore 9c3e128。依赖继续使用现有本地源码覆盖；本轮仅本地提交，不推送、不发 Release。
+
 ## 2026-11-15：按半个最小帧长分块上传（用户定）
 
 SerialHandle 使用编译期分块上限：激光器 6、Pelco-D 3、温控 1 字节。SerialConn 仍最多读取 256 字节，再顺序交付不超过上限的非空 span，不等待短块凑满。一次 onRX 最多交付一帧，长坏候选重同步后的积压严格等后续非空输入。设计考量与从空缓冲开始的反例已写入 HandleCore/docs/reference.md：分块减少调用，接受异常恢复更慢，不把单字节或半帧上限误当作永不积压的保证，也不假设只有高整体丢包率才会触发。环形容量同步增加最多一块减一的余量，保留协议最大帧长；TX、75 ms 温控节奏、重连和关闭链保持。
