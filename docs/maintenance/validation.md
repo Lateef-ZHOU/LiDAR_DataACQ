@@ -1,3 +1,15 @@
+## 2026-11-15：网卡列表改用 std::vector（用户定）
+
+availableInterfaces() 返回 std::vector<NetworkInterfaceInfo>，追加改用 push_back，PcapInterfaces.h 删除 QList 包含。FamilyCore 的 PcapForm、激光器及温控器直接缓存 const vector；先拒绝负下标，再按 size_t 比较和访问；空列表仍给默认下标 -1。Bridge 原有范围遍历直接兼容，无需修改。枚举顺序、筛选、缓存时机、原始标识和 UTF-8 显示边界、发送及重连关闭保持不变。
+
+- Windows Release、公开头与 CTest：HandleCore 6/6、激光器 9/9、温控完整 QML 配置 1/1，共 16/16；原有真实枚举、Unicode、原始标识及非法下标验证保留并通过。
+- Linux Release：HandleCore 6/6、DeviceCore 2/2、CDL5 3/3、BridgeCore 4/4，共 15/15。两平台最终 C++ 编译/链接日志无警告。
+- 原 build 主程序 Release 增量构建通过，原启动入口已更新；8 秒离屏冒烟 stderr 与既有 37 字节字体提示基线一致。
+- 主程序、激光器和温控三个配置的 qmllint 目标返回 0，无 Warning/Error，仍保留温控 unused-imports 信息提示；未运行全量 all_qmllint。
+- 证据：build/pcap-vector-*-{build,test}.log、pcap-vector-linux.log、pcap-vector-qmllint.log、pcap-vector-smoke.json；Linux 源码与构建位于 ArchHFNL:~/pcap-vector-20261115。
+
+本地依赖提交：HandleCore 85c3a28、FamilyCore b02928a、RayshiningDevice b58427a、TCM232Device f0a4a8a。继续相邻源码覆盖，不改远端固定版本，不推送、不发 Release、不更新板端。
+
 ## 2026-11-15：PcapInterfaces 标准字符串（用户定）
 
 NetworkInterfaceInfo 的名称、描述和 pcap 设备标识统一改为 std::string。Windows 名称/描述从系统 UTF-16 转为 UTF-8；设备标识保存 pcap 原始字节，以 c_str() 打开，不经过 Qt 往返转换；NPF 匹配继续忽略大小写。Linux 地址匹配、MTU 查询和 pcap 使用同一份原始标识，缺描述回退名称。FamilyCore 网卡表单、激光器、温控和 Bridge 只在 UI/命令行边界转换 Qt 字符串。QList、MAC 和协议封装类型保持，收发、重连和关闭未改。
