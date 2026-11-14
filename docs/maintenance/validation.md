@@ -1,3 +1,15 @@
+## 2026-11-14：标准二元停止门（用户定）
+
+HandleCore 的 stopGate_ 改为 std::binary_semaphore，保持停止请求跨打开、收包和重连等待保留，以及 close 等待退出后清理旧请求的顺序；没有新增停止标志或重复状态。主程序与 CDL5 测试显式包含自身使用的 QSemaphore，不再依赖生产头间接包含。
+
+先核查实际工具链：MSVC 14.52.37025 二元获取使用 exchange；ArchHFNL Linux x86_64/GCC 16.2.1/libstdc++ 16（20260810）选择二元 strong CAS 实现，实际编译探针为 lock cmpxchg + sete。当前单消费者路径没有令牌存在却伪失败的分支；这是实现依赖，不是 C++ 标准保证。完整路径、哈希和升级复核要求见 HandleCore/docs/reference.md；本轮未核查 ARM 工具链、未更新板端。
+
+- Windows HandleCore Release、公开头构建及 CTest 6/6 通过；新增打开成功/失败期间停止后重开、I/O 失败和重连打开失败后及时停止等待、连续 32 轮关闭/重启和重复关闭验证。
+- Linux 同批构建及测试通过：HandleCore 6/6、cdl5Device 3/3、BridgeCore 4/4。证据 ArchHFNL:~/binary-stop-20261114/*-{config,build,test}.log。
+- 主程序 Windows Release 增量构建通过，未见 C++ 编译或链接警告；设备/任务生命周期回归 8/8（90.91 秒）通过。8 秒离屏冒烟存活，stderr 仍为既有 FT_New_Face 一行（37 字节），与基线一致，无额外输出。冒烟仅终止测试进程，不作为自然退出或硬件通信验证。
+
+Windows 证据：HandleCore/build-virtual-all/binary-stop-{config,build,test}.log，以及主程序 build/binary-stop-main-{config,build}.log、binary-stop-lifecycle-{build,test}.log、binary-stop-smoke.json。原启动入口继续指向本次更新的 build/Release/LiDAR_DataACQ.exe；保留本地源码覆盖，不推送、不发 Release。
+
 ## 2026-11-14：logMessage UTF-8 标准字符串（用户定）
 
 Handle、设备、族和任务信号统一为 const std::string&，动态日志使用 std::format。UICore 集中登记 UI 双向文本转换，无新增官邸中继。桥接控制台直接写 UTF-8。收发、重连、关闭、温控节奏、算法、保存和取消链不变；本轮未推送、未发 Release，也未部署 ARM 或操作硬件。

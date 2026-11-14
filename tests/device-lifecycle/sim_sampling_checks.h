@@ -1,4 +1,5 @@
 #pragma once
+#include <QSemaphore>
 #include "DAQFamily/WindProfile.h"
 #include <algorithm>
 #include <initializer_list>
