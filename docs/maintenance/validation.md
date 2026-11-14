@@ -1,3 +1,12 @@
+## 2026-11-14：TXRuling 只读 span 与发送缓冲（用户定）
+
+- HandleCore `671c94a`：TXRuling 同样继承 std::span<const unsigned char>。send 按值接收 QByteArray，onTX 通过可写引用将本次局部缓冲替换为封装结果，Encode 返回其全部或部分字节的视图并同步发送。调用方原始命令不变，不增加成员缓存；Queued 仍自行持有报文，Drop/发送失败返回值、线程、重连及关闭保持。
+- 配套本地提交：SqafDevice `1e8f54f`、RayshiningDevice `695deee`、TCM232Device `bc06f00`、SimGimbalDevice `6c13f61`、SimCardDevice `4e10208`、cdl5Device `6b6db7a`；FamilyCore `d8af62d` 适配处理链测试。主程序生命周期探针同步新签名。Bridge 生产代码本轮无需修改。
+- Windows/MSVC/Qt 6.11.2：HandleCore Release/公开头和 CTest 6/6；亚安串口 1/1、激光串口 1/1、温控后端/串口 1/1、仿真卡 1/1、仿真转台 2/2、FamilyCore processing_contract 1/1 通过。新断言确认 TX 裁决只读、封装不修改调用方、子区间地址不变且只发送指定字节；既有 ARP 学习补发、命令列表短路、失败/Queued、温控 75 ms/末条冷却/清队列验证保持通过。日志为上一轮各构建目录下 txspan-{build,test}.log。
+- ArchHFNL Linux/GCC/Qt 6.8.3：HandleCore 6/6、cdl5Device DMA/UDP 3/3、BridgeCore 4/4 通过；证据 ~/txspan-20261114/*-{config,build,test}.log。串口/DMA 均用替身，本轮未做 ARM 交叉构建、硬件通信或板端部署。
+- 主程序 build/virtual-lifecycle Release 增量构建及生命周期 CTest 8/8 通过（90.91 秒），覆盖设备生命周期、任务顺序、拒绝、协程约束、重试交接、DAQ 请求和在线替换，无新增编译诊断。证据 build/virtual-lifecycle/txspan-{build,test}.log。
+- 主程序 build Windows Release 增量构建通过，无 C++ 编译警告或错误；8 秒离屏冒烟通过，stderr 37 字节，与原字体提示基线相同。随后仅终止测试进程，不计为自然退出或 GPU 验证。证据 build/txspan-build.log、build/txspan-smoke.{ps1,out,err,json}。原入口指向新构建；保留本地源码覆盖和远端固定版本，仅本地提交，不推送、不发 Release。
+
 ## 2026-11-14：接收裁决只读 span 与异步所有权（用户定）
 
 - HandleCore `ee830c0`：RXRuling 继承 std::span<const unsigned char>，同步 Decode 通过 QByteArray 视图借用原缓冲；Reject 复制字节后投递。Pcap 在同一作用域构造并捕获 ARPReply，不返回临时拥有型报文的 span。重连、关闭、原连接保活和销毁移除队列保持。

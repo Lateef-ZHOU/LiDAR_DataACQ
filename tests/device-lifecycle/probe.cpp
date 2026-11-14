@@ -166,9 +166,10 @@ private:
         return {{reinterpret_cast<const unsigned char *>(raw.constData()),
                  static_cast<std::size_t>(raw.size())}, RXRuling::Decode, at};
     }
-    TXRuling onTX(const QByteArray &raw, std::shared_ptr<ProbeConn>) const override
+    TXRuling onTX(QByteArray &raw, std::shared_ptr<ProbeConn>) const override
     {
-        return {raw, TXRuling::Encode};
+        return {{reinterpret_cast<const unsigned char *>(raw.constData()),
+                 static_cast<std::size_t>(raw.size())}, TXRuling::Encode};
     }
     std::atomic<std::shared_ptr<ProbeState>> opening_;
 };
@@ -203,7 +204,7 @@ private:
     void connBreak(std::shared_ptr<PcapParams>) const override { clean_.store(true); loop_.release(); }
     bool connSend(std::shared_ptr<PcapParams>, const QByteArray &) const override { return true; }
     RXRuling onRX(const QByteArray &, RxTime, std::shared_ptr<PcapParams>) override { return {}; }
-    TXRuling onTX(const QByteArray &, std::shared_ptr<PcapParams>) const override { return {}; }
+    TXRuling onTX(QByteArray &, std::shared_ptr<PcapParams>) const override { return {}; }
     mutable QSemaphore loop_;
     mutable std::atomic<bool> clean_{true};
     mutable std::mutex gate_;

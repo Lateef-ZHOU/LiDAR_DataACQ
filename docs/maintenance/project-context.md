@@ -1,3 +1,7 @@
+## 2026-11-14：发送裁决与缓冲寿命（用户定）
+
+TXRuling 继承 std::span<const unsigned char>。send 按值接收 QByteArray，onTX 用可写引用在这份局部缓冲中保存封装结果，裁决借用其全部或部分字节。connSend 同步消费；异步队列自行拥有字节或已解析的值对象。调用方命令不被修改，不增加成员缓存；发送结果、线程、重连、关闭与取消链保持。
+
 ## 2026-11-14：接收裁决与字节所有权（用户定）
 
 2026-11-14 接收所有权：RXRuling 改为 std::span<const unsigned char>；Handle.onData 仍以 QByteArray 零拷贝视图同步交付，视图仅在回调期间有效。同步 Collector 直接消费；原始字节跨线程留存须复制取得所有权。Bridge 两个方向均先复制，ARP 回复在构造处捕获自有报文排队；重连、关闭和原连接保活规则不变。
