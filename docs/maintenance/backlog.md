@@ -1,5 +1,12 @@
 # 待办与停点
 
+## 待审查：MAC 与 PcapParams（2026-11-15 用户定）
+
+- 意图：继续减少 Pcap 的 Qt 依赖和无用显示字段传输，留到各自文件审查，不并入本轮 PcapInterfaces 整理。
+- 现状：MAC 在 PcapProtocol.h 中继承 QByteArray；PcapParams::host 持有完整 NetworkInterfaceInfo，但传输层只使用 pcap 标识和 MAC，显示名称/描述随快照复制。
+- 待定：MAC 的定长存储及协议读写接口方案；PcapParams 是否收紧为实际连接字段，以及如何保持现有网卡身份比较语义。本轮不实施这两项结构变化。
+
+
 ## 待办：切换手动运动命令时撤销旧定位重试（2026-11-12 用户定记录）
 
 - 现状：手动定位经 GMBDevice::issueGoTo → Device::start 进入运行槽及看门狗；铭辰扫描/旋转、亚安点动/预置位等仍经 Device::send 直发，不撤销定位运行槽。
