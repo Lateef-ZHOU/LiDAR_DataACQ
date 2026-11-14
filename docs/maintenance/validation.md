@@ -1,3 +1,9 @@
+## 2026-11-14：温控发送直接检查 span（用户定）
+
+TCM232Device::Handle::onTX 直接检查 span 是否为空及是否包含 CR/LF，删除 QByteArray::fromRawData 适配；波特率枚举转换改为 static_cast<int>。发送队列、75 ms 间隔、末条冷却、重连和关闭保持。
+
+Windows 温控 Release 独立构建、公开头编译、serial_delivery 1/1 通过，新增 LF 拒收断言，既有空命令/CR、发送间隔及启停验证通过。主程序 Release 增量构建无 C++ 编译/链接警告；8 秒离屏冒烟通过，stderr 与既有 37 字节字体基线一致。日志 build/tcm-spancheck-*.log、tcm-spancheck-smoke.json。原启动入口构建已更新；无 QML 公开接口改动，未重复全量 qmllint。本轮未运行 Linux 或硬件验证，未推送、未发 Release。
+
 ## 2026-11-14：connSend 引用传输验证
 
 connSend 共用虚接口及串口、Pcap、DMA、仿真实现统一使用 const std::vector<unsigned char>&，SerialHandle 直接传同一数组；温控队列持有 vector 后直接发送，ARP 回复在构造作用域内取得 vector 所有权再投递。RX 和 onTX 保持 span，发送顺序、失败短路、75 ms 节奏、重连和关闭保持。
