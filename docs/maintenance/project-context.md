@@ -1,8 +1,14 @@
+## 2026-11-14：串口枚举使用 std::vector（用户定）
+
+availablePorts() 返回 std::vector<SerialPortInfo>；SerialPort.h 只依赖标准库和 libserialport，不再包含 Qt 头文件。亚安官邸的端口缓存同步改为 const vector，使用 empty()，在拒绝负下标后按 size_t 比较和索引。激光、温控和 Bridge 原有范围遍历可直接消费新容器，无需新增转换层。
+
+保留端口顺序、首次缓存时机、原始字节编码、空列表和非法下标行为；不改连接、收发、重连或关闭。替代此前“串口列表暂留 QList”的说明，成帧器及 Handle 的 Qt 机制不在本轮迁移。本轮不推送。
+
 ## 2026-11-14：串口文本改用 std::string（用户定）
 
 DataBits、StopBits、sp_parity 的 toString 返回 std::string；SerialPortInfo 的 portName、description 也改为 std::string，仍只按 portName 比较身份。枚举复制 libserialport 返回的字节，空 C 字符串指针转为空串；释放端口列表后字符串仍自有。连接使用 portName.c_str()，不再经过 Qt 往返转换。
 
-端口信息保留库的原始字节编码：Windows libserialport 使用本地代码页，不将其误当 UTF-8。官邸/QML 及 Bridge 命令行显示边界使用 fromLocal8Bit，用户输入经 toLocal8Bit 交给串口库；规格文本为 ASCII。串口列表仍为 QList，成帧器接口不在本轮迁移。发送、重连、关闭及队列间隔保持；不推送。
+端口信息保留库的原始字节编码：Windows libserialport 使用本地代码页，不将其误当 UTF-8。官邸/QML 及 Bridge 命令行显示边界使用 fromLocal8Bit，用户输入经 toLocal8Bit 交给串口库；规格文本为 ASCII。串口列表现已改为 vector，见顶部更新；成帧器接口不在本轮迁移。发送、重连、关闭及队列间隔保持；不推送。
 
 ## 2026-11-14：发送入口使用 vector 只读引用（用户定）
 

@@ -1,3 +1,11 @@
+## 2026-11-14：串口标准容器验证
+
+availablePorts 和亚安官邸端口缓存改用 std::vector<SerialPortInfo>；SerialPort.h 清除最后一个 Qt 包含。范围遍历调用方不需改写，保留枚举顺序、缓存时机、编码、连接与关闭行为。
+
+Windows Release 主程序增量构建无 C++ 编译/链接警告；HandleCore 6/6、温控 1/1、激光 9/9、亚安 2/2，共 18/18；公开头编译通过。8 秒离屏冒烟通过，stderr 37 字节与原字体基线一致，原入口构建已更新。
+
+Linux Release：HandleCore 6/6、DeviceCore 2/2、CDL5 3/3、BridgeCore 4/4，共 15/15。SerialPort.h 在不提供 Qt 包含路径的独立编译中通过。日志 build/serialvector-*.log、serialvector-smoke.json 及 ArchHFNL:~/serialvector-20261114。无 QML 接口变化，未重复全量 qmllint。仅本地提交，不推送、不发 Release，未操作板卡。
+
 ## 2026-11-14：串口标准字符串验证
 
 SerialPortInfo::portName/description 与 DataBits、StopBits、sp_parity 文本转换使用 std::string；库的原始字节编码保持，Qt 转换在 QML/CLI 边界。串口列表 QList 暂留，发送、重连、关闭不改。
