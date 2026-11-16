@@ -1,3 +1,21 @@
+## 2026-11-17：PcapInterfaces 过滤器与 PacketProtocol 生产迁移（用户定）
+
+buildFilter 从 PcapHandle 移到 PcapInterfaces，返回 std::string；删除旧 PcapProtocol.h、Filter/match 谓词和构建引用。PcapHandle 使用 PacketProtocol 的分类、ARP 请求/应答和 UDP Holder/bodyView；接口枚举、PcapParams、FamilyCore 表单及激光/温控/桥接调用统一新 MAC/IPv4 值类型。旧协议未留兼容别名。
+
+ARP 队列保持容量 32、满后覆盖最旧、学习后按顺序补发，改为 vector 持有主体；排队回复仍保活原连接。发送线程、重连和关闭链不变。生产过滤器限定 Ethernet/无选项/非分片 IPv4/UDP 与本机 ARP；新解析拒绝声明长度非法或截短包，TX 超过 65507 字节先拒绝。地址文本采用新框架严格规则，IPv4 前导零/空白和混用分隔符 MAC 不再接受。
+
+- Windows Release：HandleCore CTest 8/8、RayshiningDevice 9/9、TCM232Device 完整配置 1/1、cdl5Device 3/3，共 21/21；独立头编译包含在对应目标中。
+- Linux Release：HandleCore 8/8、DeviceCore 2/2、cdl5Device UDP+DMA 3/3、BridgeCore 4/4，共 17/17。桥接进程验证含 39 项检查；本轮 Linux 未启用 CDL5 的完整 Device/QML 流水线配置。
+- 新增边界验证：真实 libpcap 离线 BPF 的四元组、ARP 目标、VLAN/选项/分片拒绝；固定 ARP 请求/应答字节样本；生产 Handle 的 65507/65508 主体边界、未知 MAC 时拒绝超限入队、截短/非法 UDP 长度拒绝。原 ARP 保活、顺序、溢出、故障与关闭测试保留。
+- 主程序原 build 的 Release 集成构建通过，8 秒离屏冒烟存活，无新增 stderr，与原 37 字节字体提示基线一致。主程序、激光器、温控的 qmllint 目标返回 0。
+- C++ 编译/链接无警告或错误；Qt 配置阶段保留可选 TaskTree/GuiPrivate 提示。第一次 qmllint 与增量构建重叠时，生成登记报告了 25 条 foreign/base 元信息查找告警；独立保留该日志，不记作零告警。最终顺序执行的主程序构建与 qmllint 日志无 Warning/Error，温控仍有 unused-imports 信息提示。
+
+证据：build/pcap-vector-packet-{final,laser,tcm,cdl5}-{build,test}.log、pcap-vector-packet-app-final-build.log、pcap-migration-linux-*-{build,test}.log、pcap-migration-qmllint{,-final}.log、pcap-migration-smoke.json。Linux 工作目录 ArchHFNL:~/pcap-migration-20261117。
+
+本地依赖提交：HandleCore b2fd549、FamilyCore 0cf8c8e、RayshiningDevice a6e1644、TCM232Device 10fa777、cdl5Device 7d4eccd、BridgeCore 902973f。
+
+本轮使用相邻源码覆盖，没有改远端提交锁、没有推送或发 Release；未操作实物、ARM 或板端镜像。源码变更范围为 HandleCore、FamilyCore、RayshiningDevice、TCM232Device、cdl5Device 测试和 BridgeCore，主程序仅同步记录。
+
 ## 2026-11-15：网卡列表改用 std::vector（用户定）
 
 availableInterfaces() 返回 std::vector<NetworkInterfaceInfo>，追加改用 push_back，PcapInterfaces.h 删除 QList 包含。FamilyCore 的 PcapForm、激光器及温控器直接缓存 const vector；先拒绝负下标，再按 size_t 比较和访问；空列表仍给默认下标 -1。Bridge 原有范围遍历直接兼容，无需修改。枚举顺序、筛选、缓存时机、原始标识和 UTF-8 显示边界、发送及重连关闭保持不变。

@@ -1,3 +1,7 @@
+## 2026-11-17：PcapProtocol 删除与生产迁移（用户定）
+
+buildFilter 已移至 HandleCore/PcapInterfaces.h，PacketProtocol 接管 PcapHandle 的地址、ARP/UDP 解析与封装，旧 PcapProtocol.h 及引用删除。FamilyCore 表单、激光/温控固定地址、CDL5/桥接测试同步适配。ARP 待发 32 条队列、主线程发送、原连接保活、重连和关闭链保持；严格地址文本与长度拒绝边界见 HandleCore/docs/reference.md。Windows 21/21、Linux 17/17、主程序 Release、QML 检查和 8 秒离屏冒烟通过，具体范围与告警如实记录在 docs/maintenance/validation.md。相邻源码覆盖；不改远端锁定提交、不推送、不更新板端。
+
 # LiDAR_DataACQ：维护入口
 
 本文件只放**现状快照**和**长期规则**，供新会话自动读取，须保持在 16 KB 以内。带日期的裁定流水与验证证据写入 [维护操作](docs/maintenance/validation.md)，用户可见的版本变化写入 CHANGELOG。2026-11-09 之前的旧入口全文保存在维护操作末尾的附录“维护入口历史停点”，只供追溯，不作为现行约束。
