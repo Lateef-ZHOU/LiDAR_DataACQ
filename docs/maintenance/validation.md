@@ -1,3 +1,16 @@
+## 2026-11-17：Pcap 内核缓冲与表单校验边界（用户定）
+
+PcapHandle::connOpen 在创建 pcap 资源前统一拒绝非正 kernelBufferBytes，记录范围错误并走原连接失败路径；正值原样传给底层。不新增缓存或官邸重复检查，接收截取上限及收发、ARP、重连和关闭机制保持。PcapForm 注释明确只校验网卡下标、地址文本和端口；读取策略交给 Handle，本层解析失败与后续异步打开失败分开表述。
+
+- 新增受控边界验证：INT_MIN、-1、0 字节均拒绝，不创建 pcap、不发包且各记录一次范围错误；1 和 INT_MAX 字节原值传入 pcap_set_buffer_size，正常关闭，并验证同一 Handle 在失败后可重启。测试只记录缓冲请求值，不申请相应大小的真实内核内存，也不保证实际平台能接受全部正值。
+- Windows/MSVC 与 Linux/GCC：HandleCore Release 增量构建、公开头编译和 CTest 各 9/9 通过（6.16 / 5.35 秒）；原超时边界、ARP、收发、资源交接、重连和关闭回归通过，编译/链接无警告或错误。
+- 原 build 主程序 Release 增量构建通过，公共表单实际消费方已编译，原入口可执行文件已更新。8 秒离屏冒烟存活，stderr 为既有 37 字节字体提示，与基线一致，无新增输出；仅终止本次测试进程。
+- 主程序、激光器与温控三个 qmllint 目标返回 0，无 Warning/Error；保留 unused-imports 信息提示。FamilyCore 本轮仅注释与说明变化，未重复族算法专项。
+
+证据：build/pcap-vector-buffer-handle-{build,test}.log、pcap-vector-buffer-main-build.log、buffer-linux-HandleCore-{build,test}.log、buffer-*_qmllint.log、buffer-smoke.json。Linux 使用 ArchHFNL:~/ontx-raii-20261117/build-HandleCore。
+
+本地依赖提交：HandleCore 2847adf、FamilyCore 8a5b6b3。继续相邻源码覆盖，远端固定依赖未改；未操作实物、更新板端、推送或发布 Release。
+
 ## 2026-11-17：Pcap 读取超时范围（用户定）
 
 PcapHandle::connOpen 在创建 pcap 资源和转为 int 前统一检查 readTimeout 为 1～INT_MAX 毫秒，非法值记录范围错误并按原连接失败路径退出。不新增缓存或官邸重复校验；open 的 true 仍只表示异步请求已接受。接收截取上限、收发、ARP、重连和关闭机制保持。
