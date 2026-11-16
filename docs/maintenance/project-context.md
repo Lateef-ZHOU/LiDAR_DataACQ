@@ -12,7 +12,7 @@ TX 的 send/onTX/connSend 统一 const vector<unsigned char>&；RX 仍借用只�
 
 Pcap 的 ARP 暂存返回值按现行实现澄清：MAC 未知时先将载荷存入连接的自有队列，再以 Encode 裁决发送 ARP 探测，send 返回该次探测的实际发送结果。探测失败返回 false，但不回滚暂存；调用方字节销毁后，后续有效应答仍可使原载荷按序补发。成功返回也不表示暂存的 UDP 已发送。此轮仅纠正说明并补验证，不改变收发或关闭语义。
 
-buildFilter 的 UDP 分支显式使用 ip src host / ip dst host，消除裸 host 隐含的其他协议匹配分支。仍只接收普通 Ethernet、固定 20 字节头、非分片的 IPv4/UDP 四元组；DF 可为 0 或 1，保留位、MF 和非零分片偏移拒绝。ARP 筛选、接收截取上限和原收发/重连/关闭行为保持。
+buildFilter 的 UDP 分支显式使用 ip src host / ip dst host，消除裸 host 隐含的其他协议匹配分支；IPv4 的 EtherType 限定也由这两个条件提供，不在分支开头重复判断。仍只接收普通 Ethernet、固定 20 字节头、非分片的 IPv4/UDP 四元组；DF 可为 0 或 1，保留位、MF 和非零分片偏移拒绝。ARP 筛选、接收截取上限和原收发/重连/关闭行为保持。
 
 ## 2026-11-15：按半个最小帧长分块上传（用户定）
 

@@ -1,3 +1,15 @@
+## 2026-11-17：删除重复的 IPv4 EtherType 判断（用户定）
+
+HandleCore 的 buildFilter 删除 UDP 分支开头重复的 ether[12:2] = 0x0800，保留 ip src host / ip dst host 提供 IPv4 类型与地址限定。固定偏移、四元组方向、IHL 和分片掩码、ARP 条件保持；接收截取上限、收发、ARP 暂存、重连和关闭不变。
+
+- Windows/MSVC：HandleCore Release 增量构建、公开头独立编译通过；CTest 9/9 通过（6.11 秒）。复用真实 Npcap 离线四元组、协议编号、IPv6、DF、保留位、分片、ARP、VLAN、IP 选项及原有生命周期测试。
+- 主程序原 build Release 增量构建通过，原入口 build/Release/LiDAR_DataACQ.exe 已重新链接；库和主程序编译/链接无警告或错误。
+- 8 秒离屏冒烟存活，stderr 仍为既有 37 字节字体提示，与原基线完全一致，无新增输出；仅终止本次测试进程。
+
+证据：相邻 HandleCore/build-virtual-all/filter-ethertype-{build,test}.log，以及本库 build/filter-ethertype-main-build.log、filter-ethertype-smoke.json。
+
+HandleCore 本地提交 fee9403；继续原 build 的相邻源码覆盖，远端固定依赖未改。本轮未重复 qmllint、Linux/ARM 或实物验证，未更新板端；仅本地提交，不推送、不发 Release。
+
 ## 2026-11-17：IPv4 地址过滤限定与逐项验证（用户定）
 
 HandleCore 的 buildFilter 在 UDP 分支使用 ip src host / ip dst host，避免裸 host 隐含其他协议匹配。四元组方向、固定偏移、IHL 与分片掩码、ARP 条件不变；接收截取上限、实际收发、ARP 暂存、重连和关闭保持。
