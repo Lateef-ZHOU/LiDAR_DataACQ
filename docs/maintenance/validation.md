@@ -1,3 +1,15 @@
+## 2026-11-17：Pcap 接收回调简化（用户定）
+
+PcapHandle::connLoop 的 feed 保留具体 lambda，无捕获 C 回调按实际类型取回并同步调用，删除第二层 std::function 和原静态 onPacket。基类 sink 签名不变，不新增成员状态；接收 span 借用、截断拒收、内核时间戳、接收截取上限、收发、ARP、重连及关闭逻辑保持。
+
+- Windows/MSVC：HandleCore Release 增量构建、公开头编译和 CTest 9/9 通过（6.10 秒）。复用现有 UDP/RxTime、截断包、回调后缓冲覆盖、排队 ARP 字节所有权/原连接保活及在途回调关闭回归。
+- 主程序原 build Release 增量构建通过，原 build/Release/LiDAR_DataACQ.exe 已更新，启动脚本不变。库及主程序编译/链接无警告或错误。
+- 8 秒离屏冒烟存活，stderr 为既有 37 字节字体提示，与原基线完全一致，无新增输出；仅终止本次测试进程。
+
+证据：build/pcap-loop-lambda-handle-{build,test}.log、pcap-loop-lambda-main-build.log、loop-lambda-smoke.json。
+
+HandleCore 本地提交 a4c519a；继续原 build 的相邻源码覆盖，远端固定依赖未改。本轮未重复 qmllint、Linux/ARM、其他设备完整专项或实物验证，未更新板端；仅本地提交，不推送、不发 Release。
+
 ## 2026-11-17：过滤器安装返回路径（用户定）
 
 PcapHandle::connOpen 在安装过滤器后仍先释放 BPF 程序；失败记录日志并直接返回空连接，成功直接返回 conn，删除重复判断和条件表达式中的共享份额复制。参数校验、资源交接、接收截取上限、收发、ARP、重连和关闭逻辑保持。
