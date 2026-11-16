@@ -1,6 +1,6 @@
 ## 2026-11-17：Pcap 连接参数归属
 
-PcapParams 仅携带实际连接字段：原始 pcapDeviceName、hostMAC、两端 IPv4/端口、初始设备 MAC、读取超时与内核缓冲。完整 NetworkInterfaceInfo 留在枚举/UI/CLI 边界，显示名称和描述不随连接快照传递。本机 MAC 参与默认比较，换参仍沿原 Handle::open/close 实现；重连种子与原连接快照分别持有，ARP 学习不回写参数。接收截取上限暂缓。
+PcapParams 仅携带实际连接字段：原始 pcapDeviceName、hostMAC、两端 IPv4/端口、初始设备 MAC、读取超时与内核缓冲。完整 NetworkInterfaceInfo 留在枚举/UI/CLI 边界，显示名称和描述不随连接快照传递。本机 MAC 参与默认比较，换参仍沿原 Handle::open/close 实现；重连种子与原连接快照分别持有，ARP 学习不回写参数。readTimeout 由 PcapHandle::connOpen 在转换为 int 前统一检查 1～INT_MAX 毫秒范围，非法值走原连接失败路径，官邸不重复校验。接收截取上限暂缓。
 
 ## 2026-11-17：onTX 与 Pcap 接入整理（用户定）
 

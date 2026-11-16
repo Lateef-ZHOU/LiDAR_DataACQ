@@ -1,3 +1,16 @@
+## 2026-11-17：Pcap 读取超时范围（用户定）
+
+PcapHandle::connOpen 在创建 pcap 资源和转为 int 前统一检查 readTimeout 为 1～INT_MAX 毫秒，非法值记录范围错误并按原连接失败路径退出。不新增缓存或官邸重复校验；open 的 true 仍只表示异步请求已接受。接收截取上限、收发、ARP、重连和关闭机制保持。
+
+- 新增受控边界验证：-1、0、INT_MAX+1 毫秒均拒绝，不创建 pcap、不发包；1 和 INT_MAX 毫秒原值传入 pcap_set_timeout，并正常关闭。同一 Handle 在失败后可重启。最大值只在受控 pcap 中测试，不代表真实硬件等待/关闭延迟验证。
+- Windows/MSVC 与 Linux/GCC：HandleCore Release 增量构建、公开头编译和 CTest 各 9/9 通过（6.11 / 5.36 秒）；既有 ARP、收发、资源交接、重连和关闭回归通过。编译/链接无警告或错误。
+- 原 build 主程序 Release 增量构建通过，原入口可执行文件已更新。8 秒离屏冒烟存活，stderr 为既有 37 字节字体提示，与基线一致，无新增输出；仅终止本次测试进程。
+- 主程序、激光器、温控三个 qmllint 目标返回 0，无 Warning/Error；保留 unused-imports 信息提示。
+
+证据：build/pcap-vector-timeout-handle-{build,test}.log、pcap-vector-timeout-main-build.log、timeout-linux-HandleCore-{build,test}.log、timeout-*_qmllint.log、timeout-smoke.json。Linux 使用 ArchHFNL:~/ontx-raii-20261117/build-HandleCore。
+
+HandleCore 本地提交 919a16b；继续相邻源码覆盖，远端固定依赖未改。本轮未重复其他设备完整专项，未操作实物或更新板端；仅本地提交，不推送、不发 Release。
+
 ## 2026-11-17：PcapParams 连接字段与本机 MAC 比较（用户定）
 
 PcapParams 的 host 拆成 std::string pcapDeviceName 与地址值 hostMAC，不再携带网卡显示名称/描述。本机 MAC 参与默认比较；同一网卡标识仅修改本机 MAC 也会进入既有换参关闭/重开路径。NetworkInterfaceInfo 自身仍按标识比较身份；显示列表、枚举缓存与下标校验保持。
