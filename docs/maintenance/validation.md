@@ -1,3 +1,20 @@
+## 2026-11-17：onTX 只读引用与 Pcap 资源交接（用户定）
+
+onTX 统一接受 const std::vector<unsigned char>&，同步适配 Pcap、Pelco-D、激光、温控、DMA、仿真卡与仿真转台七种生产 Handle 及测试替身。RX 继续借用 span，TXRuling 继续拥有编码结果。Pcap 已知 MAC 时不再复制输入主体；ARP 补发在所属线程复用一个局部 UDPHolder，逐条 make 更新编码后发送，最后清空待发环。异步入队仍取得字节所有权。
+
+删除 PcapHandle 无用的构造继承、默认析构和 RX 重复 IPv4 判断；生产 BPF 的 IPv4 限定保持。pcap_create 成功结果先交 unique_ptr，连接对象及参数/待发环构造完成后再交带 close 删除器的 shared_ptr，共享控制块分配失败也会释放资源。不新增成员状态或异常恢复策略；收发、ARP 32 条队列及原连接保活、重连与关闭链不变。
+
+- Windows Release：HandleCore 9/9、RayshiningDevice 9/9、TCM232Device 完整配置 1/1、cdl5Device 3/3、SqafDevice 2/2、SimCardDevice 独立 Handle 1/1、SimGimbalDevice 独立 Handle 2/2、FamilyCore 16/16、主程序生命周期 8/8，合计 **51/51**；公开头编译包含在对应目标。
+- Linux Release：HandleCore 9/9、DeviceCore 2/2、cdl5Device UDP+DMA 3/3、BridgeCore 4/4，合计 **18/18**，C++ 编译/链接无警告或错误。仅 ArchHFNL 构建与受控验证，未更新 ARM 桥接器或操作硬件。
+- 新增 Pcap 分配故障探针覆盖连接对象、三份字符串、待发环和 shared_ptr 控制块六处失败，确认原始资源释放；已知 MAC 路径没有输入大小的中转分配。ARP 两份不同长度的待发主体在调用方数组销毁后仍顺序补发。原校验和、单份最终连续缓冲、失败短路、Queued、溢出、旧连接寿命及停止重启检查保留。
+- 生命周期探针补齐此前协议迁移后的 MAC 断言：全零值比较替代 isNull，文本预期采用新类型的小写冒号格式。生产地址格式/验参行为未再修改。
+- 原 build 主程序 Release 增量构建通过，原启动入口已更新；8 秒离屏冒烟存活，无新增 stderr，仍与原 37 字节字体提示基线一致。
+- 顺序执行主程序、激光器与温控的 qmllint 目标，返回 0，无 Warning/Error；温控保留 unused-imports 信息提示。最终 Windows C++ 编译/链接日志无警告或错误，配置阶段的可选依赖提示不计作已消除。
+
+证据：build/pcap-vector-ontx-{raii,laser,tcm,cdl5,sqaf,simcard,simgimbal,family,lifecycle}-{build,test}.log、pcap-vector-ontx-main-build.log、ontx-linux-{HandleCore,DeviceCore,cdl5Device,BridgeCore}-{build,test}.log、ontx-qmllint.log、ontx-raii-smoke.json。Linux 工作目录 ArchHFNL:~/ontx-raii-20261117。
+
+本地依赖提交：HandleCore 3ace9e7、SqafDevice be576b5、RayshiningDevice b3b0f82、TCM232Device e75e95c、cdl5Device b231697、SimCardDevice b1c77b5、SimGimbalDevice f6bfe6b、FamilyCore f2603f6。相邻源码覆盖联调，远端锁定版本保持；未推送、未发 Release、未更新板端。
+
 ## 2026-11-17：PcapInterfaces 过滤器与 PacketProtocol 生产迁移（用户定）
 
 buildFilter 从 PcapHandle 移到 PcapInterfaces，返回 std::string；删除旧 PcapProtocol.h、Filter/match 谓词和构建引用。PcapHandle 使用 PacketProtocol 的分类、ARP 请求/应答和 UDP Holder/bodyView；接口枚举、PcapParams、FamilyCore 表单及激光/温控/桥接调用统一新 MAC/IPv4 值类型。旧协议未留兼容别名。

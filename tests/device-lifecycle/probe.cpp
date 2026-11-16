@@ -175,9 +175,9 @@ private:
     {
         return {view, RXRuling::Decode, at};
     }
-    TXRuling onTX(std::span<const unsigned char> view, std::shared_ptr<ProbeConn>) const override
+    TXRuling onTX(const std::vector<unsigned char> &payload, std::shared_ptr<ProbeConn>) const override
     {
-        return {{view.begin(), view.end()}, TXRuling::Encode};
+        return {{payload.begin(), payload.end()}, TXRuling::Encode};
     }
     std::atomic<std::shared_ptr<ProbeState>> opening_;
 };
@@ -212,7 +212,7 @@ private:
     void connBreak(std::shared_ptr<PcapParams>) const override { clean_.store(true); loop_.release(); }
     bool connSend(std::shared_ptr<PcapParams>, const std::vector<unsigned char> &) const override { return true; }
     RXRuling onRX(std::span<const unsigned char>, RxTime, std::shared_ptr<PcapParams>) override { return {}; }
-    TXRuling onTX(std::span<const unsigned char>, std::shared_ptr<PcapParams>) const override { return {}; }
+    TXRuling onTX(const std::vector<unsigned char> &, std::shared_ptr<PcapParams>) const override { return {}; }
     mutable QSemaphore loop_;
     mutable std::atomic<bool> clean_{true};
     mutable std::mutex gate_;
@@ -2208,12 +2208,13 @@ void pcapParametersAndSnapshots()
     require(logs.size() == 8, "parse failures did not each produce one detail log");
     const auto card = parse(0, "192.168.0.3", 0, "192.168.0.2", 65535, QString("00:11:22:33:44:55"));
     require(card && card->hostPort == 0 && card->devicePort == 65535
-            && card->deviceMAC.toString() == "00-11-22-33-44-55"
+            && card->deviceMAC.toString() == "00:11:22:33:44:55"
             && card->readTimeout == std::chrono::milliseconds(100) && card->kernelBufferBytes == (4 << 20),
             "card connection parameter conversion changed");
     const auto gimbal = PcapForm::parseParameters(parser, 0, "192.168.6.10", 1000, "192.168.6.6", 2000,
                                                std::nullopt, std::chrono::milliseconds(20), 1 << 20);
-    require(gimbal && gimbal->deviceMAC.isNull() && gimbal->readTimeout == std::chrono::milliseconds(20)
+    require(gimbal && gimbal->deviceMAC == PacketProtocol::EthernetHeader::MAC{}
+            && gimbal->readTimeout == std::chrono::milliseconds(20)
             && gimbal->kernelBufferBytes == (1 << 20), "gimbal ARP seed or read policy changed");
     require(logs.size() == 8, "successful conversion emitted an operation log");
 
