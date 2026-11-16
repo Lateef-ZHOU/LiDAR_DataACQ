@@ -1,3 +1,13 @@
+## 2026-11-17：删除通用 Reject 回包裁决（用户定）
+
+HandleCore 删除无生产用户的 RXRuling::Reject、基类专属字节复制/排队分支和 QMetaObject 包含。核心与串口探针只删除对应测试，保留 Decode/Drop、三种 TX 裁决、发送失败短路、重连和关闭等有效用例；清理随之失去用户的串口并发写计数器，保留发送记录与其他测试使用的 writesStarted。PcapHandle 及其全部专项测试源码未改。ResourcePhase 总注释与既有关闭前同步通知契约一致，验证说明改为两种 RX、三种 TX；现行说明同步，带日期的历史记录保留。
+
+- Windows/MSVC Release：HandleCore 增量构建及 CTest 11/11（6.18 秒）通过，包含未改动的 Pcap ARP 字节所有权、原连接保活、跨重连投递和析构取消验证；既有公共 Pcap 头独立编译通过。
+- 主程序原 build Release 增量构建通过，原启动入口已重新链接；库及主程序构建日志无编译或链接警告、错误。
+- 8 秒离屏冒烟存活，stderr 为既有 37 字节字体提示，与基线完全一致；仅终止本次测试进程，不作为自然退出或实物验证。
+
+证据：HandleCore/build-virtual-all/remove-reject-{build,test}.log；本库 build/remove-reject-main-build.log、remove-reject-smoke.{json,err,out}。沿用本地依赖源码覆盖，远端固定提交不变；未重复 qmllint、Linux/ARM 或设备实测。HandleCore 本地提交 6831e8e；暂不推送、不发 Release。
+
 ## 2026-11-17：关闭前同步收尾与温控迟到通知（用户定）
 
 HandleCore 保留主线程检查及 AboutToRelease → 停止门释放 → connBreak → wait 的既有顺序，纠正通知时资源可用的边界说明。打开中或重连间隙主动关闭仍通知，Device 不分辨底层重连阶段，运行逻辑未改。温控停表和整队清理仅响应 AboutToRelease，删除 Released 清理分支；待发字节仍自有，连接改为弱份额，发送时跳过已释放连接的旧命令，自动重连不跨连接重放。未增加状态、编号或第二条清理链，75 ms 间隔及每秒查询保持。
