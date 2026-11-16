@@ -1,3 +1,15 @@
+## 2026-11-17：Windows 网卡枚举缓冲省去清零（用户定）
+
+HandleCore 的 availableInterfaces 仅将 Windows 缓冲分配改为 make_unique_for_overwrite<BYTE[]>，仅在系统调用成功后读取字段；初始容量、地址列表标志、扩容重试、筛选、文字转换和资源释放保持。Linux 及现有收发、ARP、重连、关闭逻辑不变。
+
+- Windows/MSVC：HandleCore Release 增量构建、公开头独立编译通过；CTest 9/9 通过（6.08 秒）。实际系统仍枚举到 2 张接口，2 张接口的非 ASCII 名称/描述对照通过；原协议和生命周期回归通过。
+- 主程序原 build Release 增量构建及 LiDAR_DataACQ_qmllint 通过，无编译、链接或 QML 检查警告；原入口 build/Release/LiDAR_DataACQ.exe 已重新链接。
+- 8 秒离屏冒烟存活，stderr 仍为既有 37 字节字体提示，与原基线完全一致，无新增输出；仅终止本次测试进程。
+
+证据：相邻 HandleCore/build-virtual-all/interfaces-overwrite-{build,test}.log，以及本库 build/interfaces-overwrite-main-build.log、interfaces-overwrite-qmllint.log、interfaces-overwrite-smoke.json。
+
+HandleCore 本地提交 9f2e1e2；继续原 build 的相邻源码覆盖，远端固定依赖未改。本轮未重复 Linux/ARM 或设备收发实测，未更新板端；仅本地提交，不推送、不发 Release。
+
 ## 2026-11-17：Windows 网卡枚举取数精简（用户定）
 
 HandleCore 的 availableInterfaces 预分配 15000 字节局部缓冲，溢出时按系统返回大小重新分配并重试；跳过未使用的单播、任播、组播和 DNS 地址列表。筛选、UTF-8 转换和资源释放保持，Linux 枚举及收发、ARP、重连、关闭不变。
