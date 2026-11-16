@@ -1,3 +1,16 @@
+## 2026-11-17：ARP vector 所有权测试与旧说明（用户定）
+
+HandleCore 的 ownerArpLearning 直接发送 vector<unsigned char>，发送后原地覆盖调用方数组，随后处理已排队的 ARP 学习事件；断言补发保留入队时的字节和顺序。删除旧 QByteArray 适配及无效的 isDetached 断言。PcapHandle 仅纠正 default 注释，reference.md 纠正“旧解析器尚未迁移”的说明。
+
+现有收发、ARP 队列、重连和关闭逻辑不变。接收截取长度与最大协议帧的差异按用户要求暂不处理，已记入 backlog；没有调整 snaplen 或接收范围。
+
+- Windows/MSVC HandleCore Release 增量构建、公开头编译、CTest 9/9 通过（5.73 秒）。
+- 原 build 主程序 Release 增量构建通过；8 秒离屏冒烟存活，stderr 37 字节，与原字体提示基线一致，无新增输出。
+- 主程序、激光器与温控 qmllint 目标返回 0，无 Warning/Error；仍保留温控 unused-imports 信息提示。最终 C++ 编译/链接无警告或错误。
+- 证据：build/pcap-vector-arp-owner-{build,test}.log、pcap-vector-arp-owner-main-build.log、arp-owner-qmllint.log、arp-owner-smoke.json。
+
+HandleCore 本地提交 401180f；相邻源码覆盖联调，远端依赖锁保持。本轮未重复其他库完整专项、Linux、ARM 或硬件验证；没有推送或发 Release。
+
 ## 2026-11-17：onTX 只读引用与 Pcap 资源交接（用户定）
 
 onTX 统一接受 const std::vector<unsigned char>&，同步适配 Pcap、Pelco-D、激光、温控、DMA、仿真卡与仿真转台七种生产 Handle 及测试替身。RX 继续借用 span，TXRuling 继续拥有编码结果。Pcap 已知 MAC 时不再复制输入主体；ARP 补发在所属线程复用一个局部 UDPHolder，逐条 make 更新编码后发送，最后清空待发环。异步入队仍取得字节所有权。
