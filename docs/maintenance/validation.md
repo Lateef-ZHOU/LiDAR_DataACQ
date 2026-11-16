@@ -1,3 +1,14 @@
+## 2026-11-17：串口协议重置只清接收状态（用户定）
+
+激光器 connOpen 删除 body_.clear()，保留半帧 bytes_ 重置；温控器 connOpen 删除 complete_.clear()，保留 body_ 和 discarding_ 重置。两份结果缓冲仅供同步交付，下次有效结果先完整覆盖或交换替换再交付。允许旧结果缓冲保留至后续更新或析构，借用契约不延长；发送、75 ms 间隔、重连和关闭链不变。
+
+- 激光器串口验证覆盖旧半帧断链、重连后坏 CRC、先短后长主体，以及显式重开后的短帧；核对完整结果序列，不混入旧尾部或坏帧。Windows Release 增量构建、公开头独立编译及 CTest 9/9（19.69 秒）通过。
+- 温控器验证覆盖旧结果保留、旧半帧重连、空行/坏校验不重交、短长结果替换，以及超长行丢弃状态在重连后重置；新连接无需先发 CR。Windows 完整 Device/QML Release 构建、Tcm232Handle.h 单头 /W4 /WX 编译及综合 CTest 1/1（6.54 秒）通过。
+- Linux/GCC BridgeCore Release 增量构建及 CTest 4/4（3.34 秒）通过；运行于 ArchHFNL:~/ontx-raii-20261117，未重复 Linux 两官邸独立测试，未部署 ARM 或更新板端。
+- 主程序原 build Release 增量构建与 LiDAR_DataACQ_qmllint 通过，原启动入口已重新链接；构建和 QML 检查无新增诊断。8 秒离屏冒烟存活，stderr 为既有 37 字节字体提示，与基线完全一致，仅终止本次测试进程。
+
+证据：RayshiningDevice/build-rxspan/rx-result-reset-{build,test}.log；TCM232Device/build/rx-result-reset-{build,test}.log、rx-result-reset-header-{configure,build}.log；本库 build/rx-result-reset-{main-build,qmllint}.log、rx-result-reset-BridgeCore-{build,test}.log 和 rx-result-reset-smoke.json。继续相邻源码覆盖，远端固定依赖不变。仅本地提交，不推送、不发 Release，未操作实物。
+
 ## 2026-11-17：SerialConn 资源交接与析构（用户定）
 
 HandleCore 的 SerialConn 创建时用局部 unique_ptr 保管端口结构，构造成功后交接；共享控制块分配失败由既有删除器回收。关闭/释放归入私有析构，static close 仅 delete；局部 conn 不加 const，失败直接返回空、成功直接返回 conn。没有新增状态，发送、重连和同步关闭不变。
