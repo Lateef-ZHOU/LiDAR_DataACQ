@@ -1,3 +1,13 @@
+## 2026-11-17：串口枚举列表的异常释放（用户定）
+
+HandleCore 的 availablePorts 成功枚举后立即用局部 unique_ptr 管理列表，删除末尾手动释放；结果使用 emplace_back 就地构造。字符串/vector 分配失败时仍释放枚举资源并传播异常；枚举顺序、原始文字编码、空字段/空列表及枚举失败语义保持，发送、重连和关闭逻辑不变，不新增成员状态。
+
+- 分配异常验证先在旧实现复现泄漏（1 份列表、3 个端口结构、4 份字段字符串未释放）；修复后实测全部 7 个结果分配点逐个注入异常均正确释放，另覆盖顺序、原始字节、字符串所有权和空/失败路径。
+- Windows/MSVC：HandleCore Release 增量构建及 CTest 11/11（6.23 秒）通过；新验证首先包含 SerialPort.h，按 /W4 /WX 编译。主程序原 build Release 增量构建和 LiDAR_DataACQ_qmllint 通过，原启动入口已重新链接，构建和检查日志无警告、错误。
+- 8 秒离屏冒烟存活，stderr 为既有 37 字节字体提示，与基线完全一致；仅终止本次测试进程，不作为自然退出或实物验证。
+
+证据：HandleCore/build-virtual-all/serial-ports-{before-build,before-test,build,test}.log；本库 build/serial-ports-{main-build,qmllint}.log、serial-ports-smoke.{json,err,out}。沿用相邻源码覆盖，远端固定依赖不变。本轮未重复 Linux/ARM 或设备收发实测；仅本地提交，暂不推送、不发 Release。
+
 ## 2026-11-17：串口接收回调保留具体类型（用户定）
 
 HandleCore 的 SerialConn::loop 改为 const auto& deliver，删除关联 conn 的 lambda 到第二层 std::function 的转换。基类 sink 签名和引用捕获 lambda 保持；不新增成员状态，接收分块、字节借用、发送、重连和关闭逻辑不变。接口与生命周期说明同步于 HandleCore/docs/reference.md。
