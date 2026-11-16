@@ -1,3 +1,14 @@
+## 2026-11-17：关闭前同步收尾与温控迟到通知（用户定）
+
+HandleCore 保留主线程检查及 AboutToRelease → 停止门释放 → connBreak → wait 的既有顺序，纠正通知时资源可用的边界说明。打开中或重连间隙主动关闭仍通知，Device 不分辨底层重连阶段，运行逻辑未改。温控停表和整队清理仅响应 AboutToRelease，删除 Released 清理分支；待发字节仍自有，连接改为弱份额，发送时跳过已释放连接的旧命令，自动重连不跨连接重放。未增加状态、编号或第二条清理链，75 ms 间隔及每秒查询保持。
+
+- 回归先在旧实现复现迟到 Released 取消新连接冷却。修改后验证立即关闭重开、旧通知到达前后排入新命令、新队列不丢失且冷却不少于 75 ms，以及自动重连中旧端口释放、旧命令不重放。
+- Windows/MSVC Release：HandleCore 增量构建及 CTest 11/11（6.24 秒）、TCM232Device 完整 Device/QML 增量构建及 CTest 1/1（8.13 秒）通过。HandleCore 同时核对打开中和重连等待中关闭仍在主线程通知；既有测试验证正常连接通知内可发收尾命令，通知先于促断。
+- 主程序原 build Release 增量构建通过，原启动入口已重新链接；三份构建日志无编译或链接警告、错误。
+- 8 秒离屏冒烟存活，stderr 为原有 37 字节字体提示，与基线一致；仅终止本次测试进程，不作为自然退出或实物验证。
+
+证据：HandleCore/build-virtual-all/close-phase-{build,test}.log；TCM232Device/build/close-phase-{before-build,before-test,build,test}.log；本库 build/close-phase-main-build.log、close-phase-smoke.{json,err,out}。沿用相邻源码覆盖，远端固定依赖不变；未重复 qmllint、Linux/ARM 或设备收发实测。仅本地提交，暂不推送、不发 Release。
+
 ## 2026-11-17：波特率统一使用整数构参（用户定）
 
 HandleCore 删除 BaudRate；亚安 SqafConfig::baudRate 改为 constexpr int 9600 并直接构参，温控直接填写 57600。删除两处枚举转整数的中转及旧说明。其他枚举、三个 toString、SerialParams 参数语义及比较、文字输出与发送/重连/关闭保持；不增加兼容入口或状态。
