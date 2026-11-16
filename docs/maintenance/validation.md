@@ -1,3 +1,14 @@
+## 2026-11-17：SerialConn 资源交接与析构（用户定）
+
+HandleCore 的 SerialConn 创建时用局部 unique_ptr 保管端口结构，构造成功后交接；共享控制块分配失败由既有删除器回收。关闭/释放归入私有析构，static close 仅 delete；局部 conn 不加 const，失败直接返回空、成功直接返回 conn。没有新增状态，发送、重连和同步关闭不变。
+
+- 针对性验证先在旧代码上复现连接对象分配失败时 livePorts=1；修改后分别注入连接对象及共享控制块分配失败，端口无泄漏。共享连接最后一份释放前不关闭，最后一份恰好关闭/释放一次；外部不可直接析构的编译断言通过。原有打开/配置失败、短写、重连和回调期间关闭测试仍通过。
+- Windows/MSVC：HandleCore Release 增量构建通过，CTest 10/10（6.22 秒）。主程序原 build Release 增量构建、LiDAR_DataACQ_qmllint 通过，原启动入口已重新链接。
+- Linux/GCC：HandleCore Release 构建及 CTest 10/10（5.36 秒），BridgeCore Release 构建及 CTest 4/4（3.22 秒）；仅在 ArchHFNL 的既有验证目录执行，没有更新板端。
+- 各构建和 QML 检查未发现编译、链接或检查警告；8 秒离屏冒烟存活，stderr 为既有 37 字节字体提示，与基线完全一致。只终止本次冒烟进程，不作为自然退出验证。
+
+证据：HandleCore/build-virtual-all/serial-raii-{before-build,before-test,build,test}.log；本库 build/serial-raii-{main-build,qmllint}.log、serial-raii-{HandleCore,BridgeCore}-{build,test}.log 和 serial-raii-smoke.json。继续相邻源码覆盖，远端固定版本不变。本轮仅本地提交，不推送、不发 Release；未测试 ARM 或操作实物。
+
 ## 2026-11-17：串口连接参数直接保存端口名（用户定）
 
 SerialParams 直接持有 std::string portName，删除 SerialPortInfo 成员；三个型号的构参入口只收端口名，官邸在枚举/Qt 输入边界提取或转换，Bridge CLI 不再临时构造枚举对象。SerialPortInfo 的名称、描述展示与身份比较保持，原始端口字节不重新编码；默认比较继续覆盖全部实际线路和写超时设置。发送、温控 75 ms 队列、重连及关闭链均未改。

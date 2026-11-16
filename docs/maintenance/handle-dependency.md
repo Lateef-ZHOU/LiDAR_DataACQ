@@ -58,6 +58,8 @@ PelcoDFramer 使用固定七字节窗口，噪声校验失败即时移窗，正�
 
 SerialParams 直接持有 std::string portName，不携带 SerialPortInfo 的显示描述；枚举展示仍使用 SerialPortInfo。官邸和桥接器仅将端口名交给型号构参，原始字节编码保持；默认比较仍覆盖全部实际连接设置。波特率为正整数，常用枚举不限制自定义速率；流控、有限写超时显式交入，默认保持原值。串口写归所属主线程，读取独立；不自动重发短写，不新增重连/关闭状态。库不包含 Pelco-D 或激光器、温控设备知识。
 
+SerialConn 的端口结构先由局部 unique_ptr 保管，连接对象构造成功后再交接，共享控制块分配失败由删除器收尾。关闭与释放统一在私有析构中，static close 仅执行 delete；最后一份共享连接释放前保留资源。工厂打开/配置失败直接返回空，成功直接返回非 const 局部 conn；分配异常仍向调用方传播，不增加状态或第二条关闭链。
+
 ## Pcap 模块与表单边界
 
 固定提交统一见 `cmake/HandleDependency.cmake`。库 `PcapHandle.h` 管理单连接、ARP 状态及收发，`PcapProtocol.h` 提供 Ethernet/ARP/IPv4/UDP 和 BPF，`PcapInterfaces.h` 处理 Windows/Linux 网卡枚举。应用 `include/PcapForm.h` 只提供四台网口设备共用的表单默认值、枚举索引缓存、输入检查和构参；失败借用现有 Handle 日志源，无新信号转发。官邸仍独持 QML 草稿，连接/重连快照不被表单编辑修改。
