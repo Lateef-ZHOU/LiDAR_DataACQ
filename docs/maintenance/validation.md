@@ -1,3 +1,13 @@
+## 2026-11-17：波特率统一使用整数构参（用户定）
+
+HandleCore 删除 BaudRate；亚安 SqafConfig::baudRate 改为 constexpr int 9600 并直接构参，温控直接填写 57600。删除两处枚举转整数的中转及旧说明。其他枚举、三个 toString、SerialParams 参数语义及比较、文字输出与发送/重连/关闭保持；不增加兼容入口或状态。
+
+- Windows/MSVC Release：HandleCore 增量构建及 CTest 11/11（6.25 秒）、SqafDevice build-params 增量构建及 CTest 2/2（1.29 秒）、TCM232Device 完整 Device/QML 增量构建及 CTest 1/1（6.56 秒）通过。复用既有测试，不新增测试。
+- 主程序原 build Release 增量构建通过，原启动入口已重新链接。四份构建日志均无编译/链接警告或错误。
+- 8 秒离屏冒烟存活，stderr 为原有 37 字节字体提示，与基线一致；只终止本次测试进程，不作为自然退出或实物验证。
+
+证据：HandleCore/build-virtual-all/baudrate-{build,test}.log、SqafDevice/build-params/baudrate-{build,test}.log、TCM232Device/build/baudrate-{build,test}.log；本库 build/baudrate-main-build.log、baudrate-smoke.{json,err,out}。沿用相邻源码覆盖，远端固定依赖不变；未重复 qmllint、Linux/ARM 或设备收发实测。仅本地提交，暂不推送、不发 Release。
+
 ## 2026-11-17：删除串口枚举项的无用比较（用户定）
 
 HandleCore 删除 SerialPortInfo::operator==，纠正现行身份比较说明。枚举项仍持有名称和描述；SerialParams 默认比较端口名及全部线路/写超时设置。字段、枚举、发送、重连及关闭逻辑不变，不增加替代接口或状态。
