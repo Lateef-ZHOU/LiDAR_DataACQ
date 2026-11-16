@@ -1,3 +1,19 @@
+## 2026-11-17：PcapParams 连接字段与本机 MAC 比较（用户定）
+
+PcapParams 的 host 拆成 std::string pcapDeviceName 与地址值 hostMAC，不再携带网卡显示名称/描述。本机 MAC 参与默认比较；同一网卡标识仅修改本机 MAC 也会进入既有换参关闭/重开路径。NetworkInterfaceInfo 自身仍按标识比较身份；显示列表、枚举缓存与下标校验保持。
+
+PcapForm、激光/温控 UDP 官邸、Bridge CLI 与相关夹具已适配，未保留兼容成员或新增包装。Handle 的接受参数与 PcapConn 的原连接快照继续分开持有，学习 MAC 不回写种子；收发、ARP 队列、重连/关闭实现及 snaplen=65536 均保持。MAC/PcapParams 待办已结束，接收截取上限仍单独暂缓。
+
+- Windows/MSVC Release 增量构建与 CTest：HandleCore 9/9、激光器 9/9、温控完整配置 1/1、CDL5 3/3、主程序生命周期 8/8，共 **30/30**。公开头编译包含在对应配置中。
+- Linux/GCC Release 增量构建：HandleCore 9/9、CDL5 UDP+DMA 3/3、BridgeCore 4/4，共 **16/16**。Linux 使用 ArchHFNL:~/ontx-raii-20261117 的既有构建目录与本轮同步源码；未启用完整 CDL5 Device/QML，pipeline 专项未运行。
+- 新增/适配验证：同参数拒绝重复启动；仅更改 hostMAC 关闭旧连接并在同网卡发出新源 MAC 报文；调用方草稿改变不影响已接受快照；表单标识/MAC 提取和自动重连继续使用原种子。分配失败探针由六处改为四处，覆盖连接对象、唯一长标识字符串、待发环与共享控制块，均正确释放 pcap。
+- 原 build 主程序 Release 增量链接成功，原启动入口已更新。8 秒离屏冒烟存活，stderr 为既有 37 字节字体提示，与基线完全一致，无新增异常输出。
+- 主程序、激光器、温控三个 qmllint 目标均返回 0，无 Warning/Error；温控仍有原 unused-imports 信息提示。两端最终 C++ 编译/链接无警告或错误；配置阶段可选 Qt 依赖提示未作为已消除项。
+
+证据：build/pcap-vector-params-{handle,laser,tcm,cdl5,lifecycle}-{build,test}.log、pcap-vector-params-main-build.log、params-linux-{HandleCore,cdl5Device,BridgeCore}-{build,test}.log、params-*_qmllint.log、params-smoke.json。
+
+依赖本地提交：HandleCore 492806b、FamilyCore b4807a7、RayshiningDevice 87f0378、TCM232Device cb998e4、cdl5Device 606f4cd、BridgeCore 53890e3。继续相邻源码覆盖，远端固定版本未改；未推送、未发 Release、未操作实物或更新板端。
+
 ## 2026-11-17：ARP vector 所有权测试与旧说明（用户定）
 
 HandleCore 的 ownerArpLearning 直接发送 vector<unsigned char>，发送后原地覆盖调用方数组，随后处理已排队的 ARP 学习事件；断言补发保留入队时的字节和顺序。删除旧 QByteArray 适配及无效的 isDetached 断言。PcapHandle 仅纠正 default 注释，reference.md 纠正“旧解析器尚未迁移”的说明。

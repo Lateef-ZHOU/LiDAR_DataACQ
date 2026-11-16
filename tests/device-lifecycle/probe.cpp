@@ -2207,7 +2207,9 @@ void pcapParametersAndSnapshots()
     require(!parse(0, "192.168.0.3", 8080, "192.168.0.2", 8080, QString()), "required MAC silently switched to ARP");
     require(logs.size() == 8, "parse failures did not each produce one detail log");
     const auto card = parse(0, "192.168.0.3", 0, "192.168.0.2", 65535, QString("00:11:22:33:44:55"));
+    const auto network = availableInterfaces().front();
     require(card && card->hostPort == 0 && card->devicePort == 65535
+            && card->pcapDeviceName == network.pcapDeviceName && card->hostMAC == network.macAddress
             && card->deviceMAC.toString() == "00:11:22:33:44:55"
             && card->readTimeout == std::chrono::milliseconds(100) && card->kernelBufferBytes == (4 << 20),
             "card connection parameter conversion changed");
@@ -2232,6 +2234,11 @@ void pcapParametersAndSnapshots()
     require(handle.snapshot(1) == original, "automatic reconnect used edited draft");
     require(handle.open(draft) && spinUntil([&] { return handle.opens() == 3 && handle.isOpen(); }), "explicit changed connection failed");
     require(handle.snapshot(2) == draft, "explicit connection ignored current form");
+    draft.hostMAC = *PacketProtocol::EthernetHeader::MAC::fromString(
+        draft.hostMAC.toString() == "02:00:00:00:00:03" ? "02:00:00:00:00:04" : "02:00:00:00:00:03");
+    require(handle.open(draft) && spinUntil([&] { return handle.opens() == 4 && handle.isOpen(); }),
+            "host MAC-only change did not replace the connection");
+    require(handle.snapshot(3) == draft, "host MAC replacement did not preserve parameters");
     handle.close();
 }
 

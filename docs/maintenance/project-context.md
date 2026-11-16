@@ -1,3 +1,7 @@
+## 2026-11-17：Pcap 连接参数归属
+
+PcapParams 仅携带实际连接字段：原始 pcapDeviceName、hostMAC、两端 IPv4/端口、初始设备 MAC、读取超时与内核缓冲。完整 NetworkInterfaceInfo 留在枚举/UI/CLI 边界，显示名称和描述不随连接快照传递。本机 MAC 参与默认比较，换参仍沿原 Handle::open/close 实现；重连种子与原连接快照分别持有，ARP 学习不回写参数。接收截取上限暂缓。
+
 ## 2026-11-17：onTX 与 Pcap 接入整理（用户定）
 
 TX 的 send/onTX/connSend 统一 const vector<unsigned char>&；RX 仍借用只读 span，实际异步队列自行取得所有权。Pcap 已知 MAC 封装删除主体中转复制，ARP 补发在所属线程复用一个局部 UDPHolder；删除多余构造继承、默认析构和重复 IPv4 判断。连接创建补齐原始 pcap 到 PcapConn/shared_ptr 的 RAII 交接，不新增成员状态；ARP 队列、原连接保活、重连及关闭语义不变。相邻库与测试替身同步适配，验证见维护操作；暂不推送或更新板端。

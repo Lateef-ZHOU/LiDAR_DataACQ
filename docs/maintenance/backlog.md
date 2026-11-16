@@ -6,12 +6,9 @@
 - 现状：PcapHandle 的 snaplen 为 65536，协议允许的最大 IPv4/UDP 主体加普通 Ethernet 头共 65549 字节；若捕获到这种大帧，会被截短并按 caplen != len 丢弃。当前收发、过滤及截短拒收逻辑保持，不据此宣称实物设备存在丢包。
 - 待定：是否调整截取上限，以及对应的接收边界测试。本轮仅整理 ARP 所有权测试与旧说明，不修改这项参数或行为。
 
-## 待审查：MAC 与 PcapParams（2026-11-15 用户定）
+## 已完成：MAC 与 PcapParams（2026-11-17 用户定）
 
-- 意图：继续减少 Pcap 的 Qt 依赖和无用显示字段传输，留到各自文件审查，不并入本轮 PcapInterfaces 整理。
-- 现状：MAC 在 PcapProtocol.h 中继承 QByteArray；PcapParams::host 持有完整 NetworkInterfaceInfo，但传输层只使用 pcap 标识和 MAC，显示名称/描述随快照复制。
-- 待定：MAC 的定长存储及协议读写接口方案；PcapParams 是否收紧为实际连接字段，以及如何保持现有网卡身份比较语义。本轮不实施这两项结构变化。
-
+MAC 已由 PacketProtocol 的定长地址值类型接管。PcapParams 的 host 拆为 pcapDeviceName 与 hostMAC，显示名称/描述留在枚举边界；默认比较包含本机 MAC，官邸、桥接器与测试同步适配。连接快照、ARP 和重连关闭逻辑保持，验证见维护操作。本项结束；接收截取上限仍按上一项暂缓。
 
 ## 待办：切换手动运动命令时撤销旧定位重试（2026-11-12 用户定记录）
 
