@@ -1,3 +1,13 @@
+## 2026-11-17：串口接收回调保留具体类型（用户定）
+
+HandleCore 的 SerialConn::loop 改为 const auto& deliver，删除关联 conn 的 lambda 到第二层 std::function 的转换。基类 sink 签名和引用捕获 lambda 保持；不新增成员状态，接收分块、字节借用、发送、重连和关闭逻辑不变。接口与生命周期说明同步于 HandleCore/docs/reference.md。
+
+- Windows/MSVC：HandleCore Release 增量构建通过，既有 CTest 10/10（6.22 秒）通过，包含分块、短尾块、时间戳、重连和同步关闭回归。
+- 主程序原 build Release 增量构建通过，原入口 build/Release/LiDAR_DataACQ.exe 已重新链接；库与主程序构建日志无编译或链接警告、错误。
+- 8 秒离屏冒烟存活，stderr 为既有 37 字节字体提示，与基线完全一致。只终止本次冒烟进程，不作为自然退出或实物验证。
+
+证据：HandleCore/build-virtual-all/serial-deliver-{build,test}.log；本库 build/serial-deliver-main-build.log、serial-deliver-smoke.{json,err,out}。沿用相邻源码覆盖，远端固定依赖不变。此次为回调转发整理，未重复 qmllint、Linux/ARM 或实物验证；仅本地提交，暂不推送、不发 Release。
+
 ## 2026-11-17：串口协议重置只清接收状态（用户定）
 
 激光器 connOpen 删除 body_.clear()，保留半帧 bytes_ 重置；温控器 connOpen 删除 complete_.clear()，保留 body_ 和 discarding_ 重置。两份结果缓冲仅供同步交付，下次有效结果先完整覆盖或交换替换再交付。允许旧结果缓冲保留至后续更新或析构，借用契约不延长；发送、75 ms 间隔、重连和关闭链不变。
