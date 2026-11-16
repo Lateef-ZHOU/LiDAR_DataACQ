@@ -1,3 +1,16 @@
+## 2026-11-17：PcapConn 固定身份与析构释放（用户定）
+
+PcapConn 显式禁止复制/移动构造和赋值，构造从非空 pcap 句柄及连接参数建立参数快照与 MAC 种子。按用户补充，pcap_close 移入 private 析构，static close 保留为 shared_ptr 删除器但只执行 delete；最后一个份额释放时才销毁对象。临时 unique_ptr 保护构造失败、构造成功后 release/shared_ptr 交接和控制块失败清理均保持，不新增缓存或关闭链。
+
+- 编译期断言：用 new 表达式单独验证复制/移动构造不可用，避免私有析构掩盖构造能力；复制/移动赋值与外部析构不可用，正常堆构造可用。
+- Windows/MSVC 与 Linux/GCC：HandleCore Release 增量构建、公开头编译和 CTest 各 9/9 通过（5.71 / 5.35 秒）。四阶段分配失败释放，以及旧连接在关闭/重连后的排队保活、执行完毕释放和 Handle 销毁撤销队列的既有回归保持通过。
+- 主程序原 build Release 增量构建通过，原入口可执行文件已更新。8 秒离屏冒烟存活，stderr 为既有 37 字节字体提示，与基线一致，无新增异常；仅终止本次测试进程。
+- 主程序、激光器与温控三个 qmllint 目标返回 0，无 Warning/Error；保留 unused-imports 信息提示。最终 C++ 编译/链接无警告或错误。
+
+证据：build/pcap-vector-conn-handle-{build,test}.log、pcap-vector-conn-main-build.log、conn-linux-HandleCore-{build,test}.log、conn-*_qmllint.log、conn-smoke.json。Linux 使用 ArchHFNL:~/ontx-raii-20261117/build-HandleCore。
+
+HandleCore 本地提交 84665c0；继续相邻源码覆盖，远端固定依赖未改。接收截取上限、收发、ARP、重连和关闭语义保持。未重复其他设备完整专项，未操作实物或更新板端；仅本地提交，不推送、不发 Release。
+
 ## 2026-11-17：Pcap 内核缓冲与表单校验边界（用户定）
 
 PcapHandle::connOpen 在创建 pcap 资源前统一拒绝非正 kernelBufferBytes，记录范围错误并走原连接失败路径；正值原样传给底层。不新增缓存或官邸重复检查，接收截取上限及收发、ARP、重连和关闭机制保持。PcapForm 注释明确只校验网卡下标、地址文本和端口；读取策略交给 Handle，本层解析失败与后续异步打开失败分开表述。

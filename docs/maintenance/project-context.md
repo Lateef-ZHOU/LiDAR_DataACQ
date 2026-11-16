@@ -1,3 +1,7 @@
+## 2026-11-17：PcapConn 资源身份与析构
+
+PcapConn 显式禁止复制/移动构造与赋值，只共享连接份额。构造从已接受参数建立不可变快照和 MAC 种子，pcap_close 由 private 析构统一执行；static close 保留为共享指针删除器，只负责 delete。构造失败仍由原临时 unique_ptr 释放，构造完成后再 release 并交 shared_ptr；控制块失败、正常关闭和排队原连接的最终释放均沿同一交接方式。未新增缓存或关闭链，收发、ARP、重连及接收截取上限保持。
+
 ## 2026-11-17：Pcap 连接参数归属
 
 PcapParams 仅携带实际连接字段：原始 pcapDeviceName、hostMAC、两端 IPv4/端口、初始设备 MAC、读取超时与内核缓冲。完整 NetworkInterfaceInfo 留在枚举/UI/CLI 边界，显示名称和描述不随连接快照传递。本机 MAC 参与默认比较，换参仍沿原 Handle::open/close 实现；重连种子与原连接快照分别持有，ARP 学习不回写参数。readTimeout 由 PcapHandle::connOpen 在转换为 int 前统一检查 1～INT_MAX 毫秒范围，非法值走原连接失败路径，官邸不重复校验。kernelBufferBytes 同样在 connOpen 创建资源前统一拒绝非正值，正值原样交底层；PcapForm 只验证网卡下标、地址文本与端口，其解析失败不触碰当前连接。接收截取上限暂缓。
