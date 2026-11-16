@@ -1,3 +1,15 @@
+## 2026-11-17：Windows 网卡枚举取数精简（用户定）
+
+HandleCore 的 availableInterfaces 预分配 15000 字节局部缓冲，溢出时按系统返回大小重新分配并重试；跳过未使用的单播、任播、组播和 DNS 地址列表。筛选、UTF-8 转换和资源释放保持，Linux 枚举及收发、ARP、重连、关闭不变。
+
+- Windows/MSVC：HandleCore Release 增量构建、公开头独立编译通过；CTest 9/9 通过（6.19 秒）。真实 Npcap 枚举到 2 张接口，与系统元信息独立对照，2 张接口的非 ASCII 名称/描述均通过 UTF-8 验证；原协议和生命周期回归通过。
+- 主程序原 build Release 增量构建及 LiDAR_DataACQ_qmllint 通过；原入口 build/Release/LiDAR_DataACQ.exe 已重新链接，库及主程序编译/链接、QML 检查无警告或错误。
+- 8 秒离屏冒烟存活，stderr 为既有 37 字节字体提示，与原基线完全一致，无新增输出；仅终止本次测试进程。
+
+证据：相邻 HandleCore/build-virtual-all/interfaces-metadata-{build,test}.log，以及本库 build/interfaces-metadata-main-build.log、interfaces-metadata-qmllint.log、interfaces-metadata-smoke.json。
+
+HandleCore 本地提交 b4d0449；原 build 继续使用相邻源码覆盖，远端固定依赖未改。本轮未重复 Linux/ARM 或设备收发实测，未更新板端；仅本地提交，不推送、不发 Release。
+
 ## 2026-11-17：删除重复的 IPv4 EtherType 判断（用户定）
 
 HandleCore 的 buildFilter 删除 UDP 分支开头重复的 ether[12:2] = 0x0800，保留 ip src host / ip dst host 提供 IPv4 类型与地址限定。固定偏移、四元组方向、IHL 和分片掩码、ARP 条件保持；接收截取上限、收发、ARP 暂存、重连和关闭不变。
