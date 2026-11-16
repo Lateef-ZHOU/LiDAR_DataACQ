@@ -1,3 +1,13 @@
+## 2026-11-17：删除串口枚举项的无用比较（用户定）
+
+HandleCore 删除 SerialPortInfo::operator==，纠正现行身份比较说明。枚举项仍持有名称和描述；SerialParams 默认比较端口名及全部线路/写超时设置。字段、枚举、发送、重连及关闭逻辑不变，不增加替代接口或状态。
+
+- Windows/MSVC：HandleCore Release 增量构建及既有 CTest 11/11（6.23 秒）通过，包含枚举所有权、异常释放及串口生命周期回归。
+- 主程序原 build Release 增量构建通过，原启动入口已重新链接；库及主程序构建日志无编译或链接警告、错误。
+- 8 秒离屏冒烟存活，stderr 为既有 37 字节字体提示，与基线完全一致；仅终止本次测试进程，不作为自然退出或实物验证。
+
+证据：HandleCore/build-virtual-all/serial-info-{build,test}.log；本库 build/serial-info-main-build.log、serial-info-smoke.{json,err,out}。沿用相邻源码覆盖，远端固定依赖不变。本轮未重复 qmllint、Linux/ARM 或设备收发实测；仅本地提交，暂不推送、不发 Release。
+
 ## 2026-11-17：串口枚举列表的异常释放（用户定）
 
 HandleCore 的 availablePorts 成功枚举后立即用局部 unique_ptr 管理列表，删除末尾手动释放；结果使用 emplace_back 就地构造。字符串/vector 分配失败时仍释放枚举资源并传播异常；枚举顺序、原始文字编码、空字段/空列表及枚举失败语义保持，发送、重连和关闭逻辑不变，不新增成员状态。
