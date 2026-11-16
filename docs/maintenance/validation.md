@@ -1,3 +1,15 @@
+## 2026-11-17：ARP 探测失败后的暂存说明与测试（用户定）
+
+HandleCore 纠正 MAC 未知时 send 的返回值说明，并补充 failedArpProbeRetainsPayload 回归：ARP 探测发送失败返回 false，但已经暂存的载荷不回滚；调用方字节销毁后，收到有效应答仍由所属线程使用原连接补发原始 UDP。生产收发、ARP、重连、关闭及接收截取上限均未修改。
+
+- Windows/MSVC：HandleCore Release 增量构建（含公开头独立编译目标）通过，CTest 9/9 通过（6.22 秒），包含新增失败路径及原有所有权、顺序、溢出、重连和关闭回归。
+- 主程序原 build Release 增量构建通过，原入口 build/Release/LiDAR_DataACQ.exe 已重新链接；库和主程序编译/链接无警告或错误。
+- 8 秒离屏冒烟存活，stderr 为既有 37 字节字体提示，与原基线完全一致，无新增输出；仅终止本次测试进程。
+
+证据：相邻 HandleCore/build-virtual-all/arp-probe-failure-{build,test}.log，以及本库 build/arp-probe-failure-main-build.log、arp-probe-failure-smoke.json。
+
+HandleCore 本地提交 822bcc3；主程序继续使用原 build 的相邻源码覆盖，远端依赖版本未改。本轮只有测试和说明变更，未重复 qmllint、Linux/ARM 或实物验证，未更新板端；仅本地提交，不推送、不发 Release。
+
 ## 2026-11-17：Pcap 接收回调简化（用户定）
 
 PcapHandle::connLoop 的 feed 保留具体 lambda，无捕获 C 回调按实际类型取回并同步调用，删除第二层 std::function 和原静态 onPacket。基类 sink 签名不变，不新增成员状态；接收 span 借用、截断拒收、内核时间戳、接收截取上限、收发、ARP、重连及关闭逻辑保持。

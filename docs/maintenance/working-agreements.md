@@ -120,6 +120,8 @@ Vec3/Mat3 只存分量，不内置有效位或 Empty。风廓线每层用 std::o
 
 2026-11-09 用户定：云台族基 GMBDeviceBase 是纯 C++ 旁支，不得继承 QObject（Qt 不支持多个 QObject 基类）。`GMBDevice<HandleT, CollectorT>` 同时继承 Device 与族基；末端官邸直接继承它，唯一 QObject 来自 Handle，不再有中间 Core 或 `device_` 指针。族基保留纯虚 `device()` 供编排取 DeviceBase，模板层协变返回自身 Device 基类；mountingChanged/anglesReady 与 lockChanged 同为纯虚契约，由各官邸显式以 Q_SIGNALS 覆写，并各自声明 displayName/subtitle/isOpen/holder/mounting/slipRing 属性，不用宏。QML 中云台以 QtObject 持有，任务与虚拟卡接收 QObject* 并交叉转换验族；删除 `device` 自引用属性和 `device.device`。末端析构首句的预析构只走 Device 链。QObject::destroyed 触发时云台族基子对象已析构，回调只能比较指针；运行借用由预析构的锁铃先行收回。DAQ 族本轮不变，见待办。
 
+2026-11-17 澄清（用户定）：PcapHandle 在 MAC 未知时先暂存载荷，再返回本次 ARP 探测的实际发送结果。探测发送成功不表示 UDP 已发出；探测发送失败返回 false，不撤销已暂存载荷，后续有效应答仍可补发。这限定了下方历史记录中“暂存期间 send 仍返回成功”的口径，生产实现、队列顺序和容量、重连及关闭均不改变。
+
 2026-11-09 用户定：PcapHandle 在 MAC 未知时把待发报文存入容量 32 的 boost::circular_buffer<QByteArray>，满后覆盖最旧一条，ARP 学习后从旧到新补发；暂存期间 send 仍返回成功，因为没有 ARP 应答不代表设备断开，上层把失败当作断开信号。发送间隔不归网口 Handle（温控串口节奏在其 SerialHandle 与板端桥接）。激光断开前关光改由 LaserDeviceT 在 C++ 中直连 AboutToRelease 执行，取代下文 11-02 裁定中“激光 QML 尝试关光”的落点，页面只停表。start 在线替换保持 11-04 裁定：持锁方通过 canEngage 即可直接丢弃旧请求，不通知旧回调；以后有需求再考虑 REJECT/DROP 标志（见待办）。
 
 2026-11-04 用户定：不为幂等函数添加重复的幂等判断。releaseLock 只验锁，空槽行为由 dropLock 统一处理；权限检查不属于重复幂等判断，必须保留。

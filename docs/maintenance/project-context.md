@@ -10,6 +10,8 @@ PcapParams 仅携带实际连接字段：原始 pcapDeviceName、hostMAC、两�
 
 TX 的 send/onTX/connSend 统一 const vector<unsigned char>&；RX 仍借用只读 span，实际异步队列自行取得所有权。Pcap 已知 MAC 封装删除主体中转复制，ARP 补发在所属线程复用一个局部 UDPHolder；删除多余构造继承、默认析构和重复 IPv4 判断。连接创建补齐原始 pcap 到 PcapConn/shared_ptr 的 RAII 交接，不新增成员状态；ARP 队列、原连接保活、重连及关闭语义不变。相邻库与测试替身同步适配，验证见维护操作；暂不推送或更新板端。
 
+Pcap 的 ARP 暂存返回值按现行实现澄清：MAC 未知时先将载荷存入连接的自有队列，再以 Encode 裁决发送 ARP 探测，send 返回该次探测的实际发送结果。探测失败返回 false，但不回滚暂存；调用方字节销毁后，后续有效应答仍可使原载荷按序补发。成功返回也不表示暂存的 UDP 已发送。此轮仅纠正说明并补验证，不改变收发或关闭语义。
+
 ## 2026-11-15：按半个最小帧长分块上传（用户定）
 
 SerialHandle<MaxRxBytes> 的编译期参数只表示上传上限，不恢复 Framer 类型或回调对象。各协议按最小帧长的一半向下取整：激光器 13 → 6 字节，Pelco-D 7 → 3 字节；温控成帧层接受非空主体加 CR，最短 2 → 1 字节，业务报文合法性仍由上层检查。SerialConn 仍最多一次读取 256 字节，然后顺序切为不超过上限的非空 span 同步上传；短块立即交付，不等凑满，同一读取块共用原 RxTime。
