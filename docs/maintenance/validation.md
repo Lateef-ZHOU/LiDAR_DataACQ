@@ -1,3 +1,16 @@
+## 2026-11-17：串口连接参数直接保存端口名（用户定）
+
+SerialParams 直接持有 std::string portName，删除 SerialPortInfo 成员；三个型号的构参入口只收端口名，官邸在枚举/Qt 输入边界提取或转换，Bridge CLI 不再临时构造枚举对象。SerialPortInfo 的名称、描述展示与身份比较保持，原始端口字节不重新编码；默认比较继续覆盖全部实际线路和写超时设置。发送、温控 75 ms 队列、重连及关闭链均未改。
+
+- Windows/MSVC Release 增量构建：HandleCore、亚安、激光、温控独立构建及其公开头编译通过；CTest 分别 9/9、2/2、9/9、1/1，主程序串口专项 1/1，共 22/22。测试保留非 UTF-8 端口身份、自定义波特率、流控、写超时、短写、重连与同步关闭，并在固定规格断言中核对端口名。
+- Linux/GCC Release 增量构建：HandleCore 9/9，BridgeCore 4/4，共 13/13；桥接器覆盖串口、DMA、CLI 与进程生命周期。验证目录为 ArchHFNL:~/ontx-raii-20261117，未更新 ARM 或板端。
+- 主程序原 build Release 与 LiDAR_DataACQ_qmllint 通过，原启动入口的可执行文件已重新链接。各构建日志未发现 C++ 编译、链接或 QML 检查警告。
+- 8 秒离屏冒烟存活，stderr 为原有 37 字节字体提示，与基线完全一致；仅终止本次测试进程，不作为自然退出或实物验证。
+
+证据：HandleCore/build-virtual-all、SqafDevice/build-params、RayshiningDevice/build-rxspan、TCM232Device/build 的 serial-params-{build,test}.log；本库 build/serial-params-{main-build,qmllint,pelco-build,pelco-test}.log、serial-params-{HandleCore,BridgeCore}-{build,test}.log 和 serial-params-smoke.json。
+
+各库分别完成本地提交，继续相邻源码覆盖；远端固定版本不变。本轮不推送、不发 Release，未操作实物。
+
 ## 2026-11-17：Windows 网卡枚举缓冲省去清零（用户定）
 
 HandleCore 的 availableInterfaces 仅将 Windows 缓冲分配改为 make_unique_for_overwrite<BYTE[]>，仅在系统调用成功后读取字段；初始容量、地址列表标志、扩容重试、筛选、文字转换和资源释放保持。Linux 及现有收发、ARP、重连、关闭逻辑不变。
