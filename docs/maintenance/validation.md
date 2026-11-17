@@ -1,3 +1,13 @@
+## 2026-11-17：铭辰速度编辑只改 QML 草稿（用户定）
+
+McztControl 删除水平、俯仰速度编辑时的 holder 判断及拒改日志，保留相同值跳过、草稿写入和设置日志。静态核对实际命令路径：手动定位经 GMBDevice::issueGoTo → Device::start，扇扫与循环经 McztDevice::issue → Device::send，均传空令牌并由 canEngage 验锁。未修改 C++ 发令、速度校验量化、任务快照或重试逻辑，不新增状态或接口。
+
+- Windows/MSVC Release：McztDevice 独立构建、公开头编译及真实页面创建/销毁 CTest 1/1（0.12 秒）通过；主程序原 build 增量构建通过，原启动入口已重新链接。相关构建日志无 C++ 编译或链接警告、错误。
+- 现有生命周期与任务编排 CTest 8/8（91.07 秒）通过，覆盖设备验锁、手动命令拒收、铭辰速度校验与请求快照、三任务编排及取消链；未新增复刻 QML 判断的测试。
+- 16 项 CMake 配置的 qmllint 全部退出 0，46 条既有诊断与 gimbal-speed-draft 基线一致（忽略代码移动导致的行号变化）。8 秒离屏启动冒烟存活，stderr 与既有 37 字节字体提示相同；只终止本次测试进程。
+
+证据：McztDevice/build-params/mczt-speed-draft-{build,test}.log；本库 build/mczt-speed-draft-build.log、build/virtual-lifecycle/mczt-speed-draft-{build,test}.log、build/mczt-speed-draft-qmllint-direct.{log,json}、build/mczt-speed-draft-smoke.{json,err,out}。沿用相邻本地源码覆盖，远端依赖锁保持；未连接铭辰实物或更新板端，仅本地提交，不推送。
+
 ## 2026-11-17：虚拟转台速度随定位提交（用户定）
 
 速度编辑只更新 QML 草稿，不因在线或占用状态立即下发。手动定位带入设备页速度，任务沿用各自的启动快照；paramsFor 规范化并保存两轴速度，Collector 的 GoTo 一并携带目标与限速，最终经过 Device 验锁。删除 setSpeeds、单独 SetSpeed 命令和连接后补发；open() 只连接，运动模型、取消、重连与关闭链保持。

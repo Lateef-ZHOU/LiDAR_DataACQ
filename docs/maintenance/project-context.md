@@ -550,7 +550,7 @@ QuickChartItem 只做 double 比例运算。刻度、界、全跨度和悬停解
 
 视强仅由 QML 持有 serialPortIndex、hSpeed、vSpeed、preset；连接时 open(serialPortIndex) 检查端口下标，并从 SqafConfig 取固定 9600/8N1/无流控规格，不再暴露线路参数选项或缓存表单副本。端口枚举表首用时固定，运行/重连快照仍归 Handle。八个点动方向接收所需轴速度并按原范围钳制，预置位检查 1~255；控制设置、日志、任务 Collector 与收包解析保持。激光器同样只选端口，固定 115200/8N1/无流控，不提供刷新按钮。两种串口连接区均显示波特率、数据位、停止位、校验和流控；显示从实际构参读取，QML 不硬编码第二份规格。
 
-铭辰 panSpeed/tiltSpeed 仅由 McztModule 保存，controlParameters 交范围、步距和初值；控件提交检查模块 isLocked，拒绝时回读原值。手动定位由 GimbalSection 调用 issueGoTo(pan, tilt, settings.moveParameters())，扇扫/循环只交所用轴的速度。TaskRunSection 和任务 QML 入口在启动时读取所选官邸 moveParameters()，随后只传值；C++ start 将 map 转为含可选两轴速度的 GMBMoveParameters，三个 run 协程按值持有，collectorFor(target, hold, parameters) 转给型号工厂。空参数用于定位协议不带速度的型号；铭辰必须收齐速度，有限值校验、0.1°/s 量化及各轴范围钳制留在 C++，再编码进 Collector 的只读启动指令。循环/重试复用该指令，不回查 QML；后端不缓存第二份速度。虚拟云台速度随后按下段迁移；锁、独立协程编排及消费链保持。
+铭辰设备页的 panSpeed/tiltSpeed 草稿由 McztModule 保存，controlParameters 提供范围、步距和初值；编辑只改草稿及记录设置日志，不按占用状态拒改、不立即发令。手动定位由 GimbalSection 调用 issueGoTo(pan, tilt, panSpeed, tiltSpeed)，扇扫/循环只交所用轴的速度。定位经 paramsFor 检查及规范化参数，再由 Device::start 验锁；扇扫及循环经型号 issue 调用 Device::send 验锁。手动命令均不持锁，被任务占用时仍拒收。三个任务使用任务页自己的两轴速度启动快照，协程按束保存 GMBParameters，重试沿用该参数，不回读设备页。铭辰必须收齐定位速度，有限值检查、0.1°/s 量化及各轴范围钳制留在 C++；后端不缓存第二份草稿。
 
 虚拟转台的 Handle、内部协议与纯两轴运动模型归 SimGimbalDevice 的轻量 Lidar::SimGimbal 目标，不依赖设备族 PanTiltModel/QML，入口负责通用数值和报文检查；虚拟卡执行机制归 SimCardDevice。具体契约见 [Handle 依赖](handle-dependency.md)。
 
