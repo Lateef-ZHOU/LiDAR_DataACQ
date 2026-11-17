@@ -1,3 +1,14 @@
+## 2026-11-17：DeviceBase 名称使用标准字符串（用户定）
+
+DeviceBase 及 Device/Family 构造链的名称参数改为 const std::string&，displayName/subtitle 独立持有 const std::string，不保存调用方引用。具体型号的固定名称和动态规格使用 UTF-8 标准字符串；Qt MEMBER CONSTANT 属性保持直接读取。UICore 复用现有 QString 转换并登记匿名 std::string 类型，页面仅在既有 name/subtitle 绑定中显式 String(...)，不增加名称缓存或 getter。任务自身名称、锁令牌名称与 holder 不改；三项 DeviceCore 审查发现只记入待办，运行、重试、取消及关闭链未改。
+
+- Windows/MSVC Release：DeviceCore 公开头编译及 CTest 2/2（0.03 秒）、FamilyCore 公开头编译及 CTest 15/15（6.72 秒）、UICore 构建及 CTest 4/4（2.15 秒）通过。针对性验证覆盖构造实参被覆盖/销毁后的名称所有权、空名称、中文/乘号、QML 属性读取与拼接、显式转换，以及既有跨线程日志所有权和双向 UI 转换。
+- 主程序原 build Release 集成构建通过，原启动入口已重新链接；最终构建日志无编译或链接警告、错误。
+- 按 CMake 生成的响应文件与工作目录执行全部 16 个模块的 qmllint，全部退出码为 0，未出现 std::string 类型或名称转换诊断。仍有 46 条其他静态警告（42 条后端对象到 QObject 的类型诊断、4 条 Qt.AlignTop 属性诊断），本轮未修复，也未据此宣称全项目静态检查零警告。聚合 all_qmllint 的嵌套构建未传 Release 配置、触发额外 Debug 构建，已停止本次聚合进程并改用上述生成参数直接检查。
+- 最终 8 秒离屏冒烟存活，stderr 与既有 37 字节字体提示基线完全一致；只终止本次测试进程，不作为自然退出或实物验证。
+
+证据：DeviceCore/build-batchspan/name-string-{configure,build,test}.log、FamilyCore/build-core/name-string-{build,test}.log、UICore/build-logstring/name-string-{build,test}.log；本库 build/name-string-main-build-final.log、name-string-qmllint-direct.{log,json}、name-string-smoke.{json,err,out}。DeviceCore 本地构建缓存校正为实际使用的 LIDAR_HANDLECORE 源码覆盖键；FamilyCore 使用现行 build-core，未沿用迁名前的 build-params 缓存。沿用相邻源码覆盖，主程序远端固定提交未改；未运行 Linux/ARM 或设备实测。仅本地提交，暂不推送、不发 Release。
+
 ## 2026-11-17：资源阶段元类型声明去重（用户定）
 
 HandleCore 删除 Q_DECLARE_METATYPE(HandleCore::ResourcePhase)，保留 Q_NAMESPACE / Q_ENUM_NS；枚举元类型由原 Q_ENUM_NS 提供。std::string 声明、UICore 的原枚举暴露和 UTF-8 转换不变。四阶段通知、收发、重连和关闭链保持，复查未发现新的实现问题。

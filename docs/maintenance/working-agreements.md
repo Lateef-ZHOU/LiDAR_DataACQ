@@ -1,3 +1,7 @@
+## 2026-11-17：DeviceBase 名称字符串（用户定）
+
+设备名称构造参数使用 const std::string&，displayName/subtitle 为 public const std::string，按 UTF-8 独立持有；不存借用引用。构造链和具体型号直接使用标准字符串，QML MEMBER CONSTANT 属性复用现有 UI 转换，并在现有页面绑定中以 String(...) 明确转为显示文本；UICore 的匿名外部类型登记只帮助工具识别原 std::string。需要 QVariant/QString 的现有界面边界显式转换，不添加缓存或 getter。任务自身名称、DeviceLock 和 holder 本轮不改；此前 public const QString 名称约定由本条更新。DeviceCore 审查三项已暂缓，见待办，不随本轮改动落实。
+
 ## 2026-11-14：静态规格与保存保活范围（用户定）
 
 径向风计算统一读取 Spec，不提供独立的运行时波长或零风速覆盖参数。绘图抽稀直接使用起点、步进和数量，不分配无数据的占位数组。采集保存线程只保留采集上下文、时间、设备名和通道结果只读份额；不为保存延长 Collector 及其原始收包缓冲的生命周期。四束历史、计算公式、保存格式和取消链保持不变。
