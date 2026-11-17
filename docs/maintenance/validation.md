@@ -1,3 +1,13 @@
+## 2026-11-17：Handle 基类析构默认化（用户定）
+
+HandleCore 的 Handle 析构改为 protected virtual 默认实现，删除重复 wait。末端设备仍在析构首句接续预析构链，由 Device 调用 Handle::close；Bridge 仍在拆除两端前关闭回调源。停止、等待和令牌清理归 close，发送、重连及 onData 同步借用不变。修改后复查未发现新的接口或生命周期问题。
+
+- Windows/MSVC Release：HandleCore 增量构建、HandleBase 单头编译和 CTest 11/11（5.76 秒）通过。新增受控验证分别通过具体类型和 QObject 基类指针销毁末端，确认在途回调退出早于依赖销毁、连接恰好释放一次；析构访问范围和虚析构断言通过。
+- 主程序原 build Release 增量构建通过，原启动入口已重新链接；库及主程序构建日志无编译或链接警告、错误。
+- 8 秒离屏冒烟存活，stderr 与既有 37 字节字体提示基线完全一致；只终止本次测试进程，不作为自然退出或实物验证。
+
+证据：HandleCore/build-virtual-all/default-destructor-{build,test}.log；本库 build/default-destructor-main-build.log、default-destructor-smoke.{json,err,out}。沿用相邻源码覆盖，远端固定提交不变；未重复完整 Device 生命周期专项、qmllint、Linux/ARM 或设备实测。HandleCore 本地提交 63d25e0；暂不推送、不发 Release。
+
 ## 2026-11-17：连接观察口 noexcept 对齐（用户定）
 
 HandleCore 的 Handle::isOpen 补 noexcept，增加 const 对象调用的编译期断言，现行说明补清瞬时观察、不保活及不保证随后发送成功的边界。原子弱份额、连接发布/撤销、发送、重连和关闭实现不变。复查 isOpen 及下一项单包 send 未发现需要继续修改的实现问题；未修改 send。
