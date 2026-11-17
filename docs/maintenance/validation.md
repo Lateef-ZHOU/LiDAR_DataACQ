@@ -1,3 +1,15 @@
+## 2026-11-17：Device 验锁发送直接接收 vector（用户定）
+
+Device::send 改为 const std::vector<std::vector<unsigned char>>&，通过 canEngage 后直接调用 HandleT::send(commands)，删除此处批次分配和逐包转换。铭辰、亚安、仿真转台和国耀在现有 Qt 命令工厂出口适配；命令字节、原工厂和顺序不变，不增加兼容入口、转换包装或成员状态。Collector 的启动/重试、撤单接口和两处转换继续暂缓，其他两项 DeviceCore 待办未动。
+
+- Windows/MSVC Release：DeviceCore 公开头编译和 CTest 2/2（0.02 秒）通过；HandleCore 既有 handle_core 回归 1/1（2.12 秒）通过，包含空批次、顺序、首败短路、Queued 及 onTX 收到原字节地址的检查。HandleCore 源码未改。
+- 四个直接调用型号独立构建及公开头编译通过：McztDevice CTest 1/1（0.12 秒）、SqafDevice 2/2（1.29 秒）、SimGimbalDevice 3/3（0.30 秒）、LidarQDevice 1/1（0.19 秒）。沿用现有用例，不新增测试。
+- 主程序原 build Release 增量构建通过，原启动入口已重新链接；上述构建日志无 C++ 编译或链接警告、错误。型号的本地 CMake 缓存补齐现行 FamilyCore 源码覆盖，未更新远端依赖锁。
+- 依 CMake 生成的响应文件和工作目录执行全部 16 项 qmllint，全部退出 0；46 条静态警告与上一轮逐条一致，没有新增诊断，未宣称零警告。
+- 8 秒离屏冒烟存活，stderr 与既有 37 字节字体提示基线一致；只终止本次测试进程，不作为自然退出或实物验证。
+
+证据：DeviceCore/build-batchspan/device-send-{build,test}.log、HandleCore/build-virtual-all/device-send-test.log；McztDevice、SqafDevice、SimGimbalDevice 的 build-params/device-send-{configure,build,test}.log，LidarQDevice/build-daq/device-send-{configure,build,test}.log；本库 build/device-send-main-build.log、device-send-qmllint-direct.{log,json}、device-send-smoke.{json,err,out}。未执行 Linux/ARM、板端更新或设备实测；仅本地提交，暂不推送、不发 Release。
+
 ## 2026-11-17：DeviceBase 名称使用标准字符串（用户定）
 
 DeviceBase 及 Device/Family 构造链的名称参数改为 const std::string&，displayName/subtitle 独立持有 const std::string，不保存调用方引用。具体型号的固定名称和动态规格使用 UTF-8 标准字符串；Qt MEMBER CONSTANT 属性保持直接读取。UICore 复用现有 QString 转换并登记匿名 std::string 类型，页面仅在既有 name/subtitle 绑定中显式 String(...)，不增加名称缓存或 getter。任务自身名称、锁令牌名称与 holder 不改；三项 DeviceCore 审查发现只记入待办，运行、重试、取消及关闭链未改。

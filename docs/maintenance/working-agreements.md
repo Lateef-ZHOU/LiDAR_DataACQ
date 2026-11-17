@@ -1,3 +1,7 @@
+## 2026-11-17：Device 验锁发送集合（用户定）
+
+Device::send 接受 const std::vector<std::vector<unsigned char>>&，验锁通过后直接调用 HandleT::send(commands)，不再接收或转换 Qt 命令表。调用方对同步调用期间的字节寿命负责，异步入队取得所有权仍归 Handle。现有 Qt 协议工厂在官邸调用边界适配，不另抽包装或存缓存；Collector 启动/重试和撤单的命令接口及转换暂时保留。验锁、日志、发送顺序、首败短路、空批次、重连与关闭行为保持。
+
 ## 2026-11-17：DeviceBase 名称字符串（用户定）
 
 设备名称构造参数使用 const std::string&，displayName/subtitle 为 public const std::string，按 UTF-8 独立持有；不存借用引用。构造链和具体型号直接使用标准字符串，QML MEMBER CONSTANT 属性复用现有 UI 转换，并在现有页面绑定中以 String(...) 明确转为显示文本；UICore 的匿名外部类型登记只帮助工具识别原 std::string。需要 QVariant/QString 的现有界面边界显式转换，不添加缓存或 getter。任务自身名称、DeviceLock 和 holder 本轮不改；此前 public const QString 名称约定由本条更新。DeviceCore 审查三项已暂缓，见待办，不随本轮改动落实。
