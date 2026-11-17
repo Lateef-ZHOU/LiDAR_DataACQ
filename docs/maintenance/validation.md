@@ -1,3 +1,16 @@
+## 2026-11-18：双设备协程验证与公开头生成整理（用户定）
+
+扩展 DeviceCore 的现有 coroutine_contract，复用库内 Endpoint，不引入族、GUI 或具体传输依赖。新增两台设备 A→B、B→A 两种完成顺序验证，检查首项到达时仍挂起、全部到齐后只完成一次、设备顺序和结果份额一一对应，正常完成不发撤单。第二台拒收时检查第一台撤单、返回空结果并释放整组锁。取消用例组合外部促停/销毁协程及无结果/已有一项完成，检查只撤销未完成项、排队回调迟到不再次恢复，回调交付后结果弱引用均失效。
+
+公开头编译单元改用 file(CONFIGURE)，保留 CONFIGURE_DEPENDS；内容不变时不改写文件，避免重新配置导致无用编译。等待器、运行/重试/取消实现、CI 工作流及 Linux 系统依赖、固定提交与之前暂缓项均未改。
+
+- Windows/MSVC Release：DeviceCore 增量构建、公开头独立编译及 CTest 5/5（0.06 秒）通过，新增双设备用例纳入原 coroutine_contract。
+- Linux/GCC：沿用上一轮在 ArchHFNL 独立安装的最小 Qt 6.11.2（qtbase + icu）及构建目录，同步两份测试文件后增量构建和 CTest 5/5（0.02 秒）通过。不是重新安装 Qt，也不是 GitHub 托管 CI 运行。
+- Windows 原 build-batchspan 显式执行一次无变化重新配置，逐项比较全部三个公开头编译单元的时间戳，变化数为 0；配置成功，原内容继续通过公开头构建。
+- 主程序原 build Release 增量构建及 8 秒离屏冒烟通过，stderr 与既有 37 字节字体提示完全一致，无新增输出；仅终止本次测试进程，不作为自然退出验证。上述正式构建日志无编译或链接警告、错误。
+
+证据：DeviceCore/build-batchspan/group-contract-{build,test,reconfigure}.log、group-contract-timestamps.json、group-contract-linux-{build,test}.log；本库 build/device-group-contract-build.log、device-group-contract-smoke.{json,err,out}。继续使用相邻新版 HandleCore 源码覆盖，配套固定提交留到发布前更新；本轮未重跑 qmllint、完整生命周期专项、ARM 或实物验证。仅本地提交，暂不推送。
+
 ## 2026-11-18：DeviceCore 测试入口与 CI 依赖整理（用户定）
 
 新增独立 device_contract 测试，实际实例化 Device 的有/无 Collector 两个模板；仅替换底层 I/O，复用生产 Handle 线程、派发和关闭链。覆盖父对象传递、离线/异锁拒收、批量命令顺序、收包完成先消费后通知、结果份额与时间戳、运行撤单、空闲关闭停机及释放锁。公开头扫描补 CONFIGURE_DEPENDS；删除无条件创建目标外的重复 TARGET 判断，统一测试超时及 Qt Core 运行库路径，删除 QCoreApplication 测试无用的 QT_QPA_PLATFORM/QSG_RHI_BACKEND。
