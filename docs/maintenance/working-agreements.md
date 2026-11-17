@@ -1,3 +1,7 @@
+## 2026-11-18：等待器请求类型约束（用户定）
+
+AwaitableDevice 禁止引用类型的 Request；RunOrder 按值保存请求，普通及 const 值类型保持可用，不自动去引用、不增加状态或参数副本。unhandled_exception 只按现有行为吞掉协程体未处理的异常，随后经 final_suspend 放锁，注释不再承诺协程体不抛。等待器合并、成功账本复制和异常诊断继续暂缓，运行、重试和取消逻辑保持，暂不推送。
+
 ## 2026-11-17：等待器构造边界（用户定）
 
 AwaiterBase 构造会分配 Cell，删除 noexcept，构造失败沿现有异常路径传播和收尾；不增加捕获或诊断机制。单设备 RunAwaiter 直接 emplace_back 构造账本项，避免临时 Order 再次复制请求中的 const 成员。等待器分层、成功账本复制和 unhandled_exception 策略保持暂缓，运行、重试与取消逻辑不变，暂不推送。

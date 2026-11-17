@@ -1,3 +1,14 @@
+## 2026-11-18：等待器请求类型约束（用户定）
+
+AwaitableDevice 增加 Request 非引用约束并直接包含 type_traits；纠正 unhandled_exception 的旧注释，明确吞掉协程体未处理的异常后经 final_suspend 放锁。运行、重试与取消函数体未改，等待器合并、成功账本复制和异常诊断继续暂缓。
+
+- DeviceCore Windows/MSVC Release 增量构建、公开头独立编译及 CTest 4/4（0.03 秒）通过。tests/coroutine.cpp 补编译期正反例：普通及 const 值类型通过，普通/const 左值引用和右值引用均拒绝；原有成功、拒收、取消、迟到回调与构造异常测试继续通过。
+- 修改前头文件对照编译仅在上述四条引用反例处触发 MSVC C2607，值类型正例通过，确认反例检验的是新增约束。探针与旧头只放在忽略的构建目录，未回写生产文件。
+- 主程序原 build Release 增量构建通过，原启动入口指向的程序已重新链接。两份构建日志均无编译或链接警告、错误。
+- 16 项 CMake 配置的 qmllint 全部退出 0；46 条既有警告及完整输出与 awaiter-construction 基线一致。8 秒离屏冒烟存活，stderr 与既有 37 字节字体提示完全一致，仅终止本次测试进程。
+
+证据：DeviceCore/build-batchspan/awaiter-request-{build,test}.log、awaiter-request-negative/previous.log；本库 build/awaiter-request-build.log、awaiter-request-qmllint-direct.{log,json}、awaiter-request-smoke.{json,err,out}。本轮未重跑完整生命周期专项、Linux/ARM 或实物验证；相邻源码覆盖与远端依赖锁保持，仅本地提交，暂不推送。
+
 ## 2026-11-18：等待器构造验证（2026-11-17 用户定）
 
 AwaiterBase 构造删除 noexcept，让 Cell 分配失败沿既有异常路径传播；单设备 RunAwaiter 改为 emplace_back 直接构造最终 Order。生产源码只改这两处，等待器合并、成功账本复制及异常诊断继续暂缓，运行、重试与取消实现保持。

@@ -429,6 +429,8 @@ AwaiterBase 仍先执行 onSuspend，接受全部请求后才登记续体和取�
 
 2026-11-17 用户定：AwaiterBase 构造须分配 Cell，不声明 noexcept；构造失败允许向外传播，协程体内仍沿既有 unhandled_exception/final_suspend 收尾。单设备 RunAwaiter 用 emplace_back 在最终账本位置构造 Order，避免临时 Order 再次复制请求中的 const 成员。仅删除这一次构造中转，成功时整本复制到 Cell 的行为及等待器分层保持，不新增异常诊断。
 
+2026-11-18 用户定：AwaitableDevice 拒绝引用类型的 Request，保证账本请求槽按值持有；普通及 const 值类型不受影响，不自动去引用或新增副本。unhandled_exception 吞掉协程体未处理的异常，随后经 final_suspend 放锁；仅纠正旧注释，不改变异常处理策略。等待器合并、成功账本复制和异常诊断继续暂缓。
+
 2026-10-25 用户定：完成汇总改为 allCompleted，仅判断本轮结果份额是否全部非空；非空成功成品由 Device 完成链保证，不再调用各 Collector 的 settled。析构仍保留空项或未 settled 时撤单的判断，覆盖部分拒收后尚未提交的原型。HeldLock 在 await_resume 移动交出暂存令牌；单设备 RunAwaiter 直接初始化基类、就地加入唯一账本项，避免 initializer_list 的额外 shared_ptr 复制。两处都只减少份额交接，不改变锁持有者、数据所有权或等待器分层。全部接收才挂起不代表采集数据原子回滚，已完成帧在整组失败或取消后仍由设备消费。
 
 析构仍先摇取消铃、再无条件 destroy；安全取消要求协程体收到空结果后退出、不得再次挂起，到达 final_suspend 不由 ring 自动保证。持有者只能在帧挂起或结束时销毁它，不能从帧正在执行的同步回调中删除自身。等待器分层、账本成功复制、异常吞掉策略和现有取消链未改；暂缓事项见待办。
