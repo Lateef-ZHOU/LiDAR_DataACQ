@@ -1,3 +1,14 @@
+## 2026-11-17：资源阶段元类型声明去重（用户定）
+
+HandleCore 删除 Q_DECLARE_METATYPE(HandleCore::ResourcePhase)，保留 Q_NAMESPACE / Q_ENUM_NS；枚举元类型由原 Q_ENUM_NS 提供。std::string 声明、UICore 的原枚举暴露和 UTF-8 转换不变。四阶段通知、收发、重连和关闭链保持，复查未发现新的实现问题。
+
+- Windows/MSVC Release：HandleCore 增量构建、HandleBase 单头编译和 CTest 11/11（5.72 秒）通过，覆盖原枚举反射、跨线程通知及生命周期测试。
+- UICore 增量构建和 CTest 4/4（2.41 秒）通过；Basic / FluentWinUI3 两种样式的 QML 测试各 25/25，包含资源枚举与旧通知回读；UTF-8 排队所有权和 QML 双向转换通过。
+- 主程序原 build Release 增量构建通过，原启动入口已重新链接；上述构建日志无编译或链接警告、错误。
+- 8 秒离屏冒烟存活，stderr 与既有 37 字节字体提示基线完全一致；只终止本次测试进程，不作为自然退出或实物验证。
+
+证据：HandleCore/build-virtual-all/phase-metatype-{build,test}.log、UICore/build-logstring/phase-metatype-{build,test}.log；本库 build/phase-metatype-main-build.log、phase-metatype-smoke.{json,err,out}。沿用相邻源码覆盖，远端固定提交不变；未重复 qmllint、Linux/ARM 或设备实测。HandleCore 本地提交 d4bfc2f；暂不推送、不发 Release。
+
 ## 2026-11-17：Handle 基类析构默认化（用户定）
 
 HandleCore 的 Handle 析构改为 protected virtual 默认实现，删除重复 wait。末端设备仍在析构首句接续预析构链，由 Device 调用 Handle::close；Bridge 仍在拆除两端前关闭回调源。停止、等待和令牌清理归 close，发送、重连及 onData 同步借用不变。修改后复查未发现新的接口或生命周期问题。
