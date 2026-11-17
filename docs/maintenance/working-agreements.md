@@ -1,3 +1,7 @@
+## 2026-11-17：占用者名称使用 UTF-8 标准字符串（用户定）
+
+DeviceBase::holder 返回 optional<std::string>，DeviceLock 的 const 名称和 LockRequest 名称统一为 std::string；不在 getter 中转换，不另存设备侧名称。未占用仍返回 nullopt，持有空名字的有效锁仍返回有值的空字符串。既有 qmlHolder 将 UTF-8 字符串转为 QString/QVariant；任务显示名接口暂留 QString，仅在构造锁请求时转换。锁身份、通知、运行、重试和取消链保持。
+
 ## 2026-11-17：onStream 接收只读字节视图（用户定）
 
 Device::onStream 的输入统一为 std::span<const unsigned char>，与 onData 一致；onData 直接转交原视图，删除 Device 层的 QByteArray 适配及包含。返回类型仍为 optional<CollectorT::Feed>，判空、同步进料、完成 CAS 和主线程消费顺序保持。
@@ -238,7 +242,7 @@ makeSelf 的实现必须只读取不可变配置，不访问 worker 正在写入
 
 Device 的 open(params)、start、send、stop 是组合所有者使用的 C++ 机制入口，不注册为 Qt 槽或 QML 命令。官邸公开型号命令，族基公开 begin/stop；不增加逐方法转发层。
 
-设备状态文案归 CollectionTab，C++ 不提供 status() 或文案属性。DeviceBase 的只读 isOpen 与 optional<QString> holder 直接取 Handle 和锁，holder 无值为空闲、有值为占用（允许空名称），QML 官邸借出只读机制引用供标签在资源完成阶段回读。占用优先显示持有者，其次按连接显示空闲/未连接；不新增状态缓存，空闲不是 run_ 判据。连接和锁阶段、任务排队收尾见下文 2026-11-02 裁定。
+设备状态文案归 CollectionTab，C++ 不提供 status() 或文案属性。DeviceBase 的只读 isOpen 与 optional<std::string> holder 直接取 Handle 和锁，holder 无值为空闲、有值为占用（允许空名称），QML 官邸借出只读机制引用供标签在资源完成阶段回读。占用优先显示持有者，其次按连接显示空闲/未连接；不新增状态缓存，空闲不是 run_ 判据。连接和锁阶段、任务排队收尾见下文 2026-11-02 裁定。
 
 2026-10-25 用户重申：占用者名称 holder 属于 DeviceLock，随锁构造、随锁销毁，只读且不另设改名入口。DeviceBase 仅持有锁的共享份额，从锁读取名称；不得再以设备侧缓存或 tryLock 的独立名称参数制造需要同步维护的第二份状态。创建参数不等于运行状态，设备的 const 锁份额不妨碍构造时初始化名称。
 

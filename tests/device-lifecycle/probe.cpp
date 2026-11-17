@@ -417,7 +417,7 @@ void callbackShutdown(bool throughBase)
                 "QObject destruction must follow callback exit and precede derived cleanup");
         ++destroyed;
     });
-    auto lock = std::make_shared<DeviceLock>(QStringLiteral("probe"));
+    auto lock = std::make_shared<DeviceLock>("probe");
     lock->arm([&] { ++unlocked; });
     require(device->device().tryLock(lock), "lock failed");
     require(device->device().start(ProbeRequest{}, [&](auto result) {
@@ -1019,8 +1019,8 @@ void onlineReplacement()
     require(!core.start(TimedRequest{}, [](auto) {}, {}) && failure.contains(QStringLiteral("未连接")),
             "disconnected device accepted a request or missed its admission log");
     require(core.open(ProbeParams{state}) && spinUntil([&] { return core.isOpen(); }), "replacement open failed");
-    const auto lock = std::make_shared<DeviceLock>(QStringLiteral("replacement"));
-    const auto other = std::make_shared<DeviceLock>(QStringLiteral("other"));
+    const auto lock = std::make_shared<DeviceLock>("replacement");
+    const auto other = std::make_shared<DeviceLock>("other");
     require(core.tryLock(lock), "replacement lock failed");
     const auto requestFor = [](int ms) { return TimedRequest{ms}; };
     int oldDone = 0, nextDone = 0;
@@ -1255,10 +1255,12 @@ struct CoroContractAudit
 
     DeviceCoro run(LockRequest request, RunAwaiter<DAQFamily>::Orders orders)
     {
-        require(request.devs.empty() && request.holder.isEmpty(), "promise retained a duplicate lock request");
+        require(request.devs.empty(), "promise retained a duplicate device list");
+        // 标准字符串移后内容不作约定；复用请求中的名字不能修改已创建令牌。
+        request.holder = "reused request";
         const auto lock = co_await HeldLock{};
         if (!lock) { ++returns; co_return; }
-        require(lock->holder() == QStringLiteral("coro contracts"), "moved request lost its holder name");
+        require(lock->holder() == "coro contracts", "moved request lost its holder name");
         requestLock = lock;
         const auto frames = co_await RunAwaiter<DAQFamily>(lock, std::move(orders));
         ++returns;
@@ -1332,7 +1334,7 @@ void awaiterHandoffs()
     bool submittedA = false;
     QObject::connect(&a, &RoutingDAQ::submitted, &a, [&](auto) { submittedA = true; });
     CoroContractAudit audit;
-    DeviceCoro group(audit.run(LockRequest{QStringLiteral("coro contracts"), {a.device(), b.device()}}, {
+    DeviceCoro group(audit.run(LockRequest{"coro contracts", {a.device(), b.device()}}, {
         {a, daqParams()},
         {b, daqParams()}}));
     sa->allowData.release(); acquire(sa->afterData);
@@ -1356,7 +1358,7 @@ void requestResubmission()
         const auto request = daqParams(1);
         CoroContractAudit audit;
         auto group = std::unique_ptr<DeviceCoro>(new DeviceCoro(audit.run(
-            LockRequest{QStringLiteral("coro contracts"), {card.device()}}, {{card, request}})));
+            LockRequest{"coro contracts", {card.device()}}, {{card, request}})));
         require(!group->done() && state->starts == 1, "reuse request did not suspend");
         const auto token = audit.requestLock.lock();
         group.reset();
@@ -1378,7 +1380,7 @@ void requestResubmission()
                 "reuse pair open failed");
         CoroContractAudit audit;
         auto group = std::unique_ptr<DeviceCoro>(new DeviceCoro(audit.run(
-            LockRequest{QStringLiteral("coro contracts"), {a.device(), b.device()}}, {{a, daqParams()}, {b, daqParams()}})));
+            LockRequest{"coro contracts", {a.device(), b.device()}}, {{a, daqParams()}, {b, daqParams()}})));
         sb->allowData.release(); acquire(sb->afterData);
         QCoreApplication::sendPostedEvents(&b, QEvent::MetaCall);
         require(!group->done() && audit.returns == 0 && a.device().holder().has_value() && b.device().holder().has_value() && ca->snapshot().empty(),
@@ -1400,10 +1402,10 @@ void requestResubmission()
     require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
             "reuse rejection open failed");
     // B 被他人占用：本任务只锁 A，B 的 begin 因锁不符拒收，已启动的 A 须被撤销。
-    const auto foreign = std::make_shared<DeviceLock>(QStringLiteral("other task"));
+    const auto foreign = std::make_shared<DeviceLock>("other task");
     require(b.device().tryLock(foreign), "foreign owner could not occupy B");
     CoroContractAudit audit;
-    DeviceCoro rejected(audit.run(LockRequest{QStringLiteral("coro contracts"), {a.device()}},
+    DeviceCoro rejected(audit.run(LockRequest{"coro contracts", {a.device()}},
                                   {{a, daqParams()}, {b, daqParams()}}));
     require(rejected.done() && audit.returns == 1 && !audit.success && sa->starts == 1 && sa->stops == 1
                 && sb->starts == 0 && !a.device().holder().has_value() && b.device().holder() == foreign->holder(),
@@ -1427,7 +1429,7 @@ void coroutineContracts()
         RunAwaiter<DAQFamily>::Orders orders;
         if (mode != 2) orders.push_back({card, daqParams(1)});
         auto group = std::unique_ptr<DeviceCoro>(new DeviceCoro(
-            audit.run(LockRequest{QStringLiteral("coro contracts"), {card.device()}}, std::move(orders))));
+            audit.run(LockRequest{"coro contracts", {card.device()}}, std::move(orders))));
         if (mode == 2)
         {
             require(group->done() && audit.returns == 1 && !audit.success && state->starts == 0,
@@ -1466,11 +1468,11 @@ void coroutineContracts()
     RoutingDAQ a(std::make_shared<ConsumeAudit>()), b(std::make_shared<ConsumeAudit>());
     require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
             "partial-lock fixture did not open");
-    const auto owner = std::make_shared<DeviceLock>(QStringLiteral("original owner"));
+    const auto owner = std::make_shared<DeviceLock>("original owner");
     require(b.device().tryLock(owner), "partial-lock fixture did not reserve B");
     CoroContractAudit audit;
     {
-        DeviceCoro rejected(audit.run(LockRequest{QStringLiteral("coro contracts"), {a.device(), b.device()}}, {}));
+        DeviceCoro rejected(audit.run(LockRequest{"coro contracts", {a.device(), b.device()}}, {}));
         require(rejected.done() && !rejected.locked() && audit.returns == 1 && !a.device().holder().has_value()
                     && b.device().holder().has_value() && b.device().holder() == owner->holder() && sa->starts == 0 && sb->starts == 0,
                 "moved request failed to roll back only its own partial locks");
@@ -1493,7 +1495,7 @@ void rejectedRequestCleanup()
         RoutingDAQ a(aa), b(ab);
         require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
                 "rejected request fixture failed to open");
-        const auto foreign = std::make_shared<DeviceLock>(QStringLiteral("other task"));
+        const auto foreign = std::make_shared<DeviceLock>("other task");
         require(b.device().tryLock(foreign), "foreign owner could not occupy B");
         Wait::Orders orders;
         if (mode == 0) orders.push_back({b, daqParams(1)});
@@ -1530,7 +1532,7 @@ void rejectedRequestCleanup()
     RoutingDAQ a(std::make_shared<ConsumeAudit>()), b(std::make_shared<ConsumeAudit>());
     require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
             "foreign lock fixture failed to open");
-    auto owner = std::make_shared<DeviceLock>(QStringLiteral("original owner"));
+    auto owner = std::make_shared<DeviceLock>("original owner");
     int cancellations = 0;
     require(a.device().tryLock(owner) && a.begin(daqParams(1), [&](auto frame) {
         require(!frame, "foreign lock fixture unexpectedly completed");
@@ -1606,7 +1608,7 @@ void synchronousConnectionCleanup(bool oldHasRun, bool replaceConnection)
     };
     openWithoutEvents();
     QCoreApplication::sendPostedEvents(&device, QEvent::MetaCall);
-    auto oldLock = std::make_shared<DeviceLock>(QStringLiteral("old task"));
+    auto oldLock = std::make_shared<DeviceLock>("old task");
     oldLock->arm([&] { ++oldRang; });
     require(device.tryLock(oldLock), "old task lock rejected");
     if (oldHasRun)
@@ -1628,7 +1630,7 @@ void synchronousConnectionCleanup(bool oldHasRun, bool replaceConnection)
     require(status.count() == 0, "connection completion must not pretend to change the lock");
     const auto next = openWithoutEvents();
     QCoreApplication::sendPostedEvents(&device, QEvent::MetaCall); // 正常用法：先处理完连接变化，再下单。
-    auto newLock = std::make_shared<DeviceLock>(QStringLiteral("new task"));
+    auto newLock = std::make_shared<DeviceLock>("new task");
     newLock->arm([&] { ++newRang; });
     require(device.tryLock(newLock), "new task lock rejected after queued cleanup");
     require(device.start(TimedRequest{30}, [&](auto frame) {
@@ -1661,7 +1663,7 @@ void reconnectBeforeQueuedConnection(bool timedNext)
     QCoreApplication::sendPostedEvents(&device, QEvent::MetaCall);
     device.close();
     const auto next = openWithoutEvents();
-    auto lock = std::make_shared<DeviceLock>(QStringLiteral("new task before old notification"));
+    auto lock = std::make_shared<DeviceLock>("new task before old notification");
     lock->arm([&] { ++rang; });
     require(device.tryLock(lock), "new connection not admitted before old notification");
     require(device.start(TimedRequest{timedNext ? 30 : NoWatchdogMs}, [&](auto frame) {
@@ -1708,7 +1710,7 @@ void manualSendFailures()
     }, Qt::DirectConnection);
     gimbal.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault);
     require(spinUntil([&] { return ready.load(); }) && readyWasOpen, "connection was announced before publication");
-    const auto owner = std::make_shared<DeviceLock>(QStringLiteral("send probe"));
+    const auto owner = std::make_shared<DeviceLock>("send probe");
     require(gimbal.device().tryLock(owner), "send admission lock failed");
     simulatedLogs.clear();
     require(!gimbal.issueStop() && simulatedLogs.isEmpty(), "stop bypassed a foreign lock");
@@ -1729,22 +1731,46 @@ void lockHolderOwnership()
     static_assert(!std::is_move_constructible_v<DeviceLock> && !std::is_move_assignable_v<DeviceLock>);
     static_assert(std::is_copy_constructible_v<std::shared_ptr<DeviceLock>>
                   && std::is_move_constructible_v<std::shared_ptr<DeviceLock>>);
-    static_assert(std::same_as<decltype(std::declval<const DeviceLock &>().holder()), const QString &>);
+    static_assert(std::same_as<decltype(std::declval<const DeviceLock &>().holder()), const std::string &>);
     SimGimbalDevice a{nullptr}, b{nullptr};
     require(a.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault)
                 && b.open(SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault)
                 && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }), "holder fixture failed to open");
-    QString name = QStringLiteral("shared task");
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQml
+        QtObject {
+            required property QtObject source
+            function holderState() {
+                const value = source.holder
+                return value === undefined ? "free"
+                    : (typeof value === "string" ? "held:" + value : "wrong-type")
+            }
+        }
+    )", QUrl());
+    std::unique_ptr<QObject> panel(component.createWithInitialProperties({
+        {"source", QVariant::fromValue(static_cast<QObject *>(&a))}}));
+    require(panel != nullptr, "QML holder probe failed to instantiate");
+    const auto qmlHolder = [&] {
+        QVariant value;
+        require(QMetaObject::invokeMethod(panel.get(), "holderState", Q_RETURN_ARG(QVariant, value)),
+                "QML holder probe failed to read property");
+        return value.toString();
+    };
+    require(qmlHolder() == QStringLiteral("free"), "unlocked holder was not undefined in QML");
+    std::string name = "共享任务·风场";
     auto owner = std::make_shared<DeviceLock>(name);
-    name = QStringLiteral("edited UI draft");
+    name = "edited UI draft";
     int rings = 0;
     owner->arm([&] { ++rings; });
     require(a.device().tryLock(owner) && b.device().tryLock(owner)
-                && a.device().holder() == QStringLiteral("shared task") && b.device().holder() == a.device().holder()
+                && a.device().holder() == "共享任务·风场" && b.device().holder() == a.device().holder()
                 && a.device().holder().has_value() && b.device().holder().has_value()
-                && a.property("holder").toString() == owner->holder(),
+                && a.property("holder").toString() == QString::fromStdString(owner->holder()),
             "devices did not expose the holder captured by their shared token");
-    const auto other = std::make_shared<DeviceLock>(QStringLiteral("other task"));
+    require(qmlHolder() == QStringLiteral("held:共享任务·风场"), "UTF-8 holder changed at QML boundary");
+    const auto other = std::make_shared<DeviceLock>("other task");
     require(!b.device().tryLock(other) && !b.device().tryLock({}), "foreign or empty token replaced an occupied lock");
     b.device().releaseLock(other);
     require(b.device().holder() == owner->holder(), "rejected operation changed the token holder");
@@ -1757,10 +1783,16 @@ void lockHolderOwnership()
     require(!a.device().holder().has_value() && b.device().holder() == held->holder() && rings == 1,
             "releasing one device erased the other device's holder");
     require(a.device().tryLock({}) && !a.device().holder().has_value(), "empty token created occupancy");
+    require(qmlHolder() == QStringLiteral("free"), "released holder remained visible in QML");
+    const auto unnamed = std::make_shared<DeviceLock>(std::string{});
+    require(a.device().tryLock(unnamed) && a.device().holder().has_value() && a.device().holder()->empty()
+                && qmlHolder() == QStringLiteral("held:"), "empty holder name was confused with an unlocked device");
+    a.device().releaseLock(unnamed);
+    require(qmlHolder() == QStringLiteral("free"), "unnamed lock release did not clear QML holder");
     b.close();
     QCoreApplication::sendPostedEvents(&b, QEvent::MetaCall);
     require(!b.device().holder().has_value() && rings == 2
-                && held->holder() == QStringLiteral("shared task"),
+                && held->holder() == "共享任务·风场",
             "closing a device changed the surviving token's holder");
     held.reset();
     require(observed.expired(), "token survived its final owning share");
@@ -1773,8 +1805,8 @@ void mountingLockChecks()
     SimGimbalDevice gimbal{nullptr};
     GMBFamily &family = gimbal;
     const DeviceBase &device = family.device();
-    const auto owner = std::make_shared<DeviceLock>(QStringLiteral("mounting test"));
-    const auto other = std::make_shared<DeviceLock>(QStringLiteral("other task"));
+    const auto owner = std::make_shared<DeviceLock>("mounting test");
+    const auto other = std::make_shared<DeviceLock>("other task");
     int changed = 0;
     QStringList mountingLogs;
     auto *logSource = &gimbal;
@@ -1833,7 +1865,7 @@ void taskPageIsolation()
     for (auto *owner : pages)
     {
         owner->start(&gimbal, {&card}, QList<double>(owner->beamCount(), 0.0), 0.0, 1, 2, false, {}, 0, 0);
-        require(owner->running() && gimbal.device().holder() == owner->displayName() && card.device().holder() == owner->displayName(),
+        require(owner->running() && gimbal.device().holder() == owner->displayName().toStdString() && card.device().holder() == owner->displayName().toStdString(),
                 "page did not start with its own lock identity");
         for (auto *peer : pages)
         {

@@ -1,3 +1,15 @@
+## 2026-11-17：占用者名称改为标准字符串（用户定）
+
+DeviceBase::holder 返回 std::optional<std::string>，DeviceLock 的唯一名称和 LockRequest 统一为 UTF-8 标准字符串，删除 RunBase/DeviceCoro 对 QString 的直接依赖。既有 qmlHolder 在 Qt 属性边界转为 QString/QVariant；TaskBase 仅在构造锁请求时转换现有任务显示名，DAQ 测试采集直接传标准字符串，虚拟卡日志删除 toStdString。锁身份、通知、重试、取消、发送及关闭链保持，不新增状态或转发。
+
+- Windows/MSVC Release：DeviceCore 公开头与 CTest 2/2（0.03 秒）、FamilyCore 公开头与 CTest 15/15（6.81 秒）、RayshiningDevice 公开头与 CTest 9/9（21.80 秒）、TCM232Device 公开头与 CTest 1/1（8.11 秒）、SimCardDevice 公开头与 CTest 4/4（7.56 秒）通过。
+- 主程序原 build Release 增量构建通过，原启动入口已重新链接；生命周期探针构建与 CTest 8/8（91.10 秒）通过。针对性检查覆盖锁名独立所有权、复用移后请求不改变令牌、共享锁的局部释放与最终销毁，并由真实 QML 验证中文 UTF-8、未占用 undefined 与已占用空字符串的区别。最终构建日志无 C++ 编译或链接警告、错误。
+- 16 项 CMake 配置的 qmllint 全部退出 0；46 条既有诊断与 onstream-span 基线逐条一致，无新增诊断。8 秒离屏冒烟存活，stderr 与既有 37 字节字体提示基线相同，只终止本次测试进程。
+
+验证过程：激光器和温控初次 CTest 因运行库搜索路径缺失报 0xc0000135，给测试进程补齐现有 Qt/libserialport/Npcap 路径后重新执行。温控随后有一次既有 burst interval（至少 75 ms）断言失败，单独复跑 1/1 通过；未据此确认原因或声称消除了间隔波动，本轮没有修改发送定时器或放宽断言。
+
+证据：DeviceCore/build-batchspan、FamilyCore/build-core、RayshiningDevice/build-rxspan、TCM232Device/build、SimCardDevice/build-params 下 holder-string-{build,test}.log；温控首次间隔失败保存在 holder-string-test-first.log。本库 build/holder-string-build.log、build/virtual-lifecycle/holder-string-{build,test}.log、build/holder-string-qmllint-direct.{log,json}、build/holder-string-smoke.{json,err,out}。沿用相邻本地源码覆盖，远端依赖锁及此前待办不动；未运行 Linux/ARM 或实物验证，仅本地提交，不推送。
+
 ## 2026-11-17：onStream 与 onData 统一只读 span（用户定）
 
 Device::onStream 输入改为 std::span<const unsigned char>，onData 原样转交视图，删除本层 QByteArray::fromRawData 和包含。DAQ/GMB 族实现同步适配；Collector 的 Qt 进料和型号 decodeStream 暂留，在族入口局部借用原字节。有效范围覆盖整个同步 onStream/feed 链，跨包留存由型号写入自有收集区；GMB 只排队解析后的位形和时刻。返回类型、判空、完成 CAS、消费顺序、看门狗、重连和关闭保持，无新增状态。
