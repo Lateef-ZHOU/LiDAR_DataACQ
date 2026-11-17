@@ -1,3 +1,16 @@
+## 2026-11-18：DeviceCore 测试入口与 CI 依赖整理（用户定）
+
+新增独立 device_contract 测试，实际实例化 Device 的有/无 Collector 两个模板；仅替换底层 I/O，复用生产 Handle 线程、派发和关闭链。覆盖父对象传递、离线/异锁拒收、批量命令顺序、收包完成先消费后通知、结果份额与时间戳、运行撤单、空闲关闭停机及释放锁。公开头扫描补 CONFIGURE_DEPENDS；删除无条件创建目标外的重复 TARGET 判断，统一测试超时及 Qt Core 运行库路径，删除 QCoreApplication 测试无用的 QT_QPA_PLATFORM/QSG_RHI_BACKEND。
+
+先用 CI 固定的 aqtinstall 版本新安装最小 Qt 6.11.2，再将工作流归档精简为 Windows 的 qtbase、Linux 的 qtbase + icu。两份独立安装均不含 Qt6Qml/Qt6ShaderTools。Linux 系统依赖列表、工作流及依赖固定版本、生产实现和之前暂缓项均未改。
+
+- DeviceCore 原 Windows/MSVC Release 增量构建、公开头独立编译和 CTest 5/5（0.05 秒）通过。
+- 独立安装的 Windows Qt/MSVC：干净目录配置、构建和 CTest 5/5（最终 0.06 秒）通过；ArchHFNL 上独立安装的 Linux Qt/GCC：干净目录配置、构建和 CTest 5/5（0.02 秒）通过。正式构建日志无编译或链接警告、错误。这是本机 Windows 与原生 Linux 验证，未运行 GitHub 托管 CI。
+- 在隔离源码副本新增带编译错误标记的公开头，验证构建会纳入该头并按预期失败，移除后恢复通过。Linux 当次增量构建完成重配置和检查；本机 Visual Studio 18/MSBuild 首次更新项目文件，第二次构建才编译新头，移除后同样需再次构建才完全采用新清单。已记录该边界，未新增生产绕行逻辑；CI 干净配置不受此影响。
+- 主程序原 build Release 增量构建通过，无编译或链接警告、错误；8 秒离屏冒烟存活，stderr 与既有 37 字节字体提示基线完全一致，无新增输出。只终止本次测试进程，不作为自然退出验证。
+
+证据：DeviceCore/build-batchspan/test-entry-{build,test}.log；同目录 test-entry-isolated/ 下的 qt-windows-install.log、qt-linux-native-install.log、windows-{configure,final-build,test}.log、linux-{configure,build,test}.log、windows-glob.json、glob-confirm-{add,remove}-*.log、glob-{added,removed}-build.log；本库 build/device-test-entry-build.log、device-test-entry-smoke.{json,err,out}。探针与最小 Qt 安装均独立于生产源码。继续使用相邻新版 HandleCore 源码覆盖，配套固定提交仍留到发布前更新；不将本轮通过结果视为默认远端依赖已兼容。未重跑 qmllint、完整生命周期专项、ARM 或实物验证；仅本地提交，暂不推送。
+
 ## 2026-11-18：DeviceCore Linux 构建说明纠正（用户定）
 
 删除 DeviceCore README 中多余的 OpenMP 开发环境要求；DeviceCore 仅依赖 HandleCore 基础模块与 Qt Core，Linux 构建使用 GCC 开发环境。FamilyCore 的 OpenMP 依赖保持，不因本次说明整理改变。
