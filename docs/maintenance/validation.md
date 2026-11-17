@@ -1,3 +1,16 @@
+## 2026-11-18：DeviceCore 等待器逐项构造故障验证（用户定）
+
+仅扩展 DeviceCore/tests/construction.cpp 并同步 README。分别成功构造单设备和批量等待器，测出当前实际分配次数，再逐个注入失败，不硬编码数量；本轮两端均为单设备 3 点、批量 2 点。每点先检查直接构造的 bad_alloc 传播、此前成功分配块的释放和锁份额恢复，再在实际协程内验证既有异常收尾、设备释锁以及零提交/零撤单；保留已完成协程时就检查资源释放，销毁后复查。测试内固定容量数组记录分配地址，不额外分配观察状态，容量不足明确失败；注入抛出前关闭，只继续观察资源释放。协程帧、设备锁和调用方批量名单在注入前准备。额外的末尾越界故障点验证成功构造后关闭注入，不误伤提交及回调分配。原独立 AllocationWait 夹具由完整等待器第一项失败覆盖。
+
+单设备请求在构造完成、提交拒收、取回空结果和等待器销毁后分别检查累计复制次数仍为一次。原模拟端点继续固定拒收，不改变成功账本复制策略。生产代码、CMake/CI、Linux 系统依赖、固定提交和之前暂缓项均未修改。
+
+- Windows/MSVC Release：DeviceCore 增量构建（含公开头目标）与 CTest 5/5（0.31 秒）通过。
+- 原生 Linux/GCC：核对 DeviceCoro.h、DeviceBase.h、RunBase.h 和 HandleBase.h 的 SHA256 与本机一致，仅同步 construction.cpp；复用既有 Qt 6.11.2 环境增量构建，CTest 5/5（0.16 秒）通过。
+- Linux 独立副本故意引入五项退化：订单存储分配失败后滞留订单容器、同一失败点滞留锁份额，以及提交、取拒收结果、析构阶段分别额外复制请求。五项均编译成功，并以退出码 1 被各自新增断言拒绝；隔离头文件在 finally 中恢复，正常验证目录及本地生产源码未修改。
+- 主程序原 build Release 增量构建通过，原启动入口保持；8 秒离屏冒烟存活，stderr 与既有 37 字节字体提示完全一致，无新增诊断。只终止本次测试进程，不作为自然退出验证。两端测试及主程序构建日志无编译/链接警告或错误。
+
+证据：DeviceCore/build-batchspan/construction-stages-{build,test,linux-build,linux-test,negative}.log、construction-stages-negative.py；隔离副本 ArchHFNL:~/devicecore-ci-20261118/construction-stages-negative/；主程序 build/construction-stages-build.log、construction-stages-smoke.{ps1,json,err,out}。git diff --check 通过。未重跑 qmllint、主程序完整生命周期专项、ARM 或实物验证；本地源码覆盖保持，固定提交留到发布前配套更新。仅本地提交，暂不推送。
+
 ## 2026-11-18：DeviceCore 跨轮成功结果非空断言（用户定）
 
 仅在 DeviceCore/tests/coroutine.cpp 的新轮成功检查中补充两个结果份额非空的独立断言：先确认结果数量，再检查非空，最后核对身份和参数。同步 README，不改变模拟端点或生产逻辑；Linux 系统依赖、CMake/CI、固定提交及之前暂缓项保持。
