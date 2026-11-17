@@ -1,3 +1,15 @@
+## 2026-11-18：DeviceCore 跨轮回调与已完成设备促停验证（用户定）
+
+仅扩展 DeviceCore/tests/coroutine.cpp 并同步 README，复用原模拟端点。旧轮 101/202 的结果排队后取消，在同一组端点立即启动参数为 303/404 的新轮，再处理旧回调。核对新轮仍挂起、占用者和待交回调不变、没有额外撤单或旧结果混入，旧结果份额释放；随后销毁旧完成协程仍不影响新轮。新轮收到自己的两项结果后正常完成，设备、请求和结果对应，消费归还后结果释放。
+
+已完成设备促停覆盖两台设备分别先完成、另一台仍待完成或已有结果排队的四种组合。通过已完成设备的 disconnect 触发原取消链，确认整批只取消一次、已完成项不撤单、未完成项撤单一次、锁和待交回调清空。重复促停以及处理迟到结果后次数不变，所有结果份额释放。未增加模拟端点状态或生产逻辑。
+
+- Windows/MSVC Release：DeviceCore 增量构建（含公开头目标）及 CTest 5/5（0.31 秒）通过。
+- 原生 Linux/GCC：核对 DeviceCoro.h、DeviceBase.h、RunBase.h 和 HandleBase.h 的 SHA256 与 Windows 一致，仅更新既有隔离验证目录的 coroutine.cpp；复用原 Qt 6.11.2 环境，增量构建及 CTest 5/5（0.16 秒）通过，未修改系统依赖。
+- 主程序原 build Release 增量构建通过，8 秒离屏冒烟存活，stderr 与既有 37 字节字体提示完全一致，无新增诊断；只终止本次探针进程，不作为自然退出验证。两端测试及主程序构建日志无编译/链接警告或错误。
+
+证据：DeviceCore/build-batchspan/coroutine-restart-contract-{build,test,linux-build,linux-test}.log；主程序 build/coroutine-restart-contract-build.log、coroutine-restart-contract-smoke.{ps1,json,err,out}。git diff --check 通过。生产逻辑、Linux 系统依赖、CMake/CI 及之前暂缓项保持；本地源码覆盖和固定提交不变，发布前再配套更新。未重跑 qmllint、主程序完整生命周期专项、故障注入、ARM 或实物验证；仅本地提交，暂不推送。
+
 ## 2026-11-18：DeviceCore 协程失败回报与结果份额验证（用户定）
 
 仅修改 DeviceCore/tests/coroutine.cpp 并同步 README。模拟端点 complete 可排队交回空结果，新增两台端点分别失败、另一台未完成或已经完成的四种组合；请求已接受后才制造失败，不通过 begin 拒收或锁取消替代。核对排队前不恢复、交付后整批只失败一次，未完成项沿原锁撤单、已完成项不重复撤单，锁、待交回调及已完成结果份额均释放；销毁完成协程后不再撤单或恢复。
