@@ -1,3 +1,11 @@
+## 2026-11-18：DeviceCore 跨轮成功结果非空断言（用户定）
+
+仅在 DeviceCore/tests/coroutine.cpp 的新轮成功检查中补充两个结果份额非空的独立断言：先确认结果数量，再检查非空，最后核对身份和参数。同步 README，不改变模拟端点或生产逻辑；Linux 系统依赖、CMake/CI、固定提交及之前暂缓项保持。
+
+Windows/MSVC Release 增量构建（含公开头目标）与 CTest 5/5（0.32 秒）通过。原生 Linux/GCC 核对四个核心头的 SHA256 与本机一致，仅同步该测试文件，复用既有 Qt 6.11.2 环境增量构建，CTest 5/5（0.16 秒）通过。主程序原 build Release 增量构建与 8 秒离屏冒烟通过；stderr 与既有 37 字节字体提示一致，无新增诊断，只终止本次探针进程，不作为自然退出验证。三份构建日志无编译/链接警告或错误，git diff --check 通过。
+
+证据：DeviceCore/build-batchspan/coroutine-nonnull-contract-{build,test,linux-build,linux-test}.log；主程序 build/coroutine-nonnull-contract-build.log、coroutine-nonnull-contract-smoke.{ps1,json,err,out}。未重跑 qmllint、完整生命周期专项、故障注入、ARM 或实物验证；本地源码覆盖保持，固定提交留到发布前更新，仅本地提交，暂不推送。
+
 ## 2026-11-18：DeviceCore 跨轮回调与已完成设备促停验证（用户定）
 
 仅扩展 DeviceCore/tests/coroutine.cpp 并同步 README，复用原模拟端点。旧轮 101/202 的结果排队后取消，在同一组端点立即启动参数为 303/404 的新轮，再处理旧回调。核对新轮仍挂起、占用者和待交回调不变、没有额外撤单或旧结果混入，旧结果份额释放；随后销毁旧完成协程仍不影响新轮。新轮收到自己的两项结果后正常完成，设备、请求和结果对应，消费归还后结果释放。
