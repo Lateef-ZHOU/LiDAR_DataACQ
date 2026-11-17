@@ -1,3 +1,9 @@
+## 2026-11-17：onData 输入说明收尾（用户定）
+
+纠正 DeviceBase.h 的 onData 旧注释：本层只检查 onStream 是否提供输入，空 optional 不进料；协议和内容有效性仍由型号校验。同步 DeviceCore README 与技术说明，与 RunBase 的 feed/onFeed 口径一致。
+
+本轮仅修改一行源码注释及说明，差异检查确认没有可执行代码变化，git diff --check 通过；未重新构建或运行测试，不沿用上一轮结果作为本轮验证。RxTime、运行、重试和取消逻辑保持不变，仅本地提交，暂不推送。
+
 ## 2026-11-17：锁名称借用与进料说明（用户定）
 
 DeviceLock::holder 改为 const & 读取，const && 重载删除；名称引用不保活令牌，调用方须保证令牌在引用使用期间存活。DeviceBase 的 optional<std::string> 按值返回保持。纠正 feed/onFeed 及测试注释：Device 只确认 onStream 提供了输入，协议与内容校验仍归型号。RxTime、运行、重试及取消函数体未改。
