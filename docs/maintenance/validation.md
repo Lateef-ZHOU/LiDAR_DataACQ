@@ -1,3 +1,16 @@
+## 2026-11-18：DeviceCore 协程失败回报与结果份额验证（用户定）
+
+仅修改 DeviceCore/tests/coroutine.cpp 并同步 README。模拟端点 complete 可排队交回空结果，新增两台端点分别失败、另一台未完成或已经完成的四种组合；请求已接受后才制造失败，不通过 begin 拒收或锁取消替代。核对排队前不恢复、交付后整批只失败一次，未完成项沿原锁撤单、已完成项不重复撤单，锁、待交回调及已完成结果份额均释放；销毁完成协程后不再撤单或恢复。
+
+批量请求使用 101/202 两个不同值，端点记录实际接收参数，结果以该参数构造；核对设备、提交参数、返回单据请求及结果份额的对应关系。提交次数由同一参数记录提供，删除 starts 计数。成功的两种完成顺序均在清空 runner.received 后保留已完成协程，检查两个结果弱引用已失效。生产逻辑、成功账本复制、等待器合并和其他暂缓项未动。
+
+- Windows/MSVC Release：DeviceCore 增量构建（含公开头目标）及 CTest 5/5（0.32 秒）通过。
+- 原生 Linux/GCC：核对三个 DeviceCore 生产头与 HandleBase.h 的 SHA256 与 Windows 一致，仅更新既有隔离验证目录的 coroutine.cpp；复用最小 Qt 6.11.2 环境增量构建，CTest 5/5（0.15 秒）通过。
+- 独立 Linux 副本中故意引入四项退化：忽略空失败回报、额外强持成功账本、向两端提交第一项请求、把返回单据请求清成默认值。四项均编译成功，并分别被失败收尾、结果份额释放、提交参数和返回对应关系断言拒绝；隔离源码随后在 finally 中恢复，正常验证目录及本地生产头未修改。
+- 主程序原 build Release 增量构建通过。原入口离屏运行 8 秒存活，stderr 与既有 37 字节字体提示完全一致，无新增输出；沿用既有工作目录、字体目录及 stderr 设置，只终止本次探针进程，不作为自然退出验证。两端测试构建及主程序构建日志无编译/链接警告或错误。
+
+证据：DeviceCore/build-batchspan/coroutine-results-contract-{build,test,linux-build,linux-test,negative}.log；负例脚本 coroutine-results-negative.py 与 ArchHFNL:~/devicecore-ci-20261118/coroutine-results-negative/；主程序 build/coroutine-results-contract-build.log、coroutine-results-contract-smoke.{ps1,json,err,out}。git diff --check 通过。未重跑 qmllint、主程序完整生命周期专项、ARM 或实物验证；Linux 系统依赖、CMake/CI、固定提交及暂缓项保持。本地仍用配套源码覆盖，发布前再更新远端固定提交；仅本地提交，暂不推送。
+
 ## 2026-11-18：DeviceCore 完成交付与进料撤单验证（用户定）
 
 仅扩展 DeviceCore/tests/device.cpp 并同步 README。通过 DispatchReturned 同步点等待完成消息已投递，期间不泵主线程事件，再分别关闭设备或直接析构。关闭但保留对象时验证先消费后通知各一次、结果继续由消费份额持有；直接析构时验证未交付的结果释放、没有业务回调，不增加退出排空。另将阻塞点放入测试 Collector::onFeed，确保 worker 已持有旧运行状态，撤单一次后再放行：旧斗即使判齐也不得取得完成权，结果在派发返回前释放，不消费、不重复通知。完整命令、事件顺序与回调次数均有断言。
