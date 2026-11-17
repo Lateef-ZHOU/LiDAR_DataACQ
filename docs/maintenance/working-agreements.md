@@ -1,3 +1,7 @@
+## 2026-11-17：锁名称借用与进料校验边界（用户定）
+
+DeviceLock::holder 仅从左值借出 const std::string&，拒绝普通及 const 右值调用；借用不保活令牌，使用期间由调用方保证令牌存活。DeviceBase::holder 继续返回独立的 optional<std::string> 值，不新增缓存或转发。Device 只检查 onStream 是否提供输入，协议及内容有效性仍由型号 onFeed/assemble 判断。RxTime、运行、重试及取消逻辑保持，暂不推送。
+
 ## 2026-11-17：Collector 参数约束收紧（用户定）
 
 Collector 在模板入口禁止引用类型 ParamsT，请求参数按值持有；CollectorLike 要求 parameters 与 feed 都声明于对应 Collector 基类，正常继承和 using 可用，同名隐藏拒绝接入。只增加编译期约束和验证，不增加状态或包装；RxTime 的重复声明暂时不动，运行、重试及取消逻辑保持，暂不推送。

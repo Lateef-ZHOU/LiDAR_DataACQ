@@ -2,9 +2,13 @@
 
 LockRequest 与 DeviceLock 名称使用 UTF-8 std::string，设备 holder() 返回 optional<std::string> 的独立值。名字仍唯一归锁持有；现有 qmlHolder 保持无效 QVariant = 未占用、QString（含空串）= 已占用。任务显示名在锁请求创建时转为标准字符串，不改任务名称接口或引入缓存，锁与取消链保持。
 
+DeviceLock::holder 仅允许左值调用，借出 const std::string&；右值重载删除。借用不延长令牌寿命，调用方须保活令牌直到引用使用结束，设备的按值 holder 返回不受此限制。
+
 ## 2026-11-17：Device 上行视图边界（用户定）
 
 Device::onStream 接收 std::span<const unsigned char>，onData 直接传入原视图；原字节寿命覆盖本次同步 onStream/feed 链。DAQ 的 Collector 与 GMB 的型号解码器仍在族入口使用局部 QByteArray::fromRawData 适配，同步消费而不保活原字节。DAQ 跨包数据由型号放入自有收集区，GMB 主线程投递只保留位形和时刻；本轮不改进料类型、算法、完成 CAS、重试或取消链。
+
+Device 判空仅确认 onStream 的 optional 有值，不保证输入已通过协议和内容校验；型号 onFeed/assemble 仍负责决定是否接收这一口输入。
 
 ## 2026-11-17：Collector 启动与撤单命令的所有权（用户定）
 

@@ -1,3 +1,14 @@
+## 2026-11-17：锁名称借用与进料说明（用户定）
+
+DeviceLock::holder 改为 const & 读取，const && 重载删除；名称引用不保活令牌，调用方须保证令牌在引用使用期间存活。DeviceBase 的 optional<std::string> 按值返回保持。纠正 feed/onFeed 及测试注释：Device 只确认 onStream 提供了输入，协议与内容校验仍归型号。RxTime、运行、重试及取消函数体未改。
+
+- DeviceCore Windows/MSVC Release 增量构建、公开头独立编译及 CTest 2/2（0.03 秒）通过。新增编译期断言分别检查普通/const 左值可调用、普通/const 右值不可调用、返回 const std::string& 及 noexcept；保留现有进料冻结、锁名与协程取消测试。
+- 主程序原 build Release 增量构建通过，原启动入口指向的可执行文件已重新链接。两份构建日志未出现编译或链接警告、错误。
+- 16 项 CMake 配置的 qmllint 全部退出 0；46 条既有警告及完整输出与上一轮 collector-params 基线一致，没有新增诊断。
+- 8 秒离屏启动冒烟存活，stderr 与既有 37 字节字体提示完全一致；仅终止本次测试进程，不作为自然退出验证。
+
+证据：DeviceCore/build-batchspan/holder-borrow-{build,test}.log；本库 build/holder-borrow-build.log、build/holder-borrow-qmllint-direct.{log,json}、build/holder-borrow-smoke.{json,err,out}。使用原相邻源码覆盖，远端依赖锁未改；本轮未重跑主程序生命周期专项，未执行 Linux/ARM 或实物验证，仅本地提交，暂不推送。
+
 ## 2026-11-17：Collector 参数持有与声明来源约束（用户定）
 
 Collector 模板入口以 requires 禁止引用类型 ParamsT，参数继续由基类 const 成员按值持有。CollectorLike 在原 feed 声明来源检查旁补充 parameters 检查，正常继承与 using 保持可用；派生类另设同名 const、可写或静态成员均拒绝。只改变编译期约束，运行槽、进料、重试构造、完成与取消链的函数体未改；RxTime 三处别名保持并记入暂缓事项。
