@@ -1,3 +1,16 @@
+## 2026-11-18：DeviceCore 基础验锁与重复回调验证（用户定）
+
+DeviceCore 本地提交：`ddc75b7`。
+
+仅扩展 DeviceCore/tests/smoke.cpp 并同步 README。ProbeDevice 可控制连接谓词、记录锁阶段通知，库内直接验证离线拒绝空/非空令牌、在线空闲接受空令牌但不占用或通知、占用后拒绝空令牌及同名不同对象、重复取得原令牌不重复通知、错误归还不改变状态，以及离线后可归还原令牌和重复归还不通知。逐阶段核对完整阶段序列，保留空名称仍表示有效占用的验证。回调换装后连续两次触发同一新回调，清空后不再调用；原保活和释放验证保持。DeviceLock 补齐两种赋值禁令，具体 FeedProbe 在可构造、析构的前提下检查复制/移动构造及赋值四项禁令；纠正 parameters/feed 声明来源注释。
+
+- Windows/MSVC Release：DeviceCore 增量构建（含公开头目标），CTest 6/6（0.25 秒）通过。
+- 原生 Linux/GCC：核对 DeviceCoro.h、DeviceBase.h、RunBase.h 和 HandleBase.h 的 SHA256 与本机一致，仅同步 smoke.cpp；复用既有 Qt 6.11.2 环境增量构建，CTest 6/6（0.16 秒）通过。
+- Linux 隔离副本的十一项退化均被检出：逐项放开 DeviceLock 两种赋值及 Collector 四种复制/移动操作，六项均在对应 static_assert 编译失败；离线接纳令牌、按名称认锁、重复取得时重发通知、离线拒绝归还、回调只触发一次，分别以退出码 17、20、20、23、25 被检出。隔离头文件在 finally 中按原字节恢复，正常验证目录及本地生产源码未修改。
+- 主程序原 build Release 增量构建及 8 秒离屏冒烟通过，原启动入口保持；stderr 与既有 37 字节字体提示完全一致，无新增诊断。只终止本次测试进程，不作为自然退出验证。两端正常测试构建及主程序构建日志无编译/链接警告或错误。
+
+证据：DeviceCore/build-batchspan/smoke-lock-contract-{build,test,linux-build,linux-test,negative}.log、smoke-lock-contract-negative.py；隔离副本 ArchHFNL:~/devicecore-ci-20261118/smoke-lock-contract-negative/；主程序 build/smoke-lock-contract-build.log、smoke-lock-contract-smoke.{ps1,json,err,out}。git diff --check 通过。生产逻辑、CMake/CI、Linux 系统依赖和之前暂缓项均未改；本地源码覆盖保持，固定提交留到发布前配套更新。未重跑 qmllint、主程序完整生命周期专项、ARM 或实物验证；仅本地提交，暂不推送。
+
 ## 2026-11-18：DeviceCore 基础接口与编译期契约验证（用户定）
 
 DeviceCore 本地提交：`ad09daf`。
