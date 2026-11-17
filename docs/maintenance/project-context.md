@@ -552,9 +552,9 @@ QuickChartItem 只做 double 比例运算。刻度、界、全跨度和悬停解
 
 铭辰 panSpeed/tiltSpeed 仅由 McztModule 保存，controlParameters 交范围、步距和初值；控件提交检查模块 isLocked，拒绝时回读原值。手动定位由 GimbalSection 调用 issueGoTo(pan, tilt, settings.moveParameters())，扇扫/循环只交所用轴的速度。TaskRunSection 和任务 QML 入口在启动时读取所选官邸 moveParameters()，随后只传值；C++ start 将 map 转为含可选两轴速度的 GMBMoveParameters，三个 run 协程按值持有，collectorFor(target, hold, parameters) 转给型号工厂。空参数用于定位协议不带速度的型号；铭辰必须收齐速度，有限值校验、0.1°/s 量化及各轴范围钳制留在 C++，再编码进 Collector 的只读启动指令。循环/重试复用该指令，不回查 QML；后端不缓存第二份速度。虚拟云台速度随后按下段迁移；锁、独立协程编排及消费链保持。
 
-虚拟云台底层由 HandleCore 可选 Lidar::SimGimbal 提供：Handle、内部协议与纯两轴运动模型不再依赖应用 PanTiltModel/QML，模块入口负责通用数值和报文检查；虚拟采集执行机制也由 Lidar::SimCard 提供，LiDAR 合成器留应用。具体契约见 [Handle 依赖](handle-dependency.md)。
+虚拟转台的 Handle、内部协议与纯两轴运动模型归 SimGimbalDevice 的轻量 Lidar::SimGimbal 目标，不依赖设备族 PanTiltModel/QML，入口负责通用数值和报文检查；虚拟卡执行机制归 SimCardDevice。具体契约见 [Handle 依赖](handle-dependency.md)。
 
-虚拟云台 panSpeed/tiltSpeed 仅由 SimGimbalModule 持有，controlParameters 按值交默认 30/20 °/s、0.1 °/s 步距和 120 °/s 上限。连接区调用 open(panSpeed, tiltSpeed)，控制区未连接时只改 QML，已连接时调用 setSpeeds(panSpeed, tiltSpeed)；占用或发送失败保留旧值，成功设置日志归 QML。两个 C++ 入口共用有限值检查、钳制和量化，不缓存界面状态。SimGimbalParams.limits 只作出生初值；速度命令在 Handle 工作线程更新 GimbalMotion.limits_，每拍按限速与实际间隔推进。连接异步完成时，模块从最新 QML 设置再提交一次两轴限速，覆盖启动期间编辑；失败关闭连接，不维护额外同步状态。Handle 首连通知放到连接登记之后，且仍只发一次；普通调速不修改 Handle 的连接快照，速度仍不参与连接相等比较，重复连接不会重置电机。setSpeeds 返回的是排队提交结果，并非电机执行确认。定位、任务和 Collector 不带虚拟电机速度，运行时不回读 QML，任务占用拒改保持。
+虚拟转台 panSpeed/tiltSpeed 草稿由 SimGimbalModule（精简页为 SimGimbalSimOnlyModule）持有，controlParameters 提供默认 30/20 °/s、0.1 °/s 步距和 120 °/s 上限。编辑只修改草稿，即使在线或被占用也不发令，不改变当前运动。手动定位显式传入目标和两轴速度；任务使用任务页自己的启动快照。paramsFor 拒绝缺失或非有限速度，按原范围钳制、量化后写入 GMBParameters::speeds，Collector 将目标和速度编码成一条 GoTo，重试复用本次请求。Device 仍负责发令验锁，Handle 在一个工作线程事件中更新电机限速和目标；返回成功仅表示提交，不是到位确认。open() 只连接并启动回报，SimGimbalParams 仅保存起点与周期；不再有 setSpeeds、单独调速命令或连接后补发，重复连接仍不重置电机。
 
 QML 命令入口使用动作名：视强、虚拟云台和虚拟卡统一 open/close，末端 Qt 槽显式调用模板父层。虚拟卡 open 直接完成所选云台和采样参数的组装，setMount 在已连接时共用该入口，不再另包连接函数。四台网口的 open 只收网卡下标，在 C++ 按型号常量构造 PcapParams；close 直接断开，无连接请求信号中转。视强使用 storePreset/recallPreset、enableSelfCheck/disableSelfCheck、enableAngleRealtime/setAngleQueryMode、queryPan/queryTilt 和八个 move 方向命令；铭辰使用 scanPan/rotatePan/scanTilt。onStream/onConsume 以回调接入，decodeStream 型号虚接口保持，协议成帧、校验和成功/失败日志职责不变。
 
@@ -620,7 +620,7 @@ UI/Page 中的 LogSection 是公共页唯一日志历史持有者，收到消息
 - 累积是求和，N 帧信号/噪声底按 N 增长，相对噪声按 1/√N 下降，最终受 16 位计数上限限制。长时间累积饱和是预期现象，不自动归为算法错误。
 - 当前“真实累积”在到点时回看场景史：按每张场景覆盖时长折算帧数，分别合成并逐频点相加，最后统一饱和；各片不能先独立 16 位截断。它不是句柄阻塞循环采样，也不是逐激光脉冲模拟。
 - 指向与风场都按历史前值保持，在任一变化点分段；帧数累计后取整，不把高频角度回报间的短片段分别舍成零。相同指向合并。随机噪声源住连接，最新场景种子变化时重置。
-- 虚拟云台两轴各按限速匀速走圆周短程，到点停；没有梯形加减速。目标命令与速度命令分开，停机清目标。自有 POD 线协议保持与真实句柄相同的收发形态，不伪装厂家报文。
+- 虚拟云台两轴各按限速匀速走圆周短程，到点停；没有梯形加减速。每条 GoTo 同时携带目标与两轴限速，停机清目标。自有 POD 线协议保持与真实句柄相同的收发形态，不伪装厂家报文。
 
 虚拟源每秒按当前竖直门距网格生成一帧：450 层、60～27000 m，层间查询按 ENU 分量插值，覆盖高度外取端值。历史与真值图持有同一个只读帧及层数组；图保留 1 h 设计窗的历史份额，源保留最大累积窗加边界余量，两个环的容量各司其职，不复制帧内容。源的 SceneSlot 用 VerticalWindProfileHistory 定长环，探测器/折减/种子按值放在对应槽，时间直接取帧的 RxTime。固定累积窗、角度和风场历史共用 RxTime，不把 steady_clock 的纪元直接当成到料时间；单调钟仍只负责风场演化和计时。若历史不覆盖窗口起点或顺序无效，本次不产帧。界面延迟不会把查询窗口滑到回调执行时刻。
 

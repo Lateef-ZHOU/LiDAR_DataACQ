@@ -1,3 +1,15 @@
+## 2026-11-17：虚拟转台速度随定位提交（用户定）
+
+速度编辑只更新 QML 草稿，不因在线或占用状态立即下发。手动定位带入设备页速度，任务沿用各自的启动快照；paramsFor 规范化并保存两轴速度，Collector 的 GoTo 一并携带目标与限速，最终经过 Device 验锁。删除 setSpeeds、单独 SetSpeed 命令和连接后补发；open() 只连接，运动模型、取消、重连与关闭链保持。
+
+- Windows/MSVC Release：SimGimbalDevice 完整官邸与公开头编译通过，CTest 3/3（1.62 秒）。两种真实 QML 页面均验证离线编辑、连接不移动、运动中持锁编辑只改草稿、手动定位被锁拒绝、释放后下一次定位采用新速度，以及关闭重开清除旧运动。还覆盖速度缺失/非有限拒绝、范围与量化、目标和速度同帧、按原请求参数重建重试 Collector 时字节不变；Handle 拒绝旧调速编号与非法字段，原运动模型验证继续通过。
+- 主程序原 build Release 增量构建通过，原启动入口已重新链接；生命周期探针及三个任务编排 CTest 8/8（90.96 秒）。测试连接改用无参 open，序列测试显式提交原先的 30/20 °/s 速度，不再依赖连接初值。最终构建日志无 C++ 编译或链接警告、错误。
+- 16 项 CMake 配置的 qmllint 全部退出 0，46 条既有诊断与 holder-string 基线一致（忽略代码移动导致的行号变化）。8 秒离屏启动冒烟存活，stderr 仍为既有 37 字节字体提示；只终止本次测试进程。
+
+验证过程：新增测试初稿引用了已删除的 makeSelf，编译失败；改为与现有重试相同的参数构造入口后重新构建并通过上述测试，未恢复旧兼容接口。
+
+证据：SimGimbalDevice/build-params/gimbal-speed-draft-{build,test}.log（首次失败保留为 gimbal-speed-draft-build-first.log）；本库 build/gimbal-speed-draft-build.log、build/virtual-lifecycle/gimbal-speed-draft-{build,test}.log、build/gimbal-speed-draft-qmllint-direct.{log,json}、build/gimbal-speed-draft-smoke.{json,err,out}。沿用相邻本地源码覆盖，不更新远端依赖锁；未运行 Linux/ARM 或实物验证，未更新独立 simonly 交付，仅本地提交，不推送。
+
 ## 2026-11-17：占用者名称改为标准字符串（用户定）
 
 DeviceBase::holder 返回 std::optional<std::string>，DeviceLock 的唯一名称和 LockRequest 统一为 UTF-8 标准字符串，删除 RunBase/DeviceCoro 对 QString 的直接依赖。既有 qmlHolder 在 Qt 属性边界转为 QString/QVariant；TaskBase 仅在构造锁请求时转换现有任务显示名，DAQ 测试采集直接传标准字符串，虚拟卡日志删除 toStdString。锁身份、通知、重试、取消、发送及关闭链保持，不新增状态或转发。
