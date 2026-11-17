@@ -220,14 +220,14 @@ private:
 };
 
 // 探针请求：只带本次的停机命令表。
-struct ProbeRequest { QList<QByteArray> stopCommands; };
+struct ProbeRequest { std::vector<std::vector<unsigned char>> stopCommands; };
 class ProbeCollector final : public Collector<QByteArray, ProbeRequest>
 {
 public:
     explicit ProbeCollector(const ProbeRequest &request = {}) : Collector(request) {}
     bool settled() const override { return false; }
-    QList<QByteArray> buildStart() const override { return {}; }
-    QList<QByteArray> buildStop() const override { return parameters.stopCommands; }
+    std::vector<std::vector<unsigned char>> buildStart() const override { return {}; }
+    std::vector<std::vector<unsigned char>> buildStop() const override { return parameters.stopCommands; }
     int timeoutMs() const override { return 0; }
 private:
     void onFeed(const QByteArray &, RxTime) override {}
@@ -246,7 +246,7 @@ Q_SIGNALS:
 private:
     std::optional<QByteArray> onStream(const QByteArray &raw, RxTime at) override { return stream_(raw, at); }
     void PreDestruction() noexcept final { Device::PreDestruction(); }
-    QList<QByteArray> stopCommands() const override { return {}; } // 探针型号无独立停机命令
+    std::vector<std::vector<unsigned char>> stopCommands() const override { return {}; } // 探针型号无独立停机命令
     const Stream stream_;
 };
 static_assert(std::derived_from<ProbeCore, ProbeHandle>);
@@ -659,8 +659,8 @@ class RoutingCollector final : public TypedDAQCollector<DAQChannel<RoutingChanne
 public:
     explicit RoutingCollector(const DAQParameters &parameters) : TypedDAQCollector(parameters) {}
     const QByteArray &constFrame() const { return buf_; }
-    QList<QByteArray> buildStart() const override { return {QByteArray("start")}; }
-    QList<QByteArray> buildStop() const override { return {QByteArray("stop")}; }
+    std::vector<std::vector<unsigned char>> buildStart() const override { return {{'s', 't', 'a', 'r', 't'}}; }
+    std::vector<std::vector<unsigned char>> buildStop() const override { return {{'s', 't', 'o', 'p'}}; }
     int timeoutMs() const override { return NoWatchdogMs; } // 测试型号常量：不设看门狗
 private:
     // 每包即一整帧；机制专项只审计完成次序，最小的一路通道（一门 × 四频点）即可判齐。
@@ -680,7 +680,7 @@ Q_DECLARE_METATYPE(std::shared_ptr<const RoutingCollector>)
 struct InheritedFeed : TypedDAQCollector<DAQChannel<RoutingChannelSpec>>
 {
     explicit InheritedFeed(const DAQParameters &);
-    QList<QByteArray> buildStart() const override;
+    std::vector<std::vector<unsigned char>> buildStart() const override;
     int timeoutMs() const override;
 private:
     std::optional<Frame> assemble(QByteArrayView, RxTime) override;
@@ -744,7 +744,7 @@ public:
         if (accumSec < 0) return std::nullopt;
         return DAQParameters(*this, accumSec, std::move(pose), std::move(saveRoot), std::move(sessionDir), sync);
     }
-    QList<QByteArray> stopCommands() const override { return {}; } // 探针型号无独立停机命令
+    std::vector<std::vector<unsigned char>> stopCommands() const override { return {}; } // 探针型号无独立停机命令
 Q_SIGNALS:
     void submitted(const std::shared_ptr<const RoutingCollector> &frame);
     void lockChanged(HandleCore::ResourcePhase) override;
@@ -788,8 +788,8 @@ public:
     explicit TimedCollector(const TimedRequest &request) : Collector(request) {}
     bool settled() const override { return frame_.has_value(); }
     const QByteArray &constFrame() const { return *frame_; }
-    QList<QByteArray> buildStart() const override { return {QByteArray("start")}; }
-    QList<QByteArray> buildStop() const override { return {QByteArray("stop")}; }
+    std::vector<std::vector<unsigned char>> buildStart() const override { return {{'s', 't', 'a', 'r', 't'}}; }
+    std::vector<std::vector<unsigned char>> buildStop() const override { return {{'s', 't', 'o', 'p'}}; }
     int timeoutMs() const override { return parameters.timeoutMs; }
 private:
     void onFeed(const QByteArray &item, RxTime) override
@@ -819,7 +819,7 @@ private:
         Device::PreDestruction();
     }
     std::optional<QByteArray> onStream(const QByteArray &raw, RxTime) override { return raw; }
-    QList<QByteArray> stopCommands() const override { return {}; } // 探针型号无独立停机命令
+    std::vector<std::vector<unsigned char>> stopCommands() const override { return {}; } // 探针型号无独立停机命令
     void onConsume(const std::shared_ptr<const TimedCollector> &frame) override
     {
         require(QThread::currentThread() == QCoreApplication::instance()->thread(), "consume left the GUI thread");
@@ -1565,7 +1565,7 @@ void teardownSendFailures()
         require(device->device().open(ProbeParams{state}) && spinUntil([&] { return device->device().isOpen(); }), "teardown probe open failed");
         int canceled = 0;
         const auto done = [&](auto frame) { require(!frame, "failed stop returned a completed frame"); ++canceled; };
-        const ProbeRequest request{{"stop"}};
+        const ProbeRequest request{{{'s', 't', 'o', 'p'}}};
         require(device->device().start(request, done, {}), "teardown probe start failed");
         logs.clear();
         if (mode == 0) state->sendSucceeds = false;
@@ -2091,7 +2091,7 @@ class SnapshotGimbal final : public GMBDevice<ProbeHandle, McztCollector>
 public:
     SnapshotGimbal() : GMBDevice("SnapshotGimbal", {}, nullptr) {}
     bool withinTravel(double pan, double tilt) const override { return builder_.withinTravel(pan, tilt); }
-    mutable QList<QByteArray> orders;
+    mutable std::vector<std::vector<unsigned char>> orders;
     mutable QList<std::chrono::milliseconds> holds;
     ~SnapshotGimbal() override { PreDestruction(); }
     bool hasSlipRing() const noexcept override { return true; }
@@ -2114,16 +2114,16 @@ public:
     {
         if (const auto result = mcztCollector(builder_, target, hold, speeds))
         {
-            orders.append(result->buildStart().front());
+            orders.push_back(result->buildStart().front());
             holds.append(hold);
         }
         return builder_.paramsFor(target, hold, speeds);
     }
 };
 
-bool hasSpeedCodes(const QByteArray &packet, quint16 pan, quint16 tilt)
+bool hasSpeedCodes(const std::vector<unsigned char> &packet, quint16 pan, quint16 tilt)
 {
-    const auto *bytes = reinterpret_cast<const quint8 *>(packet.constData());
+    const auto *bytes = packet.data();
     return packet.size() == McztVocab::DownSize
         && qFromBigEndian<quint16>(bytes + McztVocab::DownPanSpeedOff) == pan
         && qFromBigEndian<quint16>(bytes + McztVocab::DownTiltSpeedOff) == tilt;
@@ -2166,7 +2166,7 @@ void taskMotionSnapshot()
             "snapshot task did not start");
     hold = 5;
     panSpeed = 31.0; tiltSpeed = 1.8;
-    require(gimbal.orders.size() == task.beamCount()
+    require(gimbal.orders.size() == static_cast<std::size_t>(task.beamCount())
             && std::ranges::all_of(gimbal.holds, [](auto value) { return value == std::chrono::seconds(3); })
             && std::ranges::all_of(gimbal.orders, [](const auto &p) { return hasSpeedCodes(p, 123, 12); }),
             "task did not forward a single launch snapshot to every collector");

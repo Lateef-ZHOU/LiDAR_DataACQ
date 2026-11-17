@@ -1,3 +1,9 @@
+## 2026-11-17：Collector 命令集合与发送类型统一（用户定）
+
+Collector::buildStart/buildStop、型号 stopCommands 及 GMB 命令集合工厂按值返回 std::vector<std::vector<unsigned char>>。Device 启动、重试、撤单保留局部集合并直接交给 Handle 同步发送，不再构造 Qt 到 vector 的第二份批次。GMB 原有不可变命令缓存保留，值返回复制缓存；不将本次类型统一描述成全链零复制。底层单条编码器暂仍使用 QByteArray 时，在型号集合工厂出口转换，官邸不再重复转换同一批次。
+
+命令字节、顺序、失败短路、空批次、验锁、看门狗先发后启停及取消行为保持；异步队列仍在入队时取得所有权，不新增包装或成员状态。下方同日旧条目中的 Collector 暂缓范围由本条更新；其他待办不动。
+
 ## 2026-11-17：Device 验锁发送集合（用户定）
 
 Device::send 接受 const std::vector<std::vector<unsigned char>>&，验锁通过后直接调用 HandleT::send(commands)，不再接收或转换 Qt 命令表。调用方对同步调用期间的字节寿命负责，异步入队取得所有权仍归 Handle。现有 Qt 协议工厂在官邸调用边界适配，不另抽包装或存缓存；Collector 启动/重试和撤单的命令接口及转换暂时保留。验锁、日志、发送顺序、首败短路、空批次、重连与关闭行为保持。

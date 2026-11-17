@@ -1,3 +1,17 @@
+## 2026-11-17：Collector 命令集合统一为 vector（用户定）
+
+Collector::buildStart/buildStop、型号 stopCommands、GMB 标签与集合工厂统一按值返回 std::vector<std::vector<unsigned char>>。Device::launch/teardown 直接同步发送返回集合，删除剩余两处 Qt 批次转换；铭辰、亚安及仿真转台删除上一轮官邸中的集合转换。单条 Qt 编码器保持，必要的转换只在型号集合工厂出口进行。GMB 原不可变缓存保留，构造时移动、值返回复制；新增验证确认调用方修改返回字节不影响缓存。看门狗先发后启停、重试、取消、发送顺序和空批次保持，没有新状态或包装层。
+
+- Windows/MSVC Release：DeviceCore 公开头与 CTest 2/2（0.02 秒）、FamilyCore 公开头与 CTest 15/15（6.65 秒）通过。
+- 七个型号独立 Release 构建与公开头编译通过：HfnlDevice 1/1（0.16 秒）、LidarQDevice 1/1（0.20 秒）、cdl5Device 3/3（2.75 秒）、SimCardDevice 4/4（7.66 秒）、McztDevice 1/1（0.13 秒）、SqafDevice 2/2（1.37 秒）、SimGimbalDevice 3/3（0.34 秒）。
+- 主程序原 build Release 增量构建通过，原启动入口已重新链接；完整生命周期 CTest 8/8（91.00 秒），涵盖启动、重试、替换、撤单、任务序列、锁及等待器交接。上述全部构建日志无 C++ 编译或链接警告、错误。
+- 按 CMake 配置的响应文件及工作目录执行全部 16 项 qmllint，均退出 0；46 条既有警告与上一轮逐条一致，没有新增诊断，不宣称全项目静态检查零警告。
+- 8 秒离屏冒烟存活，stderr 与既有 37 字节字体提示基线一致；只终止本次测试进程，不作为自然退出或实物测试。
+
+证据：DeviceCore/build-batchspan、FamilyCore/build-core 下 collector-vector-{build,test}.log；HfnlDevice/LidarQDevice 的 build-daq、cdl5Device 的 build-1109、SimCardDevice/McztDevice/SqafDevice/SimGimbalDevice 的 build-params 下 collector-vector-{configure,build,test}.log；本库 build/collector-vector-build.log、build/virtual-lifecycle/collector-vector-{build,test}.log、build/collector-vector-qmllint-direct.{log,json}、build/collector-vector-smoke.{json,err,out}。保留已标为历史原型的 tests/collector-data，当前行为由上述现行测试验证；不把旧原型当作通过项。
+
+沿用相邻本地源码覆盖，未更新远端依赖锁；其他 DeviceCore 待办继续暂缓。本轮未运行 Linux/ARM、板端更新或设备实测；仅本地提交，暂不推送、不发 Release。
+
 ## 2026-11-17：Device 验锁发送直接接收 vector（用户定）
 
 Device::send 改为 const std::vector<std::vector<unsigned char>>&，通过 canEngage 后直接调用 HandleT::send(commands)，删除此处批次分配和逐包转换。铭辰、亚安、仿真转台和国耀在现有 Qt 命令工厂出口适配；命令字节、原工厂和顺序不变，不增加兼容入口、转换包装或成员状态。Collector 的启动/重试、撤单接口和两处转换继续暂缓，其他两项 DeviceCore 待办未动。

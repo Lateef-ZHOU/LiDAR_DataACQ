@@ -175,12 +175,12 @@ inline void samplingShutdownAndStaleFrame()
         return input;
     };
     require(handle->open(params) && spinUntil([&] { return handle->isOpen(); }), "shutdown handle did not open");
-    require(handle->send(samplingSendBytes(active->buildStart().first())), "shutdown acquisition did not start");
+    require(handle->send(active->buildStart().front()), "shutdown acquisition did not start");
     require(spinUntil([&] { return entered.available() > 0; }), "worker did not reach delivery barrier");
     // 旧结果已经算好但尚未喂斗，主线程取消并开始新一轮；旧结果随后必须被新斗拒绝。
-    require(handle->send(samplingSendBytes(active->buildStop().first())), "in-flight cancel failed");
+    require(handle->send(active->buildStop().front()), "in-flight cancel failed");
     auto retry = std::make_shared<SimCardCollector>(active->parameters); receiving.store(retry);
-    require(handle->send(samplingSendBytes(retry->buildStart().first())), "in-flight retry failed");
+    require(handle->send(retry->buildStart().front()), "in-flight retry failed");
     std::jthread unblock([&] { QThread::msleep(60); release.release(); });
     QElapsedTimer elapsed; elapsed.start();
     handle.reset(); // 主线程不泵事件；后台仅用已持有输入，退出不需要 GUI 回复。

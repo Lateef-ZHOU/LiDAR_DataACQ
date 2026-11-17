@@ -1,3 +1,9 @@
+## 2026-11-17：Collector 启动与撤单命令的所有权（用户定）
+
+Collector::buildStart/buildStop、型号 stopCommands 和 GMB 集合工厂返回拥有字节的 std::vector<std::vector<unsigned char>>。Device 的 launch/teardown 保留局部集合，并直接以只读引用交 Handle 同步发送；返回后释放，异步队列自行持有字节。命令工厂中尚用 QByteArray 的单条协议编码器在集合出口完成转换。GMB 原命令缓存保持，按值返回会复制；没有新缓存或额外转发。
+
+启动/重试、取消、看门狗、命令顺序和首败短路不变。以下旧的嵌套 span / Qt 命令集合记录为当时方案；当前发送类型以本条及 onTX 的 vector 约定为准。
+
 ## 2026-11-17：收包裁决收紧（用户定）
 
 RXRuling 只保留 Decode（同步借用上传）和 Drop（基类无动作），删除无生产用户的 Reject 和基类排队实现。Pcap 在自己的 onRX 中构造拥有型 ARP 应答、捕获原连接并投递，学习与补发仍在所属线程完成；不复查当前连接或改发到新连接。对应的字节所有权、原连接保活和销毁取消测试保留。发送、重连和关闭链不变；AboutToRelease 在所属线程同步发出，先于本次关闭的停止请求与 connBreak，打开中或已失联时仍通知。下方带日期的通用 Reject 说明为历史。

@@ -4,9 +4,9 @@
 
 按用户指挥逐项改造 DeviceCore；下列尚未完成部分继续暂缓。
 
-1. 命令集合边界（部分完成）：Device::send 已改为 const vector<vector<unsigned char>>&，直接转交 Handle；四个直接调用型号在 Qt 命令工厂出口适配。Device 的启动/重试和撤单仍将 QList<QByteArray> 复制为 vector<vector<unsigned char>>。后续统一 Collector、型号命令工厂与 Handle 的产物类型，删除剩余边界转换；须同时考虑 GMB 已缓存命令的返回方式，避免机械替换后引入新的复制。不先抽转换包装或增加缓存。
+1. 命令集合边界（已完成，2026-11-17）：Collector::buildStart/buildStop、型号 stopCommands 和 GMB 集合工厂统一按值返回 vector<vector<unsigned char>>；Device::send、launch 和 teardown 直接交给 Handle，不再转换 Qt 命令表。GMB 保留既有不可变命令缓存，按用户指定的值返回接口复制该缓存，不宣称全链零复制。仍使用 QByteArray 的单条协议编码器在集合工厂出口转换，不新增兼容入口、转换包装或成员缓存。
 2. 多余声明与包含：Device<HandleT, CollectorT> 的默认析构声明及 DeviceBase.h 的 <functional> 可整理；Collector 与 AwaiterBase 的 protected 析构承担访问限制，应保留。本轮不删除。
-3. 旧说明：RunBase.h 仍描述局部 span 命令描述符；DeviceBase.h 末尾仍将 DeviceCoro.h 归入 FamilyCore；关闭通知说明写停机发送由 Handle 判定，但 teardown 实际仍先检查 isOpen。后续按实际行为纠正，不借注释整理改变关闭逻辑。
+3. 旧说明：DeviceBase.h 末尾仍将 DeviceCoro.h 归入 FamilyCore；关闭通知说明写停机发送由 Handle 判定，但 teardown 实际仍先检查 isOpen。后续按实际行为纠正，不借注释整理改变关闭逻辑。RunBase.h 的命令所有权说明已随集合返回类型迁移纠正。
 
 既有等待器合并、成功账本复制、异常诊断及手动运动替换重试的待办保持。
 
