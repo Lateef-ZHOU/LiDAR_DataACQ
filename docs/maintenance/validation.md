@@ -1,3 +1,19 @@
+## 2026-11-18：引用存储整理与关联工作树（用户定）
+
+reference-transaction 区分真实删除与 files 后端打包后的零散副本清理：只有旧值、锁定零散引用与已发布 packed-refs 同名同值，且 packed-refs.lock 不存在时，才按逻辑引用不变继续校验历史。真实分支删除仍拒绝，混合事务中任一删除失败会整体中止；不放松信任提交及状态转换提交保护。不确定的存储后端或并发持锁保守拒绝，不清锁、不改配置。
+
+该区分依据 [Git 2.56.0 files 后端](https://github.com/git/git/blob/v2.56.0/refs/files-backend.c) 的锁时序：引用整理先释放 packed 锁再清零散副本，真实删除在 prepared 阶段仍持 packed 锁。不是 Git 钩子提供了显式的整理标志；升级 Git 后须重跑整理允许/删除拒绝的成对验证。
+
+本机两个钩子每次用 git rev-parse --path-format=absolute --git-common-dir 定位唯一可信启动器，启动器仍检查调用工作树的 root、索引及工作区；不切换到公共目录，不向关联工作树另装副本。回归使用与实际安装相同的路径解析，覆盖含空格路径、两工作树索引隔离、关联工作树完整解冻/候选/再次冻结、提交改写保护，以及公共启动器缺失时拒绝提交。
+
+验证：Windows/Python 3.14.7、Git 2.56.0.windows.4 两库各 68/68（DeviceCore 145.272 秒，HandleCore 145.248 秒）；ArchHFNL 原生 Linux/Python 3.14.10、Git 2.56.0 两库各 68/68（46.329/46.517 秒）。实际执行 pack-refs、gc，并检查 gc 的诊断而非只看退出码；真实删除覆盖仅零散、仅打包及两份并存，分别验证 branch -D、update-ref -d 有/无旧值以及混合事务。Windows 批量引用事务输入使用原始 LF 字节，避免文本管道改成 CRLF。证据在两库 build-freeze-worktrees/windows-final.log、linux-final.log。
+
+复审核对：两库三个 Python 文件逐字一致；改动只在已授权治理/说明路径，生产源码、原构建/依赖、C++ 测试、CI 工作流、许可证和行尾配置无差异，git diff --check 通过。保留旧可信检查器审核本轮提交，新策略回放全过程后再显式更新本机可信安装；不自动晋升信任。仅验证冻结治理，未重新构建产品或运行产品冒烟，Linux 系统依赖、原暂缓项、GitHub 强制保护和仓库变量保持，不推送。
+
+再次冻结：DeviceCore 候选 `5e4590e39914316fd34369499bffbbae2cb226cc`，冻结/本机信任提交 `fac9954750196087642a9eec092b5ae77a132ad4`；HandleCore 候选 `f02d9899094894e32913ca60883948a2890eac20`，冻结/本机信任提交 `09a71bdccf744ae8bfa209199735f856edebf736`。旧可信入口保留至冻结记录提交完成，新策略从旧信任完整回放通过后，才显式更新公共目录内副本、两道钩子与本地 freeze.trustedRef。正常检查及提交模式均通过，两库工作区干净；没有修改生产代码或默认远端依赖固定值。
+
+安装后在 Windows 与 ArchHFNL 各自从上述真实提交克隆到临时目录，复制实际安装的钩子正文并从信任提交提取启动器。两库均通过：pack-refs/gc 正常且引用不丢；真实删除、信任提交 amend 被拒绝；含空格的关联工作树使用同一启动器，受保护修改被拒绝，skip-worktree 标记只影响对应工作树，两个工作树冻结检查均通过。Linux 通过本地 Git bundle 传递，不经 GitHub。安装验证日志为两库 build-freeze-worktrees/windows-install-validation.log、linux-install-validation.log；旧安装备份及新安装核对记录也留在该目录。
+
 ## 2026-11-18：受保护索引标记与实际提交检查（用户定）
 
 受保护已跟踪文件带 assume-unchanged 或 skip-worktree 时直接拒绝，报告路径与具体标记；内容未变和限定解冻也不例外，不自动清除。正常文档/测试源码例外保持，不改生产代码、既有暂缓项和 Linux 系统依赖。
