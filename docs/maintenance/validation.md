@@ -1,3 +1,14 @@
+## 2026-11-17：Collector 参数持有与声明来源约束（用户定）
+
+Collector 模板入口以 requires 禁止引用类型 ParamsT，参数继续由基类 const 成员按值持有。CollectorLike 在原 feed 声明来源检查旁补充 parameters 检查，正常继承与 using 保持可用；派生类另设同名 const、可写或静态成员均拒绝。只改变编译期约束，运行槽、进料、重试构造、完成与取消链的函数体未改；RxTime 三处别名保持并记入暂缓事项。
+
+- DeviceCore Windows/MSVC Release 独立增量构建、公开头编译及 CTest 2/2（0.03 秒）通过，无编译或链接警告、错误。新增断言覆盖值类型/const 值类型接受、左右值及 const 引用拒绝、正常继承/using 接受和同名成员拒绝；同时确认同名成员变体仍可按参数构造，拒绝原因是声明来源。
+- 同组编译期断言在无 Qt 包含及链接的独立编译中通过；对照使用改动前头文件，引用参数和同名成员的三条断言按预期失败，证明验证可以发现原约束缺口。
+- 主程序原 build Release 增量构建通过，原启动入口已重新链接；生命周期和任务编排 CTest 8/8（91.05 秒）通过，覆盖收集完成、重试、拒收、在线替换和取消链。构建日志无编译或链接警告、错误。
+- 16 项 CMake 配置的 qmllint 全部退出 0，46 条既有诊断与 constructor-parent 基线一致；8 秒离屏启动冒烟存活，stderr 与既有 37 字节字体提示相同，只终止本次测试进程。
+
+证据：DeviceCore/build-batchspan/collector-params-{build,test}.log、collector-params-contract/{current,previous}.log；本库 build/collector-params-build.log、build/virtual-lifecycle/collector-params-{build,test}.log、build/collector-params-qmllint-direct.{log,json}、build/collector-params-smoke.{json,err,out}。继续使用相邻本地源码覆盖，远端依赖锁未改；未执行 Linux/ARM 或实物验证，仅本地提交，不推送。
+
 ## 2026-11-17：设备父对象沿构造链传递（用户定）
 
 两个 Device 模板改为 HandleT(parent) 初始化传输基类，删除构造体内的 setParent。Handle 继承 QThread 构造函数；PcapHandle、SerialHandle、激光及亚安协议层接续继承，温控和虚拟采集卡在原初始化构造中显式传入 parent。由 QThread/QObject 在基类构造期间建立对象树，不新增父对象缓存或补接接口，原信号接线、验锁、收发、重连、预析构及同步等待链保持。

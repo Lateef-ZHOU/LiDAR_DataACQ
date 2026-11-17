@@ -191,7 +191,7 @@ GMBCollector 独持四个 private const 配置：容差、启动命令、停止�
 
 末端官邸经 GMBDevice / DAQDevice、FamilyDevice 继承 Device 与纯 C++ 的 GMBFamily / DAQFamily；Device 继承 Handle 和 DeviceBase，唯一 QObject 来自 Handle。onStream/onConsume 是虚函数；族对象不另持 Core，也没有 DAQ 处理线程。
 
-官邸 paramsFor 生成不可变请求，FamilyDevice::begin 交 Device::start 按参数构造 Collector，重试同样构造新实例。FamilyDevice 的模板入口检查 CollectorLike、Collector 的族归属及 Params 与 Request 的精确一致性，不延后到构造体检查。begin/stop 只在主线程调用，提交期间不泵事件；begin 的 true 仅表示接受，完成通知须排队到 await_suspend 返回后，stop 验锁通过后可同步交回空结果，验锁失败不撤单。
+官邸 paramsFor 生成不可变请求，FamilyDevice::begin 交 Device::start 按参数构造 Collector，重试同样构造新实例。Collector 的模板入口禁止引用类型 Params，按值持有 const parameters；CollectorLike 检查 feed 和 parameters 均声明于对应 Collector 基类，正常继承和 using 可用，派生类同名隐藏不可用。FamilyDevice 的模板入口继续检查 CollectorLike、Collector 的族归属及 Params 与 Request 的精确一致性，不延后到构造体检查。begin/stop 只在主线程调用，提交期间不泵事件；begin 的 true 仅表示接受，完成通知须排队到 await_suspend 返回后，stop 验锁通过后可同步交回空结果，验锁失败不撤单。
 
 DAQ 型号在 assemble 中凑帧并解析为通道元组，DAQChannel<Spec> 构造时在收包线程计算径向风/CNR；主线程消费时发信号、提交独立线程保存、维护四束环并反演风廓线。收包计算耗时计入看门狗，待验证事项见待办。
 

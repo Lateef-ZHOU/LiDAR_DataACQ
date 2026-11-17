@@ -1,5 +1,11 @@
 # 待办与停点
 
+## 暂缓：RxTime 声明归属（2026-11-17 用户定）
+
+- 意图：梳理跨库接收时刻类型的统一声明位置。
+- 现状：HandleBase.h、RunBase.h 和 ChartTypes.h 均将 RxTime 声明为 std::chrono::system_clock::time_point，当前类型一致，没有额外转换或存储。
+- 待定：是否集中声明以及放在哪个无 Qt 依赖的边界。本轮只收紧 Collector 参数约束，保留现有 RxTime 声明，不新增公共包装或头文件。
+
 ## 暂缓：DeviceCore 三项审查整理（2026-11-17 用户定）
 
 按用户指挥逐项改造 DeviceCore；下列尚未完成部分继续暂缓。
