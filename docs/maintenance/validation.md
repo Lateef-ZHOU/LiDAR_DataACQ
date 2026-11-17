@@ -1,3 +1,13 @@
+## 2026-11-17：连接观察口 noexcept 对齐（用户定）
+
+HandleCore 的 Handle::isOpen 补 noexcept，增加 const 对象调用的编译期断言，现行说明补清瞬时观察、不保活及不保证随后发送成功的边界。原子弱份额、连接发布/撤销、发送、重连和关闭实现不变。复查 isOpen 及下一项单包 send 未发现需要继续修改的实现问题；未修改 send。
+
+- Windows/MSVC Release：HandleCore 增量构建及 CTest 11/11（6.07 秒）通过，包含既有连接份额保留、关闭重开、TX 拥有字节和三种发送裁决验证。
+- 主程序原 build Release 增量构建通过，原启动入口已重新链接；库及主程序构建日志无编译或链接警告、错误。
+- 8 秒离屏冒烟存活，stderr 与既有 37 字节字体提示基线完全一致；只终止本次测试进程，不作为自然退出或实物验证。
+
+证据：HandleCore/build-virtual-all/isopen-noexcept-{build,test}.log；本库 build/isopen-noexcept-main-build.log、isopen-noexcept-smoke.{json,err,out}。沿用相邻源码覆盖，远端固定提交不变；未重复 qmllint、Linux/ARM 或设备实测。HandleCore 本地提交 1ee9644；暂不推送、不发 Release。
+
 ## 2026-11-17：删除通用 Reject 回包裁决（用户定）
 
 HandleCore 删除无生产用户的 RXRuling::Reject、基类专属字节复制/排队分支和 QMetaObject 包含。核心与串口探针只删除对应测试，保留 Decode/Drop、三种 TX 裁决、发送失败短路、重连和关闭等有效用例；清理随之失去用户的串口并发写计数器，保留发送记录与其他测试使用的 writesStarted。PcapHandle 及其全部专项测试源码未改。ResourcePhase 总注释与既有关闭前同步通知契约一致，验证说明改为两种 RX、三种 TX；现行说明同步，带日期的历史记录保留。
