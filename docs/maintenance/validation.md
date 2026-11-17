@@ -1,3 +1,16 @@
+## 2026-11-18：DeviceCore 完成交付与进料撤单验证（用户定）
+
+仅扩展 DeviceCore/tests/device.cpp 并同步 README。通过 DispatchReturned 同步点等待完成消息已投递，期间不泵主线程事件，再分别关闭设备或直接析构。关闭但保留对象时验证先消费后通知各一次、结果继续由消费份额持有；直接析构时验证未交付的结果释放、没有业务回调，不增加退出排空。另将阻塞点放入测试 Collector::onFeed，确保 worker 已持有旧运行状态，撤单一次后再放行：旧斗即使判齐也不得取得完成权，结果在派发返回前释放，不消费、不重复通知。完整命令、事件顺序与回调次数均有断言。
+
+测试 Request 按需携带外部 Audit 和进料暂停选项，仅用于观察构造/析构及控制同步点，不持有 Collector 或连接资源。两种测试 Device 的 lockChanged 均显式拒绝 Acquired/Released 以外的阶段，不再将任意其他阶段记成释放。生产代码、运行/重试/取消链、CMake/CI、Linux 系统依赖、固定提交和之前暂缓项未改。
+
+- Windows/MSVC Release：DeviceCore 增量构建（含公开头目标），CTest 5/5（0.27 秒）通过。
+- 原生 Linux/GCC：核对三个 DeviceCore 生产头及 HandleBase.h 的 SHA256 与 Windows 一致，仅更新既有验证目录的测试源码；复用最小 Qt 6.11.2 环境增量构建，CTest 5/5（0.16 秒）通过。
+- Linux 独立副本中故意引入四项退化：关闭后丢弃排队完成结果、将完成 CAS 改为无条件摘槽、两种设备分别错误上报 AboutToRelease 锁阶段。四项均编译成功，并分别被完成交付、Collector 释放及两种锁阶段断言拒绝；隔离头文件在 finally 中恢复。正常验证目录及本地生产源码未修改。
+- 主程序原 build Release 增量构建通过。沿用既有离屏冒烟脚本的工作目录、字体目录及 stderr 设置，8 秒存活，stderr 与既有 37 字节字体提示完全一致，无新增输出；只终止本次探针进程，不作为自然退出验证。两端测试构建及主程序构建日志无编译/链接警告或错误。
+
+证据：DeviceCore/build-batchspan/device-completion-contract-{build,test,linux-build,linux-test,negative}.log；负例脚本 device-completion-negative.py 与 ArchHFNL:~/devicecore-ci-20261118/device-completion-negative/；主程序 build/device-completion-contract-build.log、device-completion-contract-smoke.{ps1,json,err,out}。git diff --check 通过。未重跑 qmllint、主程序完整生命周期专项、ARM 或实物验证；本地仍用配套源码覆盖，发布前再更新远端固定提交。仅本地提交，暂不推送。
+
 ## 2026-11-18：DeviceCore 模板资源与收包生命周期验证（用户定）
 
 仅扩展 DeviceCore 的 tests/device.cpp 并同步 README。连接参数持有外部 Audit，每次 connOpen 新建 Connection，记录只弱观察连接；在 Device 及其参数快照仍存活时检查关闭后弱引用失效、连接析构一次。两种模板均实际注入字节，验证 RxTime、RX Drop、收包线程；收集版本先经 onStream 拒收再正常完成，核对先消费后通知及所属线程。发令、促断、锁通知、完成和撤单均有线程断言，检查完整命令序列与回调次数，异锁停止不得夹带发送。
