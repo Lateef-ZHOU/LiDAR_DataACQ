@@ -1,3 +1,16 @@
+## 2026-11-18：DeviceCore 模板资源与收包生命周期验证（用户定）
+
+仅扩展 DeviceCore 的 tests/device.cpp 并同步 README。连接参数持有外部 Audit，每次 connOpen 新建 Connection，记录只弱观察连接；在 Device 及其参数快照仍存活时检查关闭后弱引用失效、连接析构一次。两种模板均实际注入字节，验证 RxTime、RX Drop、收包线程；收集版本先经 onStream 拒收再正常完成，核对先消费后通知及所属线程。发令、促断、锁通知、完成和撤单均有线程断言，检查完整命令序列与回调次数，异锁停止不得夹带发送。
+
+两种模板分别运行显式关闭/直接析构的在途用例：条件变量确认派生层回调已进入，辅助线程等到 connBreak 后继续扣住回调 30 ms，关闭/析构提前返回即失败，随后放行。检查收尾发送及撤单、释锁、促断、回调返回、收包循环退出、连接析构和关闭返回的完整顺序；重复关闭及析构后的排队旧通知不得重复发令、撤单或消费。未改变生产运行、重试、取消或退出行为。
+
+- Windows/MSVC Release：DeviceCore 增量构建（含公开头目标）及 CTest 5/5（0.26 秒）通过。
+- 原生 Linux/GCC：两端三个 DeviceCore 生产头和 HandleBase.h 的 SHA256 相同，仅更新既有隔离验证目录的测试源码；沿用最小 Qt 6.11.2 安装增量构建，CTest 5/5（0.15 秒）通过。两端及主程序正式构建日志均无编译/链接警告或错误。
+- Linux 的另一个隔离副本中故意引入三项退化：保留连接份额、把消费回调改为 DirectConnection、把 AboutToRelease 移到 connBreak 后。三项均编译成功，并分别在资源释放、所属线程、关闭顺序断言处失败；隔离源码随后恢复，未改写生产头文件或正常验证目录。
+- 主程序原 build Release 增量构建通过。最终按原冒烟脚本的工作目录、字体路径和强制 stderr 设置运行 8 秒，存活且 stderr 与既有 37 字节字体提示完全一致，无新增输出；仅终止本次测试进程，不作为自然退出验证。前两次自写探针分别遗漏强制 stderr、Windows 字体目录，产生空日志和额外字体目录提示；保留为 first/second 证据，不作为通过结果，未修改程序或基线。
+
+证据：DeviceCore/build-batchspan/device-lifecycle-contract-{build,test,linux-build,linux-test,negative}.log；负例脚本 device-lifecycle-negative.py，远端 ArchHFNL:~/devicecore-ci-20261118/device-contract-negative/；主程序 build/device-lifecycle-contract-build.log、device-lifecycle-contract-smoke.{ps1,json,err,out} 及 smoke-first/smoke-second 记录。git diff --check 通过。本轮未重跑 qmllint、主程序完整生命周期专项、ARM 或实物验证；CMake/CI、Linux 系统依赖、固定提交及之前暂缓项未改，仍使用相邻源码覆盖，发布前再更新配套远端提交。仅本地提交，暂不推送。
+
 ## 2026-11-18：DeviceCore 现行说明与历史归档整理（用户定）
 
 DeviceCore README 将现行接口、依赖、构建、接入及许可说明置前，补清有/无 Collector 两个 Device 模板的职责和发送入口；完成帧的保证限定于设备存活且主线程继续处理排队调用，退出仍允许丢弃尚未执行的消费，不新增排空。带日期的阶段记录及旧验证集中至历史区，保留原日期、接口名称、提交号和验证口径，未标日期的记录不补猜日期。THIRD_PARTY_NOTICES 删除与本库无关的 OpenMP/Algorithm 条目。
