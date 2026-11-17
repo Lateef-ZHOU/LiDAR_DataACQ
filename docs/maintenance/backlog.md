@@ -1,5 +1,12 @@
 # 待办与停点
 
+## 待办：发布前更新 DeviceCore 配套固定依赖（2026-11-18 用户定）
+
+- 意图：发布的 DeviceCore 与其默认拉取的 HandleCore 接口一致，独立接入不依赖本机源码覆盖。
+- 现状：DeviceCore 当前使用 vector/span 收发接口及父对象构造链，但 cmake/Dependencies.cmake 仍固定 HandleCore 7ad9b380fe8d58cdb00a97107e06a96f6f4ba9b0；该版本保留 QByteArray 接口。用该旧头实例化当前 Device 模板已复现 C3609（onData 的 final 与基类虚函数签名不匹配），配套本地新版头通过。当前本地构建通过 FETCHCONTENT_SOURCE_DIR_LIDAR_HANDLE_CORE 使用相邻新版源码。
+- 待定：发布时选择经过验证且已推送的配套提交，按依赖顺序更新各消费方的固定版本；本轮只统一 FetchContent 名称与覆盖参数，不提前更改固定提交。
+- 验收：取消本地源码覆盖，从干净目录拉取和构建；编译实际 Device 模板实例，验证 HandleCore/DeviceCore 两种加载顺序，并执行既有库测试及主程序冒烟。
+
 ## 暂缓：RxTime 声明归属（2026-11-17 用户定）
 
 - 意图：梳理跨库接收时刻类型的统一声明位置。

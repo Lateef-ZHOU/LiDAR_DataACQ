@@ -1,3 +1,9 @@
+## 2026-11-18：HandleCore 依赖内容名统一（用户定）
+
+DeviceCore、FamilyCore 与主程序统一使用 FetchContent 内容名 lidar_handle_core；本地源码覆盖键为 FETCHCONTENT_SOURCE_DIR_LIDAR_HANDLE_CORE。宿主可先声明指定版本，再按任一顺序加载 HandleCore/DeviceCore；同名依赖只准备一次，已有 Lidar::HandleCore 目标直接复用。DeviceCore 原构建目录清除旧 LIDAR_HANDLECORE 覆盖键，主程序继续沿用原有正确参数，不加双名兼容。
+
+固定提交仍保持现值；当前 DeviceCore 需要新版 HandleCore 的 vector/span 及父对象构造接口，发布前配套更新与无源码覆盖验证已单独列入待办。运行、重试、取消逻辑及之前暂缓项不变，暂不推送。
+
 ## 2026-11-18：Device 空令牌与看门狗说明（用户定）
 
 tryLock 收到空令牌时仍先经过 canEngage；只有设备已连接且锁槽为空，才返回 true 且不落槽、不发通知。离线或已被占用仍返回 false。

@@ -1,3 +1,14 @@
+## 2026-11-18：HandleCore 依赖内容名统一（用户定）
+
+DeviceCore 的 FetchContent 声明与加载统一使用 lidar_handle_core，与 FamilyCore 和主程序一致；本地覆盖统一为 FETCHCONTENT_SOURCE_DIR_LIDAR_HANDLE_CORE。原 build-batchspan 缓存已清除旧 FETCHCONTENT_SOURCE_DIR_LIDAR_HANDLECORE，主程序原 build 沿用已有正确参数。固定提交未改，发布前配套更新及取消源码覆盖后的远端构建验证已列入待办；之前暂缓项、运行、重试及取消实现保持。
+
+- 在两个干净的临时消费方构建目录分别验证先加载 HandleCore、先加载 DeviceCore：配置及实际 Device 模板实例编译均通过。两条路径均使用同一份 HandleCore，保留宿主先声明的构建目录，正确使用新源码覆盖参数；未向消费方注入库测试目标或 BUILD_TESTING。
+- DeviceCore Windows/MSVC Release 增量构建、公开头独立编译及 CTest 4/4（0.03 秒）通过，无编译或链接警告、错误。
+- 主程序原 build Release 增量构建通过，原启动入口的可执行文件已重新链接，无编译或链接警告、错误。重新配置时仍有既有 Qt6TaskTree/Qt6QmlAssetDownloaderPrivate 缺失警告及 WrapVulkanHeaders 缺失提示，与 axes-cleanup 构建日志一致。
+- 8 秒离屏冒烟存活，stderr 与 awaiter-request 的 37 字节字体提示完全一致，无新增输出；仅终止本次测试进程，不作为自然退出验证。
+
+证据：DeviceCore/build-batchspan/handle-content-name-{configure,build,test}.log、handle-content-name-order/{ON,OFF}-{configure,build}.log；本库 build/handle-content-name-build.log、handle-content-name-smoke.{json,err,out}。加载顺序探针只放在忽略的构建目录。git diff --check 通过；本轮未重跑 qmllint、完整生命周期专项、Linux/ARM 或实物验证，未将本地覆盖验证视为远端固定版本兼容。仅本地提交，暂不推送。
+
 ## 2026-11-18：Device 空令牌与看门狗注释收尾（用户定）
 
 纠正 DeviceBase.h 两处注释：空令牌成功须已连接且锁槽为空；非正时限不设看门狗，但尝试仍可自然完成或被取消。同步 DeviceCore README 与技术说明，不改运行、重试和取消实现，之前三项待办保持。
