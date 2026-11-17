@@ -1,3 +1,11 @@
+## 2026-11-18：DeviceCore 两份 CMakeLists 工作区换行收尾（用户定）
+
+DeviceCore 本地提交：`b2b76aa`；提交内容只有 README。
+
+仅将 DeviceCore 根目录与 tests/CMakeLists.txt 的现存工作区 CRLF 恢复为 LF，分别移除 22、39 个行尾 CR；已有属性规则保持，不做全仓规范化。两份文件的未过滤 Git 对象摘要与原索引一致，构建脚本没有内容差异。git check-attr 确认 text/eol=lf，git ls-files --eol 确认索引和工作区均为 LF；已跟踪文件前后原始 SHA256 对比仅命中两份 CMakeLists.txt 与 README，git diff --check 通过。证据位于 DeviceCore/build-batchspan/cmakelists-eol-{before,normalization,scope}.json 和 cmakelists-eol-attributes.log。
+
+本轮仅验证换行规则、内容与差异，未重新构建或运行测试。生产逻辑、Linux 系统依赖及之前暂缓项保持，固定提交留到发布前更新；仅本地提交，暂不推送。
+
 ## 2026-11-18：DeviceCore 指定换行整理（用户定）
 
 DeviceCore 本地提交：`d63b334`；提交内容只有 .gitattributes 和 README。
