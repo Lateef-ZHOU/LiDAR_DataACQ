@@ -1,3 +1,13 @@
+## 2026-11-17：设备父对象沿构造链传递（用户定）
+
+两个 Device 模板改为 HandleT(parent) 初始化传输基类，删除构造体内的 setParent。Handle 继承 QThread 构造函数；PcapHandle、SerialHandle、激光及亚安协议层接续继承，温控和虚拟采集卡在原初始化构造中显式传入 parent。由 QThread/QObject 在基类构造期间建立对象树，不新增父对象缓存或补接接口，原信号接线、验锁、收发、重连、预析构及同步等待链保持。
+
+- Windows/MSVC Release：所有涉及库及主程序增量构建通过，原启动入口已重新链接；既有公开头独立编译随对应目标通过。最终构建日志无 C++ 编译或链接警告、错误。
+- 既有 CTest 共 55/55 通过：HandleCore 11/11（6.23 秒）、DeviceCore 2/2（0.02 秒）、FamilyCore 15/15（6.66 秒）、激光 9/9（18.83 秒）、温控 1/1（8.02 秒）、虚拟卡 4/4（7.54 秒）、亚安 2/2（1.22 秒）、虚拟转台 3/3（1.56 秒）、主程序生命周期与任务编排 8/8（89.36 秒）。复用真实 QML 后端父对象归属和页面销毁、设备关闭/重连及任务取消验证，未新增重复测试。
+- 16 项 CMake 配置的 qmllint 全部退出 0，46 条既有诊断与 mczt-speed-draft 基线一致（忽略行号）。8 秒离屏启动冒烟存活，stderr 与既有 37 字节字体提示完全相同，只终止本次测试进程。
+
+证据：各库既有构建目录中的 constructor-parent-{build,test}.log；本库 build/constructor-parent-build.log、build/virtual-lifecycle/constructor-parent-{build,test}.log、build/constructor-parent-qmllint-direct.{log,json}、build/constructor-parent-smoke.{json,err,out}。继续使用相邻本地源码覆盖，远端依赖锁未改；未运行 Linux/ARM 或实物验证，未更新板端，仅本地提交，不推送。
+
 ## 2026-11-17：铭辰速度编辑只改 QML 草稿（用户定）
 
 McztControl 删除水平、俯仰速度编辑时的 holder 判断及拒改日志，保留相同值跳过、草稿写入和设置日志。静态核对实际命令路径：手动定位经 GMBDevice::issueGoTo → Device::start，扇扫与循环经 McztDevice::issue → Device::send，均传空令牌并由 canEngage 验锁。未修改 C++ 发令、速度校验量化、任务快照或重试逻辑，不新增状态或接口。

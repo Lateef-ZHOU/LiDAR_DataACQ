@@ -236,7 +236,7 @@ RunAwaiter 成功汇总会复制设备引用、按值请求参数和只读 Colle
 
 ## 官邸分仓前的接口收尾（2026-10-26 用户定）
 
-- 每个具体后端保留 final，通过自身 `qmlAttachedProperties(owner)` 由 Qt 附加对象机制按页面创建并缓存。QML 官邸持有精确类型只读引用，QObject parent 为页面；没有中央工厂、全局设备名单或额外所有权缓存。设备页面仅借出只读 GMBFamily / DAQFamily 的 `family` 引用供接入，不要求使用者认识具体页面类型。
+- 每个具体后端保留 final，通过自身 `qmlAttachedProperties(owner)` 由 Qt 附加对象机制按页面创建并缓存。QML 官邸持有精确类型只读引用，parent 沿 Device → 具体 Handle → Handle → QThread/QObject 构造链传入，由基类构造建立与页面的父子关系，Device 不再调用 setParent；没有中央工厂、全局设备名单或额外所有权缓存。设备页面仅借出只读 GMBFamily / DAQFamily 的 `family` 引用供接入，不要求使用者认识具体页面类型。
 - 任务官邸独持累积时间、停稳、运动速度、世界角与保存设置，启动时固定快照，经族基 collectorFor 创建只读请求。任务不读取设备页设置、不计算所有卡的输入范围交集，也不在 C++ 缓存表单。参考任务输入为累积 1..3600 s、两轴任务速度 0.1..360 °/s（默认 10）；型号仍负责既有协议检查、量化或钳制，不携速度的定位协议不使用该参数。
 - TaskBase 登记族对象身份；撤单走锁/完成链，QObject 销毁通知移除登记，不保留设备页面映射；预览通过族的只读 withinTravel 与 mounting 查询，绝不创建 Collector。三个具体计划页、运行协程及本轮锁/取消/消费链保持独立。
 - TaskCore 的核心仍只需 Qt Core。AcqSaver 作为 DAQ 附加目标 Lidar::DAQSaving；TaskBase 作为 Lidar::TaskSupport；共用设置、运行控制、预览与族专用面板作为 Lidar::TaskUI。附加目标默认关闭，是可选参考实现，不要求其他任务官邸继承。保存路径、格式、独立线程与不排空策略保持。
