@@ -1,3 +1,13 @@
+## 2026-11-18：DeviceCore 指定换行整理（用户定）
+
+DeviceCore 本地提交：`d63b334`；提交内容只有 .gitattributes 和 README。
+
+DeviceCore 的 .gitattributes 补充 CMakeLists.txt text eol=lf，根目录和 tests 下的同名入口均命中；其余规则保持。只对 include/DeviceCoro.h、tests/coroutine.cpp、cmake/Dependencies.cmake 的工作区字节执行 CRLF → LF，分别删除 433、348、9 个行尾 CR。三份文件原索引均为 LF，恢复后的未过滤 Git 对象摘要与原索引一致，源码和固定提交没有差异。未执行 git add --renormalize 或全仓换行重写；README 同步规则和本次范围。
+
+验证 git check-attr 的根目录/子目录匹配结果、git ls-files --eol 的三份文件实际 LF 状态，以及逐文件原始字节摘要。已跟踪文件的前后 SHA256 对比只允许上述三份工作区文件、.gitattributes 和 README 变化；Git 内容差异仅为规则和说明，git diff --check 通过。证据位于 DeviceCore/build-batchspan/eol-{scope-before,normalization,verification}.json 和 eol-attributes.log。
+
+本轮不重新构建或运行测试，不沿用之前结果作为本轮验证。生产逻辑、Linux 系统依赖、固定提交和之前暂缓项保持；仅本地提交，暂不推送。
+
 ## 2026-11-18：DeviceCore 基础验锁与重复回调验证（用户定）
 
 DeviceCore 本地提交：`ddc75b7`。
