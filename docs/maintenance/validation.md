@@ -1,3 +1,14 @@
+## 2026-11-18：DeviceCore 批量请求复制次数验证（用户定）
+
+在 DeviceCore/tests/construction.cpp 新增批量请求用例，复用原两项名单和固定拒收端点。名单准备完成后记录 Payload::copies 基线，移动名单交给等待器，在构造完成、提交拒收、取得空结果及销毁后分别确认复制次数未增加；同时检查构造不发令、首项拒收后不再提交第二项，以及两项均沿原锁各撤单一次。tests/CMakeLists.txt 将 coroutine_batch_order 纳入既有验证入口、超时与 Qt Core 路径配置，README 同步现行覆盖。生产代码、成功结果账本复制、CI 工作流、Linux 系统依赖、固定提交及之前暂缓项未改。
+
+- Windows/MSVC Release：DeviceCore 增量构建（含公开头目标），CTest 6/6（0.33 秒）通过。
+- 原生 Linux/GCC：核对 DeviceCoro.h、DeviceBase.h、RunBase.h 和 HandleBase.h 的 SHA256 与本机一致，仅同步测试源码与测试登记；沿用既有 Qt 6.11.2 环境增量构建，CTest 6/6（0.16 秒）通过。
+- Linux 隔离副本分别制造批量构造复制名单、提交复制请求、取得拒收结果时复制请求、析构复制请求四项退化。均编译成功，并以退出码 1 被对应阶段的新断言检出；隔离头文件在 finally 中按原字节恢复，正常验证目录及本地生产源码不变。
+- 主程序原 build Release 增量构建及 8 秒离屏冒烟通过，原启动入口保持；stderr 与既有 37 字节字体提示完全一致，无新增诊断。只终止本次测试进程，不作为自然退出验证。两端测试构建及主程序构建日志无编译/链接警告或错误。
+
+证据：DeviceCore/build-batchspan/batch-copy-contract-{build,test,linux-build,linux-test,negative}.log、batch-copy-negative.py；隔离副本 ArchHFNL:~/devicecore-ci-20261118/batch-copy-negative/；主程序 build/batch-copy-contract-build.log、batch-copy-contract-smoke.{ps1,json,err,out}。git diff --check 通过。未重跑 qmllint、主程序完整生命周期专项、ARM 或实物验证；本地源码覆盖保持，固定提交留到发布前配套更新。仅本地提交，暂不推送。
+
 ## 2026-11-18：DeviceCore 等待器逐项构造故障验证（用户定）
 
 仅扩展 DeviceCore/tests/construction.cpp 并同步 README。分别成功构造单设备和批量等待器，测出当前实际分配次数，再逐个注入失败，不硬编码数量；本轮两端均为单设备 3 点、批量 2 点。每点先检查直接构造的 bad_alloc 传播、此前成功分配块的释放和锁份额恢复，再在实际协程内验证既有异常收尾、设备释锁以及零提交/零撤单；保留已完成协程时就检查资源释放，销毁后复查。测试内固定容量数组记录分配地址，不额外分配观察状态，容量不足明确失败；注入抛出前关闭，只继续观察资源释放。协程帧、设备锁和调用方批量名单在注入前准备。额外的末尾越界故障点验证成功构造后关闭注入，不误伤提交及回调分配。原独立 AllocationWait 夹具由完整等待器第一项失败覆盖。
