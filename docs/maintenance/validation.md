@@ -1,3 +1,9 @@
+## 2026-11-18：DeviceCore Linux 构建说明纠正（用户定）
+
+删除 DeviceCore README 中多余的 OpenMP 开发环境要求；DeviceCore 仅依赖 HandleCore 基础模块与 Qt Core，Linux 构建使用 GCC 开发环境。FamilyCore 的 OpenMP 依赖保持，不因本次说明整理改变。
+
+本轮只修改文档；差异检查确认代码、CMake 构建逻辑及固定提交未变，git diff --check 通过。未重新构建或运行测试，不沿用上一轮验证作为本轮结果。配套固定提交仍留到发布前更新，之前暂缓项不动；仅本地提交，暂不推送。
+
 ## 2026-11-18：HandleCore 依赖内容名统一（用户定）
 
 DeviceCore 的 FetchContent 声明与加载统一使用 lidar_handle_core，与 FamilyCore 和主程序一致；本地覆盖统一为 FETCHCONTENT_SOURCE_DIR_LIDAR_HANDLE_CORE。原 build-batchspan 缓存已清除旧 FETCHCONTENT_SOURCE_DIR_LIDAR_HANDLECORE，主程序原 build 沿用已有正确参数。固定提交未改，发布前配套更新及取消源码覆盖后的远端构建验证已列入待办；之前暂缓项、运行、重试及取消实现保持。
