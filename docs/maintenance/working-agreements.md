@@ -1,3 +1,7 @@
+## 2026-11-17：等待器构造边界（用户定）
+
+AwaiterBase 构造会分配 Cell，删除 noexcept，构造失败沿现有异常路径传播和收尾；不增加捕获或诊断机制。单设备 RunAwaiter 直接 emplace_back 构造账本项，避免临时 Order 再次复制请求中的 const 成员。等待器分层、成功账本复制和 unhandled_exception 策略保持暂缓，运行、重试与取消逻辑不变，暂不推送。
+
 ## 2026-11-17：锁名称借用与进料校验边界（用户定）
 
 DeviceLock::holder 仅从左值借出 const std::string&，拒绝普通及 const 右值调用；借用不保活令牌，使用期间由调用方保证令牌存活。DeviceBase::holder 继续返回独立的 optional<std::string> 值，不新增缓存或转发。Device 只检查 onStream 是否提供输入，协议及内容有效性仍由型号 onFeed/assemble 判断。RxTime、运行、重试及取消逻辑保持，暂不推送。

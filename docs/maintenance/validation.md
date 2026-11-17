@@ -1,3 +1,14 @@
+## 2026-11-18：等待器构造验证（2026-11-17 用户定）
+
+AwaiterBase 构造删除 noexcept，让 Cell 分配失败沿既有异常路径传播；单设备 RunAwaiter 改为 emplace_back 直接构造最终 Order。生产源码只改这两处，等待器合并、成功账本复制及异常诊断继续暂缓，运行、重试与取消实现保持。
+
+- DeviceCore Windows/MSVC Release 增量构建与公开头独立编译通过，CTest 4/4（0.03 秒）。新增独立进程测试覆盖 Cell 分配失败传播、构造展开释放锁份额、协程既有异常收尾归还设备锁且未提交请求，以及含 const 成员的请求只复制一次、原值提交、拒收及析构撤单。
+- 使用本轮测试源码、修改前 DeviceCoro.h 做对照：分配失败用例返回受控 terminate 退出码 86，单设备用例因多复制一次请求成员退出 1；两个用例均能检出原问题。仅在忽略的构建目录保存旧头和验证程序，未回写生产源码。
+- 主程序原 build Release 增量构建通过，原启动入口已重新链接；生命周期与任务编排 CTest 8/8（89.28 秒）通过，覆盖拒收、取消、迟到回调、请求交接、重试及在线替换。各构建日志未出现编译或链接警告、错误。
+- 16 项 CMake 配置的 qmllint 全部退出 0；46 条既有警告及完整输出与 holder-borrow 基线一致。8 秒离屏冒烟存活，stderr 与既有 37 字节字体提示完全一致，仅终止本次测试进程。
+
+证据：DeviceCore/build-batchspan/awaiter-construction-{build,test}.log、awaiter-construction-negative/{build,allocation,single-order}.log；本库 build/awaiter-construction-build.log、build/virtual-lifecycle/awaiter-construction-{build,test}.log、build/awaiter-construction-qmllint-direct.{log,json}、build/awaiter-construction-smoke.{json,err,out}。继续使用相邻源码覆盖，远端依赖锁未改；未执行 Linux/ARM 或实物验证，仅本地提交，暂不推送。
+
 ## 2026-11-17：onData 输入说明收尾（用户定）
 
 纠正 DeviceBase.h 的 onData 旧注释：本层只检查 onStream 是否提供输入，空 optional 不进料；协议和内容有效性仍由型号校验。同步 DeviceCore README 与技术说明，与 RunBase 的 feed/onFeed 口径一致。

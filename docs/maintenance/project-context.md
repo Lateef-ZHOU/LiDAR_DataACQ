@@ -427,6 +427,8 @@ RunAwaiter 的构造与提交分别位于构造函数和 await_suspend → onSus
 
 AwaiterBase 仍先执行 onSuspend，接受全部请求后才登记续体和取消铃。完成回调经 Device 排队到主线程，在 await_suspend 返回后到达；提交期间不泵事件，不支持 begin 内同步完成。C++ 在调用 await_suspend 前已经挂起协程，延迟登记用于避免提交过程中重入并销毁等待器。恢复前 exchange 摘掉续体，拒收路径从未登记，因此 await_resume 仅移动返回结果。弱引用失效与空续体共同防止迟到或重复恢复；正在执行的回调可暂时保活 Cell/账本，不能宣称其寿命与等待器严格相同。
 
+2026-11-17 用户定：AwaiterBase 构造须分配 Cell，不声明 noexcept；构造失败允许向外传播，协程体内仍沿既有 unhandled_exception/final_suspend 收尾。单设备 RunAwaiter 用 emplace_back 在最终账本位置构造 Order，避免临时 Order 再次复制请求中的 const 成员。仅删除这一次构造中转，成功时整本复制到 Cell 的行为及等待器分层保持，不新增异常诊断。
+
 2026-10-25 用户定：完成汇总改为 allCompleted，仅判断本轮结果份额是否全部非空；非空成功成品由 Device 完成链保证，不再调用各 Collector 的 settled。析构仍保留空项或未 settled 时撤单的判断，覆盖部分拒收后尚未提交的原型。HeldLock 在 await_resume 移动交出暂存令牌；单设备 RunAwaiter 直接初始化基类、就地加入唯一账本项，避免 initializer_list 的额外 shared_ptr 复制。两处都只减少份额交接，不改变锁持有者、数据所有权或等待器分层。全部接收才挂起不代表采集数据原子回滚，已完成帧在整组失败或取消后仍由设备消费。
 
 析构仍先摇取消铃、再无条件 destroy；安全取消要求协程体收到空结果后退出、不得再次挂起，到达 final_suspend 不由 ring 自动保证。持有者只能在帧挂起或结束时销毁它，不能从帧正在执行的同步回调中删除自身。等待器分层、账本成功复制、异常吞掉策略和现有取消链未改；暂缓事项见待办。
