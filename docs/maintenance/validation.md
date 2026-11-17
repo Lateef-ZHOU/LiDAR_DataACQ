@@ -1,3 +1,19 @@
+## 2026-11-18：受保护索引标记与实际提交检查（用户定）
+
+受保护已跟踪文件带 assume-unchanged 或 skip-worktree 时直接拒绝，报告路径与具体标记；内容未变和限定解冻也不例外，不自动清除。正常文档/测试源码例外保持，不改生产代码、既有暂缓项和 Linux 系统依赖。
+
+保留可信 pre-commit，再增加可信 reference-transaction 入口：prepared 阶段在引用更新前检查实际新提交及第一父链，拒绝改写信任提交、已有解冻或再次冻结提交，冻结 baseline 必须是实际直接父提交。强制更新从锁定的当前引用取旧提交，不能靠全零旧值隐藏已有记录；单纯 --no-verify 不绕过此检查。授权内普通候选及冻结后普通测试提交可 amend；正常附着/脱离分支切换保持可用。只检查本地分支和 detached HEAD，标签/远端跟踪引用保持边界；不增加独立提交账本。preparing、committed、aborted 不重复校验。
+
+真实 Git 测试补充干净/已改文件的两种索引标记、组合标记、解冻期间拒绝、拒绝后标记和 HEAD 不变、信任/两类状态提交 amend、候选 amend、实际父提交错误、跳过 pre-commit、强制改引用、脱离分支及切回分支。检查设施先在旧可信策略下完成候选和状态提交，再回放、复审并显式安装新可信入口；不自动迁移信任值，不修改 GitHub 保护或仓库变量。
+
+验证：Windows/Python 3.14.7、Git 2.56.0.windows.4 两库各 63/63（DeviceCore 105.177 秒，HandleCore 105.147 秒）；ArchHFNL 原生 Linux/Python 3.14.10、Git 2.56.0 两库各 63/63（33.028/33.110 秒）。证据位于各库 build-freeze-refs/windows-final.log、linux-final.log。两库三个 Python 文件逐字一致；生产 include、原 CMake/依赖、C++ 测试、CI 工作流、许可证和行尾配置无差异，git diff --check 通过。
+
+仅验证治理改动，未重新构建产品 C++、运行产品冒烟、执行托管 GitHub CI 或安装 Linux 依赖。同权限本机仍可修改钩子/配置，远端强制保护继续暂缓；不将本机拒绝能力称为不可绕过的权限隔离。本轮不推送。
+
+再次冻结与安装结果：HandleCore 候选 `d9f494f16c705aedf3a563c8ff375d4fbf276236`，冻结/本机信任提交 `38dadbc9b30f357dc6153815f70c0d6a70cf183c`；DeviceCore 候选 `cee2a160fbc91489394021e9ff456717df38e769`，冻结/本机信任提交 `44f05e334843d379f24dc02cbc87d85206b614f9`。旧可信策略保留检查本轮解冻、候选、状态提交；新策略从旧信任提交回放全过程通过，再显式更新 Git 目录内可信启动器与本地 freeze.trustedRef，保留原 pre-commit 并增加 reference-transaction。两个实际工作区干净、冻结检查通过。
+
+Windows 及 ArchHFNL 分别将最终提交克隆到临时目录，安装从该提交提取的相同入口，真实尝试 --amend --no-verify 改写信任提交均被拒绝且 HEAD 不变；普通空提交可通过两个钩子及冻结检查。Linux 使用本地 Git bundle 转交，没有 GitHub 推送、服务端 CI 或系统包改动。安装日志在两库 build-freeze-refs/installation-validation.log，Linux 实际提交证据在 DeviceCore/build-freeze-refs/linux-actual-clones.log。
+
 ## 2026-11-18：冻结检查四项复审整改（用户定）
 
 本轮仅改变冻结治理：先独立提交 review-required 与精确范围；检查器回放信任提交以来的状态链，拒绝跳过限定解冻、改范围、缺复审字段、选旧候选和复审后夹带修改。再次冻结只提交状态文件，保留授权与实际证据并指向准确候选。测试例外收紧为 cpp/h/hpp 源码，测试 CMake、脚本/配置与治理回归受保护。正常冻结检查与候选构建/测试拆为互不依赖的 CI 作业。
