@@ -1,3 +1,7 @@
+## 2026-11-17：Device 上行视图边界（用户定）
+
+Device::onStream 接收 std::span<const unsigned char>，onData 直接传入原视图；原字节寿命覆盖本次同步 onStream/feed 链。DAQ 的 Collector 与 GMB 的型号解码器仍在族入口使用局部 QByteArray::fromRawData 适配，同步消费而不保活原字节。DAQ 跨包数据由型号放入自有收集区，GMB 主线程投递只保留位形和时刻；本轮不改进料类型、算法、完成 CAS、重试或取消链。
+
 ## 2026-11-17：Collector 启动与撤单命令的所有权（用户定）
 
 Collector::buildStart/buildStop、型号 stopCommands 和 GMB 集合工厂返回拥有字节的 std::vector<std::vector<unsigned char>>。Device 的 launch/teardown 保留局部集合，并直接以只读引用交 Handle 同步发送；返回后释放，异步队列自行持有字节。命令工厂中尚用 QByteArray 的单条协议编码器在集合出口完成转换。GMB 原命令缓存保持，按值返回会复制；没有新缓存或额外转发。

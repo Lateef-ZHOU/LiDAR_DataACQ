@@ -1,3 +1,14 @@
+## 2026-11-17：onStream 与 onData 统一只读 span（用户定）
+
+Device::onStream 输入改为 std::span<const unsigned char>，onData 原样转交视图，删除本层 QByteArray::fromRawData 和包含。DAQ/GMB 族实现同步适配；Collector 的 Qt 进料和型号 decodeStream 暂留，在族入口局部借用原字节。有效范围覆盖整个同步 onStream/feed 链，跨包留存由型号写入自有收集区；GMB 只排队解析后的位形和时刻。返回类型、判空、完成 CAS、消费顺序、看门狗、重连和关闭保持，无新增状态。
+
+- Windows/MSVC Release：DeviceCore 公开头与 CTest 2/2（0.03 秒）、FamilyCore 公开头与 CTest 15/15（6.90 秒）通过。processing_contract 新增二进制输入原地址、完整长度、NUL 和高位字节检查，确认 Handle → Device → DAQ Collector 同步路径不复制原字节。
+- 主程序原 build Release 增量构建通过，原启动入口已重新链接；生命周期探针完成独立构建及 CTest 8/8（90.37 秒）。探针 onStream 同步使用 span，需交主线程后读取的测试帧显式取得字节所有权。上述构建日志无 C++ 编译或链接警告、错误。
+- 按现有 CMake 响应文件和工作目录执行 16 项 qmllint，均退出 0；46 条既有诊断与 collector-vector 基线逐条一致，无新增诊断。
+- 8 秒离屏冒烟存活，无新增 stderr，仍为原 37 字节字体提示；只终止本次测试进程，不作为自然退出或实物测试。
+
+证据：DeviceCore/build-batchspan、FamilyCore/build-core 的 onstream-span-{build,test}.log；本库 build/onstream-span-build.log、build/virtual-lifecycle/onstream-span-{build,test}.log、build/onstream-span-qmllint-direct.{log,json}、build/onstream-span-smoke.{json,err,out}。继续使用本地相邻源码覆盖，不改远端依赖锁；此前待办保持。本轮未运行 Linux/ARM 或设备实测，仅本地提交，不推送。
+
 ## 2026-11-17：Collector 命令集合统一为 vector（用户定）
 
 Collector::buildStart/buildStop、型号 stopCommands、GMB 标签与集合工厂统一按值返回 std::vector<std::vector<unsigned char>>。Device::launch/teardown 直接同步发送返回集合，删除剩余两处 Qt 批次转换；铭辰、亚安及仿真转台删除上一轮官邸中的集合转换。单条 Qt 编码器保持，必要的转换只在型号集合工厂出口进行。GMB 原不可变缓存保留，构造时移动、值返回复制；新增验证确认调用方修改返回字节不影响缓存。看门狗先发后启停、重试、取消、发送顺序和空批次保持，没有新状态或包装层。

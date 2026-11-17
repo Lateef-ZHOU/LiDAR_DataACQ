@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <functional>
 #include <memory>
+#include <span>
 #include <stdexcept>
 #include <thread>
 #include <type_traits>
@@ -238,13 +239,13 @@ class ProbeCore final : public Device<ProbeHandle, ProbeCollector>
 {
     Q_OBJECT
 public:
-    using Stream = std::function<std::optional<QByteArray>(const QByteArray &, RxTime)>;
+    using Stream = std::function<std::optional<QByteArray>(std::span<const unsigned char>, RxTime)>;
     ProbeCore(Stream stream, QObject *parent) : Device({}, {}, parent), stream_(std::move(stream)) {}
     ~ProbeCore() override { PreDestruction(); }
 Q_SIGNALS:
     void lockChanged(HandleCore::ResourcePhase) override;
 private:
-    std::optional<QByteArray> onStream(const QByteArray &raw, RxTime at) override { return stream_(raw, at); }
+    std::optional<QByteArray> onStream(std::span<const unsigned char> raw, RxTime at) override { return stream_(raw, at); }
     void PreDestruction() noexcept final { Device::PreDestruction(); }
     std::vector<std::vector<unsigned char>> stopCommands() const override { return {}; } // 探针型号无独立停机命令
     const Stream stream_;
@@ -258,14 +259,14 @@ class ProbeDevice final : public QObject
 public:
     explicit ProbeDevice(std::shared_ptr<ProbeState> state)
         : state_(std::move(state)), sentinel_{state_},
-          core_(new ProbeCore([this](const QByteArray &raw, RxTime) -> std::optional<QByteArray> {
+          core_(new ProbeCore([this](std::span<const unsigned char> raw, RxTime) -> std::optional<QByteArray> {
               ++state_->active; ++state_->callbacks;
               Q_EMIT core_->logMessage("probe stream message");
               state_->entered.release();
               acquire(state_->allowCallback);
               require(state_->cleanups == 0 && state_->membersDestroyed == 0, "callback saw destroyed state");
               --state_->active;
-              return raw;
+              return QByteArray(reinterpret_cast<const char *>(raw.data()), static_cast<qsizetype>(raw.size()));
           }, this)) {}
     ~ProbeDevice() override { PreDestruction(); }
     ProbeCore &device() { return *core_; }
@@ -818,7 +819,11 @@ private:
         static_assert(FinalDevice<TimedCore, decltype(&TimedCore::PreDestruction)>);
         Device::PreDestruction();
     }
-    std::optional<QByteArray> onStream(const QByteArray &raw, RxTime) override { return raw; }
+    std::optional<QByteArray> onStream(std::span<const unsigned char> raw, RxTime) override
+    {
+        // 此探针 Collector 留存整帧供排队消费，进入收集器前取得字节所有权。
+        return QByteArray(reinterpret_cast<const char *>(raw.data()), static_cast<qsizetype>(raw.size()));
+    }
     std::vector<std::vector<unsigned char>> stopCommands() const override { return {}; } // 探针型号无独立停机命令
     void onConsume(const std::shared_ptr<const TimedCollector> &frame) override
     {

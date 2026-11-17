@@ -1,3 +1,9 @@
+## 2026-11-17：onStream 接收只读字节视图（用户定）
+
+Device::onStream 的输入统一为 std::span<const unsigned char>，与 onData 一致；onData 直接转交原视图，删除 Device 层的 QByteArray 适配及包含。返回类型仍为 optional<CollectorT::Feed>，判空、同步进料、完成 CAS 和主线程消费顺序保持。
+
+DAQ 的 Collector 进料与 GMB 的 decodeStream 尚使用 Qt 字节接口，仅在对应族入口以 fromRawData 同步借用，不复制字节、不延长输入寿命；型号跨包留存仍须写入自有收集区，GMB 排队只携带解析后的位形和时刻。本轮不迁移 Collector::Feed、assemble 或 decodeStream 的签名，不新增缓存或转发。验证见主程序 docs/maintenance/validation.md；仅本地修改，不推送。
+
 ## 2026-11-17：Collector 命令集合与发送类型统一（用户定）
 
 Collector::buildStart/buildStop、型号 stopCommands 及 GMB 命令集合工厂按值返回 std::vector<std::vector<unsigned char>>。Device 启动、重试、撤单保留局部集合并直接交给 Handle 同步发送，不再构造 Qt 到 vector 的第二份批次。GMB 原有不可变命令缓存保留，值返回复制缓存；不将本次类型统一描述成全链零复制。底层单条编码器暂仍使用 QByteArray 时，在型号集合工厂出口转换，官邸不再重复转换同一批次。
