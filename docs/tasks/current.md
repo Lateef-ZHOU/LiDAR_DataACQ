@@ -1,0 +1,27 @@
+# 当前进度（2026-11-19）
+
+## 已完成（本地未推送）
+
+- GMB 收包解码链统一 `std::span<const unsigned char>`：FamilyCore `4196d13`、Mczt `3ff65f7`、Sqaf `4e2c4bb`、SimGimbal `76987c1`、主程序 `d557e06`
+- 具体云台收集器归官邸、两轴速度强制携带、官邸直接实现命令虚函数（详见各仓 README）
+- 上下文文档精简与归档（本轮）
+
+## 验证基线
+
+| 范围 | 结果 |
+|---|---|
+| FamilyCore CTest | 16/16 |
+| 主程序 CTest | 8/8 |
+| simonly CTest | 11/11 |
+| simonly QML lint | 返回 0 |
+
+## 剩余事项
+
+- HandleCore/DeviceCore 配套固定依赖更新（发布前）
+- CDL5 半 bin 频点偏移待确认
+- 程序自行定位系统 Npcap，免启动脚本
+- 保存线程进程退出时可能崩溃（2026-11-09）
+- 激光失联时板端关光兜底
+- start 在线替换的旧任务处置标志
+- 所有采集卡逐型号评估功率谱归一化
+- 暂缓项见 [待办](../maintenance/backlog.md)

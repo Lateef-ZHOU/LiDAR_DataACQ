@@ -1,238 +1,34 @@
+# 协作与设计约束
+
+带日期裁定见[技术说明](project-context.md)。删除的旧条目原文见[归档](../archive/working-agreements-2026-11-19.md)。
+
 ## 2026-11-18：HandleCore 与 DeviceCore 受控冻结（用户定）
 
-两个库生产代码及构建入口冻结。修改前先读各仓 AGENTS.md，运行 Git 公共目录内从已复审提交安装的 freeze-runner.py；仓库本地 freeze.trustedRef 固定独立信任提交，不能从候选 .freeze.json 自动取信任值。不得改 build/_deps、复制源码、切未审查依赖或绕过钩子规避冻结。
-
-流程为独立的限定解冻记录提交 → 范围内候选提交/验证 → 单独复审 → 再次冻结记录提交。最后一步只改 .freeze.json，保留原授权和范围，补齐批准结论、日期及实际验证证据，baseline 指向准确候选；不得直接改基线消除差异。新检查器回放整个状态链，提交前分别检查 HEAD、索引、工作区和新文件；受保护路径带 assume-unchanged/skip-worktree 时明确拒绝且不自动清除。reference-transaction 在 prepared 阶段按实际新提交及父链检查，必须保留信任提交与所有既有状态转换提交；冻结 baseline 须为实际直接父提交。两个钩子共同安装，单纯 --no-verify 不能跳过引用更新检查。授权内普通候选提交可以 amend；本机本地分支及 detached HEAD 受检查，正常切分支、远端跟踪引用和标签边界见各库规则。正常冻结作业拒绝待复审，候选构建和测试独立运行。更新可信检查器需要旧规则核对与新规则复审，不自动晋升信任提交。
-
-两个本机钩子在调用时用 git rev-parse --path-format=absolute --git-common-dir 解析同一可信启动器；启动器不切换目录，检查当前工作树自己的索引和文件。关联工作树共享安装与信任配置，不另存副本。引用整理仅放行可确认的 files 后端零散副本清理，逻辑引用不变且继续校验历史；真实分支删除仍拒绝。区分依赖该后端的锁时序，条件不明则拒绝，升级 Git 须重跑引用整理和真实删除验证；细则见两库 AGENTS.md。
-
-可信启动器、检查器及 CI 首次提取入口统一用 Git --no-replace-objects 读取原始对象与历史；人工提取安装也使用该选项，不删除或改写现有替换引用，不改变调用者环境。冻结记录即使 JSON 语义未变，其格式差异也纳入路径范围检查；候选阶段只有 scope 明确包含 .freeze.json 才允许纯格式修改，再次冻结后授权失效。实际状态转换仍须独立提交。
-
-未跟踪的受保护文件仅适用 HEAD 已提交的解冻范围。索引或工作区出现再次冻结记录时，该范围立即失效。本机升级从仓库本地唯一的 `freeze.trustedRef` 起步。只读预检由旧策略核对到再次冻结提交，再由已复审的新检查器核对所有本地分支和游离 HEAD。成功提示和位置凭据由外层在最终复核通过后一起输出。单独执行升级时须交入该次预检凭据和两个独立复审的 Git blob ID。安装前重查原信任、目标、启动器、检查器和全部位置。公共启动器与信任配置分两步写入。Git 仅编辑本次的私有配置副本，持有安装锁的进程负责最终发布；恢复使用同一把锁，按实际配置恢复对应版本并清理本事务的临时文件。维护期间暂停其他分支、工作树与信任写入。命令与首次迁移步骤见两库 AGENTS.md。
-
-测试源码 cpp/h/hpp 与指定说明文件可补强；tests/CMakeLists.txt、测试脚本/配置、检查器及治理回归都受保护。测试和文档不得削弱契约。之前暂缓项、Linux 系统依赖保持，固定依赖提交仍在发布前配套更新。
-
-检查不证明文字中的授权真实或测试一定执行，同权限本机仍可改配置/钩子。GitHub 强制保护和 FREEZE_TRUSTED_COMMIT 设置留到下一步；本轮没有远端设置或推送。信任与状态转换提交必须保留原 SHA；已冻结候选由冻结记录的父链固定，后续 PR 合并方式与远端保护配套确定。冻结不是发布验收。
+两个库生产代码及构建入口冻结。修改前先读各仓 AGENTS.md，运行 Git 公共目录内可信冻结检查器；不得绕到依赖副本修改。流程为独立的限定解冻记录提交 → 范围内候选提交/验证 → 单独复审 → 再次冻结记录提交。测试源码与指定说明文件可补强；测试和文档不得削弱契约。固定依赖提交仍在发布前配套更新。
 
 ## 2026-11-18：等待器请求类型约束（用户定）
 
-AwaitableDevice 禁止引用类型的 Request；RunOrder 按值保存请求，普通及 const 值类型保持可用，不自动去引用、不增加状态或参数副本。unhandled_exception 只按现有行为吞掉协程体未处理的异常，随后经 final_suspend 放锁，注释不再承诺协程体不抛。等待器合并、成功账本复制和异常诊断继续暂缓，运行、重试和取消逻辑保持，暂不推送。
+AwaitableDevice 禁止引用类型的 Request；RunOrder 按值保存请求。unhandled_exception 只按现有行为吞掉协程体未处理的异常。
 
 ## 2026-11-17：等待器构造边界（用户定）
 
-AwaiterBase 构造会分配 Cell，删除 noexcept，构造失败沿现有异常路径传播和收尾；不增加捕获或诊断机制。单设备 RunAwaiter 直接 emplace_back 构造账本项，避免临时 Order 再次复制请求中的 const 成员。等待器分层、成功账本复制和 unhandled_exception 策略保持暂缓，运行、重试与取消逻辑不变，暂不推送。
+AwaiterBase 构造会分配 Cell，删除 noexcept，构造失败沿现有异常路径传播。单设备 RunAwaiter 直接 emplace_back 构造账本项。
 
 ## 2026-11-17：锁名称借用与进料校验边界（用户定）
 
-DeviceLock::holder 仅从左值借出 const std::string&，拒绝普通及 const 右值调用；借用不保活令牌，使用期间由调用方保证令牌存活。DeviceBase::holder 继续返回独立的 optional<std::string> 值，不新增缓存或转发。Device 只检查 onStream 是否提供输入，协议及内容有效性仍由型号 onFeed/assemble 判断。RxTime、运行、重试及取消逻辑保持，暂不推送。
+DeviceLock::holder 仅从左值借出 const std::string&，拒绝右值调用；借用不保活令牌。Device 只检查 onStream 是否提供输入，协议及内容有效性仍由型号 onFeed/assemble 判断。
 
 ## 2026-11-17：Collector 参数约束收紧（用户定）
 
-Collector 在模板入口禁止引用类型 ParamsT，请求参数按值持有；CollectorLike 要求 parameters 与 feed 都声明于对应 Collector 基类，正常继承和 using 可用，同名隐藏拒绝接入。只增加编译期约束和验证，不增加状态或包装；RxTime 的重复声明暂时不动，运行、重试及取消逻辑保持，暂不推送。
+Collector 在模板入口禁止引用类型 ParamsT，请求参数按值持有；CollectorLike 要求 parameters 与 feed 都声明于对应 Collector 基类，同名隐藏拒绝接入。
 
 ## 2026-11-17：设备父对象沿构造链传递（用户定）
 
-两个 Device 模板在初始化列表直接调用 HandleT(parent)，删除构造体的 setParent。Handle 继承 QThread 构造，各传输/协议层继承构造或在原有初始化构造中接续传入 parent，由 QObject 建立对象树；不新增 parent 成员或补接函数。默认无父对象构造保持，已有预析构链仍负责关闭并同步等待，不能由对象树删除替代线程关闭。发送、验锁、重连、通知及取消链不改，暂不推送。
-
-## 2026-11-17：铭辰速度编辑只改草稿（用户定）
-
-McztControl 删除两轴速度编辑时的占用检查，编辑仅更新 QML 草稿及设置日志，不发令，也不改变当前运动或已有任务快照。手动定位、扇扫和循环发令时读取草稿，定位由 Device::start 验锁，扇扫及循环由 Device::send 验锁；命令传入空令牌，被任务占用时仍拒绝。型号校验、量化、任务独立速度和重试保持。本条取代下方 2026-10-23 的铭辰速度编辑占用拒改约定，不新增状态或转发，暂不推送。
-
-## 2026-11-17：虚拟转台速度改为定位参数（用户定）
-
-虚拟转台编辑速度只修改 QML 草稿，不检查占用、不立即发令；手动定位取设备页草稿，任务定位沿用任务页独立启动快照，最终由 Device 统一验锁。paramsFor 检查并保存两轴速度，Collector 的一条 GoTo 同时携带目标与限速，重试不回读界面。保留现有有限值检查、钳制和量化，不新增速度缓存或转发。
-
-删除虚拟转台 setSpeeds、单独 SetSpeed 命令及连接完成后的速度补发。open() 不再接收速度，连接参数仅有起点与回报周期；编辑草稿不影响当前运动，后续定位成功提交后才应用新值。本条取代下方 2026-10-23 的即时调速/连接同步约定，以及 2026-11-11 中虚拟转台忽略定位速度的约定。铭辰、视强行为、运动算法、重试及关闭链不变；暂不推送。
-
-## 2026-11-17：占用者名称使用 UTF-8 标准字符串（用户定）
-
-DeviceBase::holder 返回 optional<std::string>，DeviceLock 的 const 名称和 LockRequest 名称统一为 std::string；不在 getter 中转换，不另存设备侧名称。未占用仍返回 nullopt，持有空名字的有效锁仍返回有值的空字符串。既有 qmlHolder 将 UTF-8 字符串转为 QString/QVariant；任务显示名接口暂留 QString，仅在构造锁请求时转换。锁身份、通知、运行、重试和取消链保持。
-
-## 2026-11-17：onStream 接收只读字节视图（用户定）
-
-Device::onStream 的输入统一为 std::span<const unsigned char>，与 onData 一致；onData 直接转交原视图，删除 Device 层的 QByteArray 适配及包含。返回类型仍为 optional<CollectorT::Feed>，判空、同步进料、完成 CAS 和主线程消费顺序保持。
-
-DAQ 的 Collector 进料与 GMB 的 decodeStream 尚使用 Qt 字节接口，仅在对应族入口以 fromRawData 同步借用，不复制字节、不延长输入寿命；型号跨包留存仍须写入自有收集区，GMB 排队只携带解析后的位形和时刻。本轮不迁移 Collector::Feed、assemble 或 decodeStream 的签名，不新增缓存或转发。验证见主程序 docs/maintenance/validation.md；仅本地修改，不推送。
-
-## 2026-11-17：Collector 命令集合与发送类型统一（用户定）
-
-Collector::buildStart/buildStop、型号 stopCommands 及 GMB 命令集合工厂按值返回 std::vector<std::vector<unsigned char>>。Device 启动、重试、撤单保留局部集合并直接交给 Handle 同步发送，不再构造 Qt 到 vector 的第二份批次。GMB 原有不可变命令缓存保留，值返回复制缓存；不将本次类型统一描述成全链零复制。底层单条编码器暂仍使用 QByteArray 时，在型号集合工厂出口转换，官邸不再重复转换同一批次。
-
-命令字节、顺序、失败短路、空批次、验锁、看门狗先发后启停及取消行为保持；异步队列仍在入队时取得所有权，不新增包装或成员状态。下方同日旧条目中的 Collector 暂缓范围由本条更新；其他待办不动。
-
-## 2026-11-17：Device 验锁发送集合（用户定）
-
-Device::send 接受 const std::vector<std::vector<unsigned char>>&，验锁通过后直接调用 HandleT::send(commands)，不再接收或转换 Qt 命令表。调用方对同步调用期间的字节寿命负责，异步入队取得所有权仍归 Handle。现有 Qt 协议工厂在官邸调用边界适配，不另抽包装或存缓存；Collector 启动/重试和撤单的命令接口及转换暂时保留。验锁、日志、发送顺序、首败短路、空批次、重连与关闭行为保持。
+两个 Device 模板在初始化列表直接调用 HandleT(parent)，删除构造体的 setParent。Handle 继承 QThread 构造，各传输/协议层继承构造或在原有初始化构造中接续传入 parent。已有预析构链仍负责关闭并同步等待。
 
 ## 2026-11-17：DeviceBase 名称字符串（用户定）
 
-设备名称构造参数使用 const std::string&，displayName/subtitle 为 public const std::string，按 UTF-8 独立持有；不存借用引用。构造链和具体型号直接使用标准字符串，QML MEMBER CONSTANT 属性复用现有 UI 转换，并在现有页面绑定中以 String(...) 明确转为显示文本；UICore 的匿名外部类型登记只帮助工具识别原 std::string。需要 QVariant/QString 的现有界面边界显式转换，不添加缓存或 getter。任务自身名称、DeviceLock 和 holder 本轮不改；此前 public const QString 名称约定由本条更新。DeviceCore 审查三项已暂缓，见待办，不随本轮改动落实。
-
-## 2026-11-14：静态规格与保存保活范围（用户定）
-
-径向风计算统一读取 Spec，不提供独立的运行时波长或零风速覆盖参数。绘图抽稀直接使用起点、步进和数量，不分配无数据的占位数组。采集保存线程只保留采集上下文、时间、设备名和通道结果只读份额；不为保存延长 Collector 及其原始收包缓冲的生命周期。四束历史、计算公式、保存格式和取消链保持不变。
-
-## 2026-11-14：FamilyCore 头文件目录（用户定）
-
-FamilyCore/include 内按 DAQFamily、GMBFamily 分组，AcqSaver 归 DAQFamily，FamilyBase.h 留在公共根目录。消费方直接包含族目录下的头文件，不加旧路径兼容头或子目录搜索入口。只整理物理目录与引用，业务、重试和取消逻辑保持。
-
-## 2026-11-14：协程归 DeviceCore、设备族归 FamilyCore（用户定）
-
-DeviceCoro.h、RunAwaiter 迁入 DeviceCore，使用实际提交/撤单接口的编译期约束，不依赖 FamilyBase。原 TaskCore 更名 FamilyCore，族继承约束留在本层。可选任务参考业务和 UI 保留现有用途，不在本轮迁移。运行、重试、取消及保存行为不变。本轮仅本地验证，不推送或改名远端仓库。
-
-## 2026-11-14：删除 WindField.h（用户定）
-
-仿真真值统一为 `VerticalWindProfileUnit<SimCardChannelSpec>`，使用 450 层、0 m 起点、60 m 间距及 90° 高度角，保持原真值高度网格。帧在最终地址填充后发布只读共享份额，场景历史、在途采样与真值图共用原数组；不新增包装层。`WindField.h` 与其动态 `Frame`、工厂入口删除。
-
-匀强、线性剪切的生成收回 SimCardDevice 的 `WindFieldSource::field<Spec>`；算法层 `WindProfile::windAt` 直接采样新帧，保留 ENU 插值、边界外取端值、精确节点和缺测行为。投影后网格仍检查有限正步长；层数和规格轴由编译期约束。时域变化、随机序列、固定累积窗口、四束反演、保存格式与取消链不变。下方历史记录中 WindField/视图相关旧接口由本条取代。本轮不推送。
-
-## 2026-11-14 风廓线只读接口与依赖整理（用户定）
-
-DAQDevice::invert 补 const；WindProfile 删除无用头文件，WindBarbItem 补齐直接依赖。四束历史、算法、保存格式和共享指针传输不变。本轮不推送。
-
-## 2026-11-14 风廓线分配与保存收尾（用户定）
-
-删除风羽历史构造时的重复分配；保存直接遍历原帧，不生成风向/水平速度/垂直速度临时数组。风廓线保存线程只持已有采集上下文、同步时间和结果只读份额，不持 Collector，不新增包装层。四束历史、算法、保存格式和 detached 退出行为保持；清理直接依赖并纠正四束约束的旧注释。本轮不推送。
-
-## 2026-11-14 风廓线原帧直传（用户定）
-
-DAQ、绘图和保存直接传递 shared_ptr<const VerticalWindProfileUnit<Spec>>，删除 WindProfileView/shareWindProfile，不新增数据包装。具体通道元组与 Qt 信号登记留在官邸；每张风羽图只保留自己通道的原帧，临时 span 不跨历史修改保存。仿真真值直接传 WindField::Frame。四束历史、反演算法、缺测与静风、保存格式、重试及取消链保持。此前绘图边界包装视图的停点由本条取代。本轮仅本地，不推送。
-
-## 2026-11-13 仿真直接持有风场帧（用户定）
-
-SimSceneStamp 与 SimSamplingInput 直接持有 shared_ptr<const WindField::Frame>，复用原帧网格检查和 windAt；场景历史和在途采样通过共享份额保活，不复制风矢量。只有真值绘图通知在现有边界创建 WindProfileView；重复发布保留同一时间与数组，不要求视图对象地址相同。DAQ、绘图、保存边界下一步再整理，四束历史、合成与反演算法、随机序列保持。本轮不推送。
-
-## 2026-11-13 风廓线接口整理（用户定）
-
-VerticalWindProfileUnit 删除 heightAt，只提供高度起点和步进；构造函数的 noexcept 取决于 Spec 默认构造是否不抛异常。测试直接验证高度轴与异常规格，DAQChannelSpec.h 删除无用的 <utility>。数据布局、四束历史和算法不变，本轮不推送。
-
-## 2026-11-13 通道规格与借用入口（用户定）
-
-DAQChannelSpec 要求可默认构造且非 final，保证帧能继承并初始化规格。Spectrum::row 仅从左值借出只读 span，拒绝右值调用；视图不保活原谱，越界仍返回空。数据布局、四束历史和算法保持不变。
-
-## 2026-11-13 数组传输收尾（用户定）
-
-仿真首段谱通过移动接管存储。角度采样窗口一次构建，以 WorldPoseHistoryPtr 跨 QML 和后台保活，空份额表示无有效窗口。风场工厂只收网格参数，不要求空白数据帧。WindProfile::Calc 与 solve 合并，绘图轴配置直接构造。四束完整 Collector 历史、算法、随机序列及取消链不变。DAQChannelSpec.h 按 Spectrum → RadialWind → VerticalWindProfileUnit 排列。本轮不推送。
-
-## 2026-11-13 对象分类与跨库大数组传输（用户定）
-
-Algorithm 的 ObjectPolicy.h 提供 DISABLE_COPY、DISABLE_MOVE、DISABLE_COPY_MOVE 和 ValueObject / StationaryObject。concept 只检查操作能力，不验证函数体或 = default；值类型允许必要的带参构造，移动可退化为复制。数学小值、配置值保持可复制；拟合实例、只读风廓线视图及大数组对象禁止复制/移动。
-
-新固定帧、旧 LinearArray/LinearArray2D、WindField::Frame、WallClockHistory 均在最终地址构建，不整对象搬运。std 容器构建缓冲仍可移动。完成数组经 LinearSpectrumPtr / LinearSeriesPtr（shared_ptr<const ...>）穿过 TaskCore、各采集卡信号、QML 与 ChartCore；Qt 元类型登记在绘图边界。保存仍借用同一 Collector 和帧，文件格式不变。发布后禁止通过其他可写别名继续改帧，也不通过显式基类转换绕过禁令。
-
-历史重建用新对象替换 unique_ptr；抽取借用本身不保活，追加/销毁前结束使用。指针所有权转移不会移动数组或历史。原参数、算法、重试、取消和不排空语义保持。
-
-## 2026-11-12 Vec3 缺测（用户定）
-
-Vec3/Mat3 只存分量，不内置有效位或 Empty。风廓线每层用 std::optional<Vec3> 表示有无值，静风零向量仍有效；向量运算直接计算。Vec3 支持二元减法、一元取负，Mat3 支持右侧数乘。此前 Vec3 缺测哨兵说明由此取代。
-
-# 协作与设计约束
-
-2026-11-12 用户定：删除 GMBCollector 派生出的 hold_，settled 直接取 parameters.hold 与 kMinHold 的较大值，保持最小驻留约束。DAQDevice 不重复判断 saveRoot，统一由 AcqSaver 入口决定是否启动保存线程。纠正 begin 提交时机与参数校验的旧注释；运行、保存、重试和取消链不变，此前两项待办继续搁置。
-
-2026-11-12 用户定：AcqSaver::saveFrame 只接受满足 DAQCollectorLike 的 `shared_ptr<const C>`；删除可写份额兼容和 remove_const 类型处理，测试收齐后再交只读份额。保存格式、独立线程、重试和取消链不变，不增加退出排空；此前两项待办继续搁置。
-
-2026-11-12 用户定：一个协程管理多个设备，任一参与设备被外部促停即结束整项协程，不切换设备继续运行。保留 TaskBase 销毁通知里的 cancelRun 和原锁/完成取消链。删除无用户的 Device::CollectorType 与 GMBCollector::target，目标直接读 parameters.target；旧 GMB 测试迁到 TaskCore 的参数构造接口。单卡 runTest 只接收已校验的 DAQParameters；连续驻留首末时刻改用一个 optional<pair>，保持出圈清空、圈内样本推进、重试从零和完成冻结语义。GMBCollector 的五个不可变配置收为 private；生命周期测试名称与断言文案按现行请求参数接口统一，保留有效场景，不再用旧原型或处理线程说明描述现状。此前两项运行待办不变。
-
-2026-11-12 用户定：通道改为概念：DAQChannelLike（静态 name / wavelengthM / zeroWindMHz + spectrum / radialWind / cnr），族层标准实现 DAQChannel<Spec>（继承规格常量、构造即算径向风 / CNR，无虚函数）。收集器分两层：非模板族基 DAQCollector 只给参数与帧时刻；TypedDAQCollector<Channels...> 持有 optional<tuple<Channels...>>。DAQDevice 与 AcqSaver 按元组下标编译期展开，四束反演取同一路即同一类型，删除运行时轴一致检查与按下标取过去帧通道的越界隐患。取代同日“抽象基类 + TypedDAQChannel<Spec> 虚函数”的做法。
-
-2026-11-12 用户定：通道规格收紧为类型：DAQChannel 改为抽象基类，名称、零风速参考、激光波长由虚函数读取，功率谱两条轴只能取自规格；官邸以静态常量写一份 Spec（DAQChannelSpec 概念约束），由 TypedDAQChannel<Spec> 实现虚函数并在构造时算径向风 / CNR，型号只交数值。一帧通道为 DAQChannels = vector<shared_ptr<const DAQChannel>>；激光波长下放到 Spec，DAQCollector 不再持有。CDL5 起始 bin 改为常量 FirstBin，帧头不符即拒收该帧。
-
-2026-11-11 用户定：删除“零风速参考须落在频带内”的运行时判断：这是可静态判断的硬件配置问题，不在软件职责内。RadialWind::inBand 删除，径向风照常换算；radialReady 去掉“已标定”参数，四束可用判据只留距离轴一致，页面删去对应提示。硬件配置错误由硬件方负责，软件不自揽。
-
-2026-11-11 用户定：手动前往与任务启动改收两个速度 double（issueGoTo(pan, tilt, panSpeed, tiltSpeed)、start(..., panSpeed, tiltSpeed)），删除动态解析 speedsFromQml 与各页 moveParameters()；不带速度的型号（视强、虚拟云台）在 paramsFor 中忽略速度。GMBParameters::Speeds 保留。
-
-2026-11-11 用户定：收集器 = 参数 + 型号常量。造一只收集器所需的一切只来自 const Params& 与型号常量，不得有参数之外、需要随重试连带复制的输入（含测试替身）；需要可变时限、闸门等的测试，应让它们成为测试收集器自己的参数。
-
-2026-11-11 用户定：参数模板下放到 RunBase：Collector<FeedT, ParamsT> 持有公开的 const ParamsT parameters；CollectorLike 要求能由 const Params& 构造；删除所有 makeSelf，看门狗重试以 std::make_shared<CollectorT>(旧斗->parameters) 另造新斗。两族收集器删除各自的 parameters_ 与 parameters() 读口。
-
-2026-11-11 用户定：原则修正：“代客解引用害人害己”的说法作废，改为“谁消费谁判断”——数据有效性由它的消费者判断，而消费者不一定是最终业务方。Device 是 onStream 结果的消费者，在 onData 判空（空即这口不进料）；Collector::feed / onFeed 改收 const FeedT&，只收有效的一口。Device::start 对空收集器份额判空同属此例。此前引用该说法的旧条目以本条为准。
-
-2026-11-11 用户定：GMBMoveParameters 改名 GMBParameters；云台到位判据改为须连续在圈内：距离大于容差即清空起点与末次时刻、重新计时，落在容差边界上算在圈内。
-
-2026-11-11 用户定：停机不再以“有 run”为前提：Device<HandleT, CollectorT> 要求子类实现 stopCommands()；teardown 在连接打开时无条件发停机命令（有 run 用其 buildStop，否则用 stopCommands），断联（AboutToRelease）促停由 DeviceCore 负责。完成回调允许为空（空 = 调用方不关心结局）。云台族删除型号的 issueGoTo(optional) 与 issueStop 虚函数：设备页前往经 paramsFor 后走 Device::start（空回调、看门狗重发），停止即撤 run。
-
-2026-11-11 用户定：参数无效在生成参数时拦下：DAQParameters / GMBMoveParameters 只能出示通行证（DAQParamsKey / GMBParamsKey，构造受保护、族基 protected 继承）构造，字段只读，官邸 paramsFor 以 *this 出示；收集器以 const Parameters& 公开构造，删除静态工厂 create 与云台 makeMoveCollector；begin 不再复核，直接 make_shared<CollectorT>(parameters)。不用 friend。
-
-2026-11-11 用户定：族基改名：GMBDeviceBase → GMBFamily，DAQDeviceBase → DAQFamily（继承 FamilyBase 后即族这一层，避免与 DeviceCore 的 DeviceBase 混淆）。取代同日 FamilyBase 条目中“改名待定”的说法。带日期的旧条目保留原名。
-
-2026-11-10 用户定（凑帧归官邸）：原始帧缓冲及判断凑齐的状态量都由官邸收集器维护；DAQCollector 只要求官邸实现 assemble(QByteArrayView, RxTime) -> optional<vector<DAQChannel>>，空表示未凑齐，settled 当且仅当已返回通道。RxTime 形参是为官邸按协议定帧时刻（如国耀取包序 1）。取代同日“族层持有缓冲、store/restart”的做法。
-
-2026-11-10 用户定（收包与解析分离）：DAQ 收集器收包期间不做解析与换算，只校验、去掉不属于数组元素的包头（帧内数组元素如 CDL5 帧头记录原样保留）并 store 放置字节；凑齐整帧由官邸 decode 解析为通道，DAQChannel 构造即处理，settled 为通道已存在。族层查越界、官邸查格式；解析后释放原始缓冲。
-
-2026-11-10 用户定：设备族共同接口抽为 FamilyBase<Request, CollectorBase>（device/begin/stop），族基 GMBDeviceBase / DAQDeviceBase 继承并定下参数、自身不带模板；共同实现抽为 FamilyDevice<HandleT, CollectorT, FamilyT>（device 返回 DeviceBase&、stop 转 Device::stop），各族模板只写 begin 与族特有逻辑；RunAwaiter 以 FamilyLike 约束。族基是否改名为 GMBFamily / DAQFamily 待用户再定。
-
-2026-11-10 用户定：DAQ 收集器不设 processed_ 之类的状态位；是否已处理由 DAQChannel::processed()（径向风与 CNR 长度等于门数）判断，process 幂等，settled 为每路都已处理。
-
-2026-11-10 用户定：族模板层直接继承 Device 后，收包与消费改为 Device 的私有虚函数 onStream（纯虚）/ onConsume（默认不消费），由 GMB/DAQ 族模板覆写；取代 Device 作为被组合对象时“构造时显式传 onStream/onConsume 回调”的做法。
-
-2026-11-10 用户定：成员函数一律在类内定义，不写类外 inline 成员定义（含类外模板成员定义）。两个类互相需要对方完整定义时，改用回调解耦（如 ChartLabelLayer 的绘制回调、SurfaceRenderer 的取数回调），不保留类外定义。命名空间级的自由函数不受此条约束。
-
-2026-11-10 用户定（二维线性数组）：功率谱显示真实斜距与频率，取代 ChartCore d698067“功率谱使用距离门下标”的裁定。Algorithm 提供 LinearArray2D<T>（长扁平数组 + 行列数 + 两条轴），DAQChannel.spectrum、spectrumReady、功率谱曲面与 RadialWind::Calc 都用它；径向风与 CNR 的轴由算法取功率谱行轴。首帧前的坐标轴由型号绘图参数给出（CDL5 频率按默认起始 bin 15）。LidarQ 与仿真卡的占位频率轴照标“频率 (MHz)”。
-
-2026-11-10 用户定（暂定）：CDL5 频率轴按 (起始 bin + n)·Δf、无半 bin 偏移，待同学确认交付上位机口径与 FPGA FFT 是否半 bin 频移后再定，见待办。
-
-2026-11-10 用户定（波长与抽稀）：频移→风速系数由激光波长计算（相干多普勒 v = λ·f_D/2，系数 λ/2），波长放在采集卡族基 DAQCollector，各通道不再各写系数；LidarQ 与仿真卡按 1.55 μm。ChartThinning::thinUniform 改收 LinearArray（个数取长度），径向风图常驻门格轴成员；删除 20 亿隐式点检查。频率轴（freqStartMHz/freqStepMHz）与 CDL5 功率谱绘图待用户另行说明。
-
-2026-11-10 用户定（线性数组）：Algorithm 提供 `LinearArray<T>`（继承 std::vector<T>，带 start/step），凡传达等间隔位置 + 逐点数值的签名都用它表达。风廓线帧为 {时刻, LinearArray<Vec3>}，WindProfile::Input 的径向风、DAQChannel 的径向风与 CNR（各自一个线性数组）、radialReady 信号与径向风图 setData（QML 不透明值）都用它；RangeGate 删除，探测器这类只有两个数的地方就地写 起点 + k·门距。容器为 std::vector；暂不另设只含几何的轴类型。
-
-2026-11-10 用户定：各采集卡的斜距与频率都是等间隔，DAQChannel 用起点 + 步长表达（rangeStartM/rangeStepM、freqStartMHz/freqStepMHz），帧 JSON 与风廓线 JSON 同样写起点与步长；radialReady 去掉斜距，风廓线统一为均匀 VerticalWindProfilePtr，ChartCore/Algorithm 一并改为起点 + 步长并删除非均匀类型。距离口径统一为每门起点、第 0 门在 0 m（取代 RangeGate 原 (k+1)·门距 约定）；起点由各卡通道规格显式给出。
-
-2026-11-10 用户定：课题组不再使用 CDL5 旧规格，cdl5Device 只保留 PL 0x26110401（Profile 7、10 kHz、ADC0 的 6/15/30 m 均匀三路），删除 FourK/FiveK 与三路 ADC 旧 TenK、分段门距和帧头统一门距标志；型号模板拍平并改名为 Cdl5Device / Cdl5Module / Cdl5Collector。目前各采集卡的距离与频率轴均为等间隔。
-
-2026-11-10 用户定：DAQContext 并入 DAQParameters{accumSec, pose, saveRoot, sessionDir, sync}，形制对齐 GMBMoveParameters；DAQCollector 只存 parameters()。采集卡官邸提供 paramsFor(accumSec, pose, saveRoot, sessionDir, sync)，累积时间越出型号范围记录原因并返回空、拒绝启动（不再在 Collector 中悄悄钳制）；begin 以同一判据复核，单卡测试与 TaskBase::start 发令前预验。DAQCollector 保持直接继承 std::vector<DAQChannel>（Collector 的模板参数是进料类型，不是数据类型）。
-
-2026-11-09 用户定（DAQ 第二步）：采集请求改为按值参数 DAQParameters{accumSec, context}（DAQDeviceBase::Request），协程按卡保存它；族口 begin 经型号静态 create(const DAQParameters&) 直接造完整、可写的 Collector 交 Device，删除 collectorFor、只读原型、begin 验型与 Device 只读原型的 start 重载。累积时间超出型号范围仍由型号钳制。makeSelf 只供看门狗重试。两族请求形制至此一致（GMB 另有 paramsFor 型号校验）。参数形制与钳制已由 2026-11-10 条取代。
-
-2026-11-09 用户定（DAQ 族第一步）：DAQDeviceBase 同 GMB 改为纯 C++ 旁支，删除处理线程；`DAQDevice<HandleT, CollectorT>` 同时继承 Device 与族基，官邸直接继承、删除中间 Core。DAQChannel（名称、门数 × 频点数、每门距离、每频点频率、零风速参考、频移→风速系数及谱/风/CNR）放在 DAQCollector 之前，DAQCollector 直接继承 std::vector<DAQChannel>；型号只给通道规格并整理功率谱，收齐末包调用 complete()，由族基在收包线程按通道串行做标准处理后才判齐。主线程消费：按通道发 spectrumReady/radialReady/profileReady，族模板用 Boost circular_buffer 存最近 4 帧，同步位为真时逐通道反演风廓线（同一距离轴、均已换算风速才反演）。写盘只由 AcqSaver 的帧与风廓线两个函数负责：每帧 `<会话>/<帧时间>.json`、风廓线 `<会话>/profile_<同步时间>.json`，英文键、6 位有效数字、缺测 null；官邸不参与写出。DAQ 的 device() 返回 DeviceBase&（不用协变：MSVC 对结构体模板实参报 C2062）。请求仍是只读原型，第二步改为参数请求见待办。
-
-2026-11-09 用户定（云台瘦身）：删除 GMB 的 collectorFor 与只读原型。GMBMoveParameters（目标位形、停稳、可选速度）放在 GMBCollector.h，充当原轻量 Collector 的请求职责；官邸 paramsFor(target, hold, speeds) 做型号校验与量化，任务协程发令前对全部波束调用，任一为空即拒绝启动；手动 issueGoTo 同样收参数并复用该判据。族口 begin(参数, done, lock) 由型号 makeMoveCollector 直接造完整、可写的具体 Collector，经 Device 新 start 重载装入，不再 dynamic_cast，启动不 makeSelf；看门狗重试仍 makeSelf。RunOrder 拆为 request 与 result：请求保留到等待器销毁，结果只由完成回调填入，析构只对结果为空的项撤单、不再询问 settled。本条取代 10-20“协程经 collectorFor 生成 Collector、生成与提交分开”与 10-25“提交时把原型移出账本、析构检查 settled”。DAQ 仍走只读原型与旧 start 重载，同样改造列入待办。
-
-2026-11-09 用户定：云台族基 GMBDeviceBase 是纯 C++ 旁支，不得继承 QObject（Qt 不支持多个 QObject 基类）。`GMBDevice<HandleT, CollectorT>` 同时继承 Device 与族基；末端官邸直接继承它，唯一 QObject 来自 Handle，不再有中间 Core 或 `device_` 指针。族基保留纯虚 `device()` 供编排取 DeviceBase，模板层协变返回自身 Device 基类；mountingChanged/anglesReady 与 lockChanged 同为纯虚契约，由各官邸显式以 Q_SIGNALS 覆写，并各自声明 displayName/subtitle/isOpen/holder/mounting/slipRing 属性，不用宏。QML 中云台以 QtObject 持有，任务与虚拟卡接收 QObject* 并交叉转换验族；删除 `device` 自引用属性和 `device.device`。末端析构首句的预析构只走 Device 链。QObject::destroyed 触发时云台族基子对象已析构，回调只能比较指针；运行借用由预析构的锁铃先行收回。DAQ 族本轮不变，见待办。
-
-2026-11-17 澄清（用户定）：PcapHandle 在 MAC 未知时先暂存载荷，再返回本次 ARP 探测的实际发送结果。探测发送成功不表示 UDP 已发出；探测发送失败返回 false，不撤销已暂存载荷，后续有效应答仍可补发。这限定了下方历史记录中“暂存期间 send 仍返回成功”的口径，生产实现、队列顺序和容量、重连及关闭均不改变。
-
-2026-11-09 用户定：PcapHandle 在 MAC 未知时把待发报文存入容量 32 的 boost::circular_buffer<QByteArray>，满后覆盖最旧一条，ARP 学习后从旧到新补发；暂存期间 send 仍返回成功，因为没有 ARP 应答不代表设备断开，上层把失败当作断开信号。发送间隔不归网口 Handle（温控串口节奏在其 SerialHandle 与板端桥接）。激光断开前关光改由 LaserDeviceT 在 C++ 中直连 AboutToRelease 执行，取代下文 11-02 裁定中“激光 QML 尝试关光”的落点，页面只停表。start 在线替换保持 11-04 裁定：持锁方通过 canEngage 即可直接丢弃旧请求，不通知旧回调；以后有需求再考虑 REJECT/DROP 标志（见待办）。
-
-2026-11-04 用户定：不为幂等函数添加重复的幂等判断。releaseLock 只验锁，空槽行为由 dropLock 统一处理；权限检查不属于重复幂等判断，必须保留。
-
-2026-11-04 用户定：设备 displayName/subtitle 由 DeviceBase 构造传入并保存为 public const QString，不再使用虚 getter 或模板层重复成员。设备占用统一为 optional<QString> holder()；Qt 属性边界转换为无效 QVariant 或字符串，QML 必须按值是否存在判断，不按空字符串判断。名称 Q_PROPERTY 使用 MEMBER CONSTANT，不新增缓存；任务名称接口本轮不改。
-
-2026-11-03 用户定：分仓后各构建模块的公开文件直接放在自己的 include 根目录，不再用 Device/Base、Algorithm、UI/Chart 或仓库名重复嵌套。真正独立的可选模块保留模块边界，QML 控件的实际分类目录不因本次 include 整理而合并；重名公开头采用明确文件名，不增加转发头或多余搜索路径。
-
-2026-11-03 用户定：仿真 Handle、内部协议和对应测试分别归 SimGimbalDevice / SimCardDevice；运动模型随虚拟云台迁移。HandleCore 只保留 Core、Serial、Pcap；各官邸 handle/ 可仅依赖 Qt Core 独立构建，完整官邸自动包含，不加运行时转发或配置状态。主程序及无界面验证改从官邸取得目标，运行、重连、取消和关闭保持。本轮只本地提交，不推送。
-
-2026-11-03 用户定：删除 Handle 的 Sink 与全局 DataCallback 类型别名，使用处直接声明 std::function 的参数与返回类型；不新增替代别名，内部回调的持有、借用和关闭契约保持。
-
-2026-11-03 用户定：收发裁决自身为 QByteArray，保留原动作及 RX 时刻；不保留 payload 成员。删除 HandleParameters concept 与 ParamType/ConnType 同义别名，具体实现直接写实际类型，通用 Device/Bridge 入口按实参推导，参数有效性由实际 start 使用处编译检查。HandleLike 保留公开继承约束，不依赖别名；不改变连接、收发、重试和取消策略。
-
-2026-11-03 用户定：Handle 上传改为纯虚 `onData(const QByteArray &, RxTime)`。`Device<HandleT, CollectorT>` 同时继承具体 Handle 和纯 C++ DeviceBase，直接重写上传；删除 Handle 的上传回调参数/成员与 Device 的 handle_、makeDispatch。唯一 QObject 来自 Handle，具体 Core 末端以信号实现 lockChanged 并提供原只读属性；族层和官邸仍组合拥有 Core，onStream/onConsume 仍是原业务回调。本轮不改协议、收包线程、CAS、重试、取消或消费次序。
-
-末端 Core 析构首句执行 PreDestruction：同步停止 Handle，撤运行槽、释放锁，再销毁派生状态。非 final 传输类和 Device 模板不在析构中调用预析构。DAQ 仍先 quit/wait 处理线程、取消单卡协程，再销毁 Core。任务由完成回调和锁取消链结束；删除 retiring，QObject::destroyed 仅负责移除登记与虚拟卡借用，此时族对象仍存活。
-
-## 双入口官邸与独立仿真应用
-
-2026-10-27 用户定：两个虚拟设备和三个采集任务仓库同时提供全功能/simonly QML 官邸，共用同一个具体 C++ 实现。新建独立公开应用 LiDAR_DataACQ-simonly，固定引用公共库与五官邸，不再派生主程序分支。仿真页固定设备，取消单卡试采、设备选择、保存开关和目录选择；保留累积/停稳、全部风场和历史采样，任务始终保存当前目录。JSON、CLI、设备就绪后启动及 Ctrl+C/SIGTERM 取消归新应用。全功能主程序只更新六项固定依赖，仍装配原页面；旧 sim-ui 和既有 Docker 交付不变。
-
-具体接口与版本见 [模块说明](../../modules/README.md)，验证见维护操作。
-
-
-## 官邸发布与接入（2026-10-26 用户定）
-
-九个具体官邸已分别公开发布（MIT，2026 周涛 / ZHOU TAO）：六个设备仓库提供七种设备，国耀一仓两型号；三个任务仓库各持自己的计划和独立协程。主程序以远端固定完整提交接入，include/ 只保留 Workbench 启动与静态装配，不保存官邸源码副本。各仓拥有具体类型登记、QML 页面与独立构建/验证入口。共享网口表单转入 TaskCore 可选配套；Pcap 的 Qt 信号实现由 HandleCore 唯一编译，SimGimbal 的由 SimGimbalDevice 唯一编译。运行、重试、取消与保存策略不变，sim-ui/Docker 未动。现行仓库、版本和维护入口见 [模块说明](../../modules/README.md)。
-
-## 官邸分仓前的接口收尾（2026-10-26 用户定）
-
-- 每个具体后端保留 final，通过自身 `qmlAttachedProperties(owner)` 由 Qt 附加对象机制按页面创建并缓存。QML 官邸持有精确类型只读引用，QObject parent 为页面；没有中央工厂、全局设备名单或额外所有权缓存。设备页面仅借出只读 GMBFamily / DAQFamily 的 `family` 引用供接入，不要求使用者认识具体页面类型。
-- 任务官邸独持累积时间、停稳、运动速度、世界角与保存设置，启动时固定快照，经族基 collectorFor 创建只读请求。任务不读取设备页设置、不计算所有卡的输入范围交集，也不在 C++ 缓存表单。参考任务输入为累积 1..3600 s、两轴任务速度 0.1..360 °/s（默认 10）；型号仍负责既有协议检查、量化或钳制，不携速度的定位协议不使用该参数。
-- TaskBase 登记族对象身份；撤单走锁/完成链，QObject 销毁通知移除登记，不保留设备页面映射；预览通过族的只读 withinTravel 与 mounting 查询，绝不创建 Collector。三个具体计划页、运行协程及本轮锁/取消/消费链保持独立。
-- TaskCore 的核心仍只需 Qt Core。AcqSaver 作为 DAQ 附加目标 Lidar::DAQSaving；TaskBase 作为 Lidar::TaskSupport；共用设置、运行控制、预览与族专用面板作为 Lidar::TaskUI。附加目标默认关闭，是可选参考实现，不要求其他任务官邸继承。保存路径、格式、独立线程与不排空策略保持。
-- 设备 QML 直接继承 UICore 的 ModulePage，按需使用族控件，不再强制 DeviceModule/GMBModule/DAQModule 层级。UICore 的 WorkbenchWindow 只接收两组 ModulePage 列表；应用 Workbench.qml 静态声明七设备、三任务并传入族引用，不再使用 QMLDeviceHub。切页仍常驻，布局尺寸和末尾日志保持。
-- 虚拟卡参数归 SimCardConfig，自持 450×200、60 m 门距、频点斜率 1 和计数上限 65535，不依赖国耀类型。角度历史仍在图表内；官邸约定 worldHistory 方法，经后端的直接 QML parent 在主线程取数，后台仅处理快照，无阻塞取数或额外图窗指针。
-- 国耀已由一个 LidarQDevice 仓库输出 450×200、640×128 两个不同设备类型，共用协议与模板；其余设备和三个任务各自分仓，具体类型注册和创建随各官邸发布。应用只固定版本、装配与集成验证。
-
-
-这些是从历史裁定提炼出的维护规则，不是对旧笔记的逐字迁移。2026-10-17 对照 master `8fe18e7` 核查；标为“现状差异”的内容没有新增裁定。
+设备名称构造参数使用 const std::string&，displayName/subtitle 为 public const std::string。需要 QVariant/QString 的现有界面边界显式转换，不添加缓存或 getter。
 
 ## 决策与表达
 
