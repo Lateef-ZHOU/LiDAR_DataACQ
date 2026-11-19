@@ -1,17 +1,22 @@
-# 当前进度（2026-11-19）
+# 当前进度（2026-11-20）
 
 ## 已完成（本地未推送）
 
 - GMB 收包解码链统一 `std::span<const unsigned char>`：FamilyCore `4196d13`、Mczt `3ff65f7`、Sqaf `4e2c4bb`、SimGimbal `76987c1`、主程序 `d557e06`
 - 具体云台收集器归官邸、两轴速度强制携带、官邸直接实现命令虚函数（详见各仓 README）
-- 上下文文档精简与归档（本轮）
+- 上下文文档精简与归档；冻结机制简化为用户显式确认
+- Algorithm 删除 `LinearArray.h` 并冻结；ChartCore 轴配置迁入 `SurfaceGrid`
 
 ## 验证基线
 
 | 范围 | 结果 |
 |---|---|
+| Algorithm CTest | 4/4 |
+| ChartCore CTest | 4/4 |
 | FamilyCore CTest | 16/16 |
+| cdl5Device CTest | 3/3 |
 | 主程序 CTest | 8/8 |
+| 主程序冒烟 | 8 秒存活，stderr 与基线一致 |
 | simonly CTest | 11/11 |
 | simonly QML lint | 返回 0 |
 
