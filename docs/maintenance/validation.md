@@ -86,18 +86,9 @@ FamilyCore 的 GMBDevice 不再把 Handle 输入包装为 QByteArray，型号解
 
 验证：FamilyCore CTest 16/16；主程序 CTest 8/8，冒烟与基线一致；simonly CTest 11/11，QML lint 返回 0。仅本地提交，不推送。
 
-## 2026-11-18：HandleCore 与 DeviceCore 冻结流程全面验证（用户定）
+## 2026-11-20：冻结机制简化（用户定）
 
-冻结治理工具经多轮迭代验证后安装，当前本机信任状态：
-
-| 库 | 最终冻结及本机信任提交 |
-|---|---|
-| DeviceCore | `7a58e6af2814047b726edca5f32a7407641ba6a3` |
-| HandleCore | `d062b674bb459357c350a583d0e62a74e133fd28` |
-
-覆盖范围：冻结配置持锁发布、预检最终提示、本机信任显式安装与中断恢复、新旧策略分段检查（含游离工作树）、原始对象读取、引用存储整理与关联工作树、受保护索引标记、冻结检查四项复审整改、首次冻结。全部通过后再次冻结。完整迭代过程和中间版本见[归档](../archive/validation-2026-11-19.md)第 7-134 行。
-
-产品构建、设备冒烟及 GitHub 托管 CI 未执行。验证范围为冻结工具。
+HandleCore 和 DeviceCore 的冻结机制（.freeze.json、检查器、Git 钩子、CI 作业）已全部删除，替换为一句话规则：修改须用户显式确认。冻结流程的历史验证记录见[归档](../archive/validation-2026-11-19.md)。
 
 ## 2026-11-18：HandleCore 依赖内容名统一（用户定）
 
