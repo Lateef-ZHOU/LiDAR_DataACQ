@@ -47,7 +47,7 @@ static std::vector<unsigned char> sendBytes(const QByteArray &bytes)
 // 机制专项不经型号造参数：自行派生通行证（通行证只防误用，不防刻意派生）。
 struct TestDaqKey : DAQParamsKey { TestDaqKey() {} };
 DAQParameters daqParams(const int accumSec = 0, std::optional<WorldModel> pose = std::nullopt,
-                        std::optional<QDir> saveRoot = std::nullopt, QString sessionDir = {}, const bool sync = false)
+                        std::optional<QDir> saveRoot = std::nullopt, std::string sessionDir = {}, const bool sync = false)
 {
     return DAQParameters(TestDaqKey(), accumSec, std::move(pose), std::move(saveRoot), std::move(sessionDir), sync);
 }
@@ -741,7 +741,7 @@ public:
     ~RoutingDAQ() override { PreDestruction(); }
     // 测试型号约定：累积时间为负即参数不合本型号，paramsFor 拒绝。
     std::optional<DAQParameters> paramsFor(int accumSec, std::optional<WorldModel> pose, std::optional<QDir> saveRoot,
-                                           QString sessionDir, bool sync) const override
+                                           std::string sessionDir, bool sync) const override
     {
         if (accumSec < 0) return std::nullopt;
         return DAQParameters(*this, accumSec, std::move(pose), std::move(saveRoot), std::move(sessionDir), sync);
@@ -776,7 +776,7 @@ struct TimedRequest
 {
     int timeoutMs = NoWatchdogMs;
     std::shared_ptr<FeedGate> gate;
-    QString sessionDir;
+    std::string sessionDir;
     bool sync = false;
     std::optional<WorldModel> pose;
     std::optional<QDir> saveRoot;
@@ -847,7 +847,7 @@ void daqTestShutdown()
     auto audit = std::make_shared<ConsumeAudit>();
     auto device = std::make_unique<RoutingDAQ>(audit);
     require(device->open(ProbeParams{receive}) && spinUntil([&] { return device->isOpen(); }), "DAQ open failed");
-    device->startTest(1, false, {}, QStringLiteral("ProbeTest"));
+    device->startTest(1, false, {}, "ProbeTest");
     require(device->holder().has_value(), "DAQ test start failed");
     receive->allowData.release();
     require(spinUntil([&] { return audit->snapshot().size() == 1; }), "test frame was not consumed");
@@ -896,7 +896,7 @@ void acquisitionStartAndSaveSnapshot()
     card.startTest(1, true, {}, "ProbeTest");
     require(!card.device().holder().has_value() && state->starts == 1, "empty save URL started acquisition");
     int accumSec = 3;
-    QString sessionDir = QStringLiteral("ProbeTest");
+    std::string sessionDir = "ProbeTest";
     auto folder = QUrl::fromLocalFile(QDir::tempPath() + QStringLiteral("/测试 空格#100%"));
     for (const bool save : {true, false})
     {
@@ -904,7 +904,7 @@ void acquisitionStartAndSaveSnapshot()
         const int expectedAccumulation = accumSec;
         const auto expectedSession = sessionDir;
         card.startTest(accumSec, save, folder, sessionDir);
-        sessionDir = QStringLiteral("NextTest");
+        sessionDir = "NextTest";
         require(card.device().holder().has_value(), "test start did not own lock");
         // 调用者继续编辑；协程不得回读调用者，也不得引用参数的临时对象。
         folder = QUrl::fromLocalFile(QDir::tempPath() + QStringLiteral("/下次采集"));
@@ -985,7 +985,7 @@ void collectorParameterContracts()
 {
     // 型号公开构造按请求参数造出完整、可写、带上下文的新斗；看门狗以同一参数另造独立的重试斗。
     const auto checkConstruction = []<typename C>() {
-        const auto context = daqParams(0, WorldModel(10, 20), QDir("."), QStringLiteral("request-context"), true);
+        const auto context = daqParams(0, WorldModel(10, 20), QDir("."), "request-context", true);
         const auto frame = std::make_shared<C>(daqParams(3, context.pose, context.saveRoot, context.sessionDir, context.sync));
         require(frame && !frame->settled(), "request parameters did not construct a fresh collector");
         const auto &received = frame->parameters;
@@ -1105,7 +1105,7 @@ void queuedCompletionsWatchdog()
     QObject::connect(&device, &TimedCore::submitted, &device, [&](const auto &) { ++submitted; });
     for (int i = 0; i < 2; ++i)
     {
-        const TimedRequest context{NoWatchdogMs, {}, QString::number(i)};
+        const TimedRequest context{NoWatchdogMs, {}, std::to_string(i)};
         require(device.start(timed(1000, context), [&, i](auto frame) {
             require(frame && submitted == i + 1 && done == i,
                     "queued frames were lost, duplicated or notified before consumption");
@@ -2039,8 +2039,8 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
     accum = 11;
     folder = QUrl::fromLocalFile(QDir::temp().filePath(QStringLiteral("任务 快照+#%/下轮")));
     selected = {&b};
-    QString session = task.startedAt().toString("yyyyMMdd_HHmmss");
-    QString nextSessionMin, nextSessionMax;
+    std::string session = task.startedAt().toString("yyyyMMdd_HHmmss").toStdString();
+    std::string nextSessionMin, nextSessionMax;
     for (std::size_t i = 0; i < expected.size(); ++i)
     {
         const int count = static_cast<int>(i) + 1;
@@ -2057,7 +2057,9 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
                 && frameA->parameters.saveRoot->absolutePath() == originalFolder, "A lost launch snapshot context");
         require(PanTiltModel::distance(gimbal.gimbalOf(*frameA->parameters.pose),
                                       PanTiltModel(expected[i], 0)) < 0.1, "wrong beam pose in consumed frame");
-        const QString currentSession = frameA->parameters.sessionDir.chopped(2); // 去掉 _A。
+        const auto &sessionA = frameA->parameters.sessionDir;
+        require(sessionA.ends_with("_A"), "A session did not retain its device tag");
+        const auto currentSession = sessionA.substr(0, sessionA.size() - 2);
         if (i != 0 && syncs[i - 1])
         {
             require(currentSession != session && currentSession >= nextSessionMin && currentSession <= nextSessionMax,
@@ -2065,13 +2067,13 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
             session = currentSession;
         }
         else require(currentSession == session, "session changed before endpoint group completed");
-        nextSessionMin = QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss");
+        nextSessionMin = QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss").toStdString();
         sb->allowData.release(); acquire(sb->afterData);
         require(spinUntil([&] {
             return ab->snapshot().size() == i + 1
                 && (std::is_same_v<Task, FixedTask> ? acquired.size() == i + 2 : moved.size() == i + 2);
         }), "task did not advance after whole group completed");
-        nextSessionMax = QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss");
+        nextSessionMax = QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss").toStdString();
         const auto frameB = ab->snapshot().back();
         require(frameB->parameters.sync == syncs[i] && frameB->parameters.sessionDir == session + "_B",
                 "cards disagree about sync or session");

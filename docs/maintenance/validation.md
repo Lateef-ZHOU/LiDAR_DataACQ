@@ -2,6 +2,10 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-20：采集会话目录使用 UTF-8 标准字符串（用户定）
+
+Windows Release 构建通过。FamilyCore 和四个采集卡仓库 CTest 共 25/25，保存测试核对中文会话目录和功率谱、风廓线 JSON 的会话字段。主程序生命周期 CTest 8/8，后端公开头独立编译、装配探针、Workbench qmllint 和原入口 8 秒离屏冒烟均通过。
+
 ## 2026-11-20：DAQ 上行进料统一只读 span（用户定）
 
 FamilyCore 的接收处理测试校验 `assemble` 收到 Handle 原始字节地址、长度、NUL 和高位字节。Windows Release 独立构建与 CTest 通过，FamilyCore 16/16、CDL5 3/3、HFNL 1/1、国耀 1/1、SimCardDevice 4/4。后端公开头独立编译及模块边界探针通过。
