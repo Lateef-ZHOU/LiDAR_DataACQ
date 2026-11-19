@@ -19,15 +19,15 @@
 Cdl5Channels sampleChannels(double x)
 {
     const auto channel = [x]<int Channel>() {
-        using Spec = Cdl5ChannelSpec<Channel>;
-        auto spectrum = std::make_unique<Spectrum<Spec>>();
-        for (int row = 0; row < Spec::rangeGateCount; ++row)
-            for (int bin = 0; bin < Spec::frequencyBinCount; ++bin) {
+        constexpr auto params = cdl5Params[Channel];
+        auto spectrum = std::make_unique<Spectrum<params>>();
+        for (int row = 0; row < params.rangeGateCount; ++row)
+            for (int bin = 0; bin < params.frequencyBinCount; ++bin) {
                 const double f = (bin - (42.0 + Channel * 15.0)) / 9.0;
                 const double r = (row - 200.0) / 100.0;
-                (*spectrum)[row * Spec::frequencyBinCount + bin] = 1.0 + (100 + 10 * std::sin(x)) * std::exp(-f*f-r*r);
+                (*spectrum)[row * params.frequencyBinCount + bin] = 1.0 + (100 + 10 * std::sin(x)) * std::exp(-f*f-r*r);
             }
-        return DAQChannel<Spec>(std::move(spectrum));
+        return DAQChannel<params>(std::move(spectrum));
     };
     return std::make_shared<Cdl5Channels::element_type>(channel.operator()<0>(), channel.operator()<1>(), channel.operator()<2>());
 }

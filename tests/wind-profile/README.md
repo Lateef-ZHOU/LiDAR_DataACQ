@@ -1,6 +1,6 @@
 # 统一垂直风廓线存储验证
 
-`VerticalWindProfileUnit<Spec>` 在 FamilyCore 的 `DAQFamily/DAQChannelSpec.h` 中定义，保存墙钟时间、高度角和静态定长 ENU 数组；缺测用 nullopt，零向量为静风。整帧禁止复制和移动，先在最终对象内计算，再交出只读共享份额。DAQ、绘图和保存直接持有该具体帧的只读共享份额；仿真采样持有相同的具体风廓线帧，由 FamilyCore 的 WindProfile::windAt 采样。历史由 `WallClockHistory<帧份额, 时间提取器>` 持有，复用 Boost 环形容器；高度、插值和反演行为不变。
+`VerticalWindProfileUnit<P>` 在 FamilyCore 的 `DAQFamily/DAQChannelSpec.h` 中定义，`P` 为编译期通道规格 `DAQParams`。风廓线保存墙钟时间、高度角和静态定长 ENU 数组，缺测用 nullopt，零向量为静风。整帧禁止复制和移动，先在最终对象内计算，再交出只读共享份额。DAQ、绘图和保存直接持有该具体帧的只读共享份额。仿真采样持有相同的具体风廓线帧，由 FamilyCore 的 WindProfile::windAt 采样。历史由 `WallClockHistory<帧份额, 时间提取器>` 持有，复用 Boost 环形容器。
 
 在仓库根执行，CMake 路径见[维护操作](../../docs/maintenance/validation.md)：
 

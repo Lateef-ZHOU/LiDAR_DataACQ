@@ -2,6 +2,14 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-20：采集通道规格迁移
+
+用相邻源码覆盖联调 FamilyCore、ChartCore 和四种采集卡官邸。Windows Release 构建通过，独立库 CTest 分别为 FamilyCore 16/16、ChartCore 4/4、CDL5 3/3、HFNL 1/1、国耀 1/1、SimCardDevice 4/4。后端边界与公开头自足编译、风廓线反演和插值探针通过。
+
+主程序生命周期 CTest 8/8。`laser_assembly` 验证九个 6/15/30 m 图页、径向风/CNR 的距离读数和数据接线。原 `build/run_LiDAR_DataACQ.cmd` 对应的 Release 程序离屏运行满 8 秒，stderr 与字体提示基线一致。验证使用软件回放和仿真。
+
+`all_qmllint` 返回 0。按 QML 文件名和诊断文案去重的 29 项提示，均可在此前的 lint 日志中找到。验证日志见原 `build/daq-params-*.log`。
+
 ## 工具放在哪里，哪些可以再用
 
 工具工作目录：`C:/Users/lateef_zhou/.codex/lidar-tools/`，由当前维护者独立管理。验证记录位于 `C:/Users/lateef_zhou/.codex/lidar-maintenance/2026-10-17/`。

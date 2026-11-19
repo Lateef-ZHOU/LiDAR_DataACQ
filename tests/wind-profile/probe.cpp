@@ -10,16 +10,16 @@
 #include <QCoreApplication>
 
 namespace {
-struct ProfileSpec {
- static constexpr const char *name = "test";
- static constexpr int rangeGateCount = 3, frequencyBinCount = 1;
- static constexpr double rangeStartM = 0, rangeStepM = 60, frequencyStartMHz = 0, frequencyStepMHz = 1, wavelengthM = 1.55e-6, zeroWindMHz = 80;
+constexpr DAQParams ProfileSpec{
+    .wavelengthM = 1.55e-6, .zeroWindMHz = 80,
+    .rangeStartM = 0, .rangeStepM = 60, .frequencyStartMHz = 0, .frequencyStepMHz = 1,
+    .rangeGateCount = 3, .frequencyBinCount = 1,
 };
 void require(bool ok, const char *message) { if (!ok) throw std::runtime_error(message); }
 bool close(double a, double b) { return std::abs(a - b) < 1e-9; }
-struct GridSpec : ProfileSpec { static constexpr double rangeStartM = 30, rangeStepM = 30; };
-struct FractionalSpec : ProfileSpec { static constexpr int rangeGateCount = 5; static constexpr double rangeStepM = 0.1; };
-struct SingleSpec : ProfileSpec { static constexpr int rangeGateCount = 1; };
+constexpr auto GridSpec = [] { auto params = ProfileSpec; params.rangeStartM = 30; params.rangeStepM = 30; return params; }();
+constexpr auto FractionalSpec = [] { auto params = ProfileSpec; params.rangeGateCount = 5; params.rangeStepM = 0.1; return params; }();
+constexpr auto SingleSpec = [] { auto params = ProfileSpec; params.rangeGateCount = 1; return params; }();
 using Frame = VerticalWindProfileUnit<GridSpec>;
 std::shared_ptr<const Frame> frameAt(RxTime at, double speed)
 {

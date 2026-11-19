@@ -6,6 +6,7 @@
 - 具体云台收集器归官邸、两轴速度强制携带、官邸直接实现命令虚函数（详见各仓 README）
 - 上下文文档精简与归档；冻结机制简化为用户显式确认
 - Algorithm 删除 `LinearArray.h` 并冻结；ChartCore 轴配置迁入 `SurfaceGrid`
+- 采集通道迁移到 `DAQParams` 非类型模板参数。FamilyCore、ChartCore 与 CDL5、HFNL、国耀和仿真采集卡已联调，现有图页和落盘继续使用各自的通道顺序。
 
 ## 验证基线
 

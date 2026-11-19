@@ -299,6 +299,7 @@ public:
     MissingDecode() : GMBDevice({}, {}, nullptr) {}
     bool withinTravel(double, double) const override { return true; }
     bool hasSlipRing() const noexcept override { return true; }
+    std::vector<std::vector<unsigned char>> stopCommands() const override { return SimGimbalVocab::stopOf(); }
 private:
 public:
     std::optional<GMBParameters> paramsFor(const PanTiltModel &target, std::chrono::milliseconds hold,
@@ -619,8 +620,10 @@ void liveDevices()
         auto &card = dynamic_cast<SimCardDevice &>(hub.cards().back().get());
         QObject::connect(&card, &SimCardDevice::channelsReady, &card, [&](const SimCardDevice::Channels &channels) {
             const auto &values = std::get<0>(*channels).spectrum;
-            require(values && values->rangeGateCount == SimCardConfig::geometry.row && values->frequencyBinCount == SimCardConfig::geometry.col
-                    && values->rangeStepM == SimCardConfig::gateSpacingM, "invalid live spectrum");
+            using Frame = std::remove_cvref_t<decltype(*values)>;
+            require(values && Frame::params.rangeGateCount == SimCardConfig::geometry.row
+                    && Frame::params.frequencyBinCount == SimCardConfig::geometry.col
+                    && Frame::params.rangeStepM == SimCardConfig::gateSpacingM, "invalid live spectrum");
             ++frames;
         });
         AngleChartItem history(gimbal.chartParameters().value("configuration").toMap());
@@ -648,12 +651,10 @@ void liveDevices()
 // 完成/取消次序由屏障控制，整个断言经过真实 Device、begin、收包线程和主线程交付。
 struct FeedGate { QSemaphore entered, proceed; };
 // 机制专项的最小通道规格：一门 × 四频点。
-struct RoutingChannelSpec
-{
-    static constexpr const char *name = "";
-    static constexpr double wavelengthM = 1.55e-6, zeroWindMHz = 1.5;
-    static constexpr int rangeGateCount = 1, frequencyBinCount = 4;
-    static constexpr double rangeStartM = 0, rangeStepM = 1, frequencyStartMHz = 0, frequencyStepMHz = 1;
+inline constexpr DAQParams RoutingChannelSpec{
+    .wavelengthM = 1.55e-6, .zeroWindMHz = 1.5,
+    .rangeStartM = 0, .rangeStepM = 1, .frequencyStartMHz = 0, .frequencyStepMHz = 1,
+    .rangeGateCount = 1, .frequencyBinCount = 4,
 };
 class RoutingCollector final : public TypedDAQCollector<DAQChannel<RoutingChannelSpec>>
 {
@@ -1524,7 +1525,8 @@ void rejectedRequestCleanup()
 
     // 云台族由真实 paramsFor 拒绝不合型号的参数（俯仰越出 0~90°）：造不出参数，也就到不了 begin。
     SimGimbalDevice gimbal{nullptr};
-    require(!gimbal.paramsFor(PanTiltModel(0, -45), {}, {}), "out-of-travel gimbal target produced parameters");
+    require(!gimbal.paramsFor(PanTiltModel(0, -45), {}, SimGimbalConfig::panSpeedDefault, SimGimbalConfig::tiltSpeedDefault),
+            "out-of-travel gimbal target produced parameters");
 
     // 拒收收尾必须出示原令牌，不能撤掉另一个持有者的在途任务。
     auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
@@ -2132,6 +2134,7 @@ public:
     mutable QList<std::chrono::milliseconds> holds;
     ~SnapshotGimbal() override { PreDestruction(); }
     bool hasSlipRing() const noexcept override { return true; }
+    std::vector<std::vector<unsigned char>> stopCommands() const override { return McztVocab::stopOf(); }
 Q_SIGNALS:
     void lockChanged(HandleCore::ResourcePhase) override;
     void mountingChanged(const WorldModel &) override;
