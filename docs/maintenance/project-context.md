@@ -385,7 +385,7 @@ makeSelf 的并发前提是实现只读不可变配置、不访问 worker 正在
 
 看门狗仅在 timeoutMs() > 0 时启用，非正值（包括 NoWatchdogMs）均不设表。重试通过 makeSelf、CAS 替换和 buildStart 开始新尝试，不发送 buildStop；停机命令仍只在撤单路径发送。命令表是否为空不决定是否启用看门狗，不以常发流等型号特征推断该策略。
 
-国耀 Collector/Device/处理工厂 以几何配置为模板参数，450×200 和 640×128 是不同类型，UDP 长度和包数由配置派生。需要 Q_OBJECT 的设备使用非模板末端类声明信号和属性，模板保留共享流程。三种云台分别使用带型号标签的 TypedGMBCollector，共享到位/驻留实现与 target()/measured() 读口，仍可进入同一个 GMBFamily 接口。混合采集名单继续使用族基，不限制采集卡组合。
+国耀 Collector/Device/处理工厂 以几何配置为模板参数，450×200 和 640×128 是不同类型，UDP 长度和包数由配置派生。需要 Q_OBJECT 的设备使用非模板末端类声明信号和属性，模板保留共享流程。三种云台各自实现 final Collector 子类，按 GMBParameters 构造；共享到位/驻留实现与 measured() 读口，目标位形从 GMBParameters 读取，仍可进入同一个 GMBFamily 接口。混合采集名单继续使用族基，不限制采集卡组合。
 
 收包线程先执行 `onStream`，再尝试给当前收集器喂料。因此云台空闲时仍更新角度。完成结果要以原子比较交换确认它仍是当前一轮，旧轮迟到结果不会完成新轮；完成回调回到主线程。普通停止则撤掉运行槽位、发送停止指令并以空结果通知等待者。撤单不以 isOpen 预判：始终将 buildStop 命令交给 Handle，连接或发送失败由 Handle 报告，并继续以空结果通知等待者。预析构进入 Handle.stop 时先同步撤单并发送，随后才促断等待；已撤销的运行槽不会再次发送。空命令表仍不发送、不报失败。Device 的 onStream 是必传回调：DAQ 原样交回字节，GMB 解码并返回位形，型号级 decodeStream 保持纯虚。
 
