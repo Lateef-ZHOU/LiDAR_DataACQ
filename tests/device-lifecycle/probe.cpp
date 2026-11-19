@@ -2179,8 +2179,9 @@ void mcztParameterSnapshot()
     McztDevice gimbal{nullptr};
     require(gimbal.metaObject()->indexOfProperty("panSpeed") == -1
             && gimbal.metaObject()->indexOfProperty("tiltSpeed") == -1, "backend retained editable speeds");
-    require(gimbal.withinTravel(0, -2) && gimbal.withinTravel(360, 92)
-            && !gimbal.withinTravel(0, -2.01), "preview no longer checks pure angle bounds");
+    require(gimbal.withinTravel(0, -90) && gimbal.withinTravel(360, 270)
+            && !gimbal.withinTravel(0, -90.01) && !gimbal.withinTravel(0, 270.01),
+            "preview no longer checks pure angle bounds");
     const PanTiltModel target(10, 20);
     const std::chrono::milliseconds hold = std::chrono::seconds(2);
     require(!gimbal.paramsFor(target, hold, NAN, 1.0), "nonfinite speed request accepted");

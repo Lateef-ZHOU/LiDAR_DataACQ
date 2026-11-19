@@ -29,7 +29,8 @@ Cdl5Channels sampleChannels(double x)
             }
         return DAQChannel<params>(std::move(spectrum));
     };
-    return std::make_shared<Cdl5Channels::element_type>(channel.operator()<0>(), channel.operator()<1>(), channel.operator()<2>());
+    return std::make_shared<Cdl5Channels::element_type>(channel.operator()<0>(), channel.operator()<1>(),
+        channel.operator()<2>(), channel.operator()<3>());
 }
 
 int main(int argc, char **argv)
@@ -69,10 +70,10 @@ int main(int argc, char **argv)
     auto *laser = qobject_cast<Rayshining::LaserUdpDevice *>(qmlAttachedPropertiesObject<Rayshining::LaserUdpDevice>(devices.at(3)));
     if (!laser || laser->isOpen() || laser->parent() != devices.at(3)) return 6;
     {
-        const int steps[] = {6, 15, 30};
+        const int steps[] = {6, 15, 30, 60};
         QQmlListReference plots(devices.at(1), "mainPages");
-        if (plots.count() != 9) return 10;
-        for (int channel = 0; channel < 3; ++channel) {
+        if (plots.count() != 12) return 10;
+        for (int channel = 0; channel < Cdl5::Channels; ++channel) {
             const int step = steps[channel];
             const QString prefix = QStringLiteral("%1m·").arg(step);
             for (int plot = 0; plot < 3; ++plot)
@@ -104,7 +105,7 @@ int main(int argc, char **argv)
             if (turns.at(g) != gimbals.at(g)) return 11;
     }
     if (!dynamic_cast<DAQFamily *>(cdl5) || std::make_shared<Cdl5Collector>(*cdl5->paramsFor(1, std::nullopt, std::nullopt, {}, false))->settled()) return 12;
-    for (int channel = 0; channel < 3; ++channel) {
+    for (int channel = 0; channel < Cdl5::Channels; ++channel) {
         auto *radial = cdlPage->findChild<QObject *>(QString("radialADC%1").arg(channel));
         auto *barbs = cdlPage->findChild<WindBarbChart *>(QString("barbsADC%1").arg(channel));
         if (!radial || !barbs || !qobject_cast<Wind2DItem *>(radial->property("windPlot").value<QObject *>())
@@ -123,7 +124,7 @@ int main(int argc, char **argv)
     Q_EMIT cdl5->profilesReady(profiles);
     engine.collectGarbage();
     if (!std::apply([](const auto &...column) { return ((column.use_count() == 2) && ...); }, profiles)) return 15;
-    // 每个图只留自己的原帧，不能将完整三通道元组留在历史里。
+    // 每张风廓线图只在历史中持有自己的通道帧。
 
     for (auto *view : windows) { view->setWidth(1440); view->setHeight(900); }
     QTimer pages;
@@ -162,7 +163,7 @@ int main(int argc, char **argv)
         }
         for (const auto *state : backends)
             if (state->property("isOpen").toBool()) { app.exit(8); return; }
-        std::cout << "4 devices in 1 window, 3 tasks, 1 GMB and 1 DAQ family registered in every task, unique backends, 9 flat 6/15/30 m chart pages, uniform chart types and data, 8 second smoke passed\n";
+        std::cout << "4 devices, 3 tasks, 12 flat 6/15/30/60 m chart pages, uniform chart types and data, 8 second smoke passed\n";
         app.quit();
     });
     return app.exec();

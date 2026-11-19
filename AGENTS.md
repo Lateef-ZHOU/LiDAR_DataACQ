@@ -11,12 +11,11 @@
 3. 区分三类信息：**用户已定**是约束，**代码现状**是可验证事实，**待定**不能擅自落实。
 4. 当前用户指示优先。代码与旧裁定冲突时记录差异、核查依据；代码存在本身不等于用户批准。
 
-## 现状快照（2026-11-19）
+## 现状快照（2026-11-20）
 
 **版本与发布**
-- master 最近发布为 Windows Release 2.4.0（2026-11-10），四设备三任务，18 项自有依赖从 GitHub 固定构建；说明见 [docs/windows-release.md](docs/windows-release.md)。
+- Windows Release 2.5.0 为四设备三任务测试版，18 项自有依赖从 GitHub 固定构建，见 [Windows 运行说明](docs/windows-release.md)。
 - 版本号只写在 CMakeLists.txt 的 `project(VERSION)`；规则见 CHANGELOG 开头。
-- 2.4.0 后的本地未发布改动（族数据算法移入 FamilyCore、静态帧、GMB span 等）见各仓 README 和维护操作；远端固定提交未更新。
 
 **装配**（`include/Workbench.qml`，`include/` 只有工作台启动与静态装配）
 - 设备页：铭辰转台 `McztModule`、CDL5 10 kHz `Cdl5Module`、温控网口 `Tcm232UdpModule`、激光网口 `LaserUdpModule`。
@@ -25,12 +24,13 @@
 - 网口端点：Windows 192.168.100.200 ↔ 板端 192.168.100.100；CDL5 UDP 55200、激光 55100、温控 55300。界面只选网卡，不要求给系统网卡配置这些 IP；对端 MAC 由 ARP 学习。
 
 **依赖与构建入口**
-- TaskCore 本地更名 FamilyCore，DeviceCoro.h 下移 DeviceCore；本地构建使用 FETCHCONTENT_SOURCE_DIR_LIDAR_FAMILYCORE。GitHub 改名与固定提交更新待发布。
+- FamilyCore 本地采用新名称，GitHub 远端仍为 TaskCore。DeviceCoro.h 归 DeviceCore。
 - 版本入口：`cmake/HandleDependency.cmake`、`ModuleDependencies.cmake`、`ResidenceDependencies.cmake`；清单和职责见 [modules/README.md](modules/README.md)。
-- 原 `build/` 已清除全部相邻源码覆盖，18 项按 GitHub 地址和完整提交固定检出。运行 `build/run_LiDAR_DataACQ.cmd`，仍原地更新这一入口。
+- 发布构建从空构建目录拉取锁定提交。日常联调仍可使用 `build/` 的源码覆盖与 `build/run_LiDAR_DataACQ.cmd` 启动入口。
 
-**CDL5 与板卡**
-- cdl5Device 只有一种规格：ADC0 的 6/15/30 m 三路各 240 门 × 240 频点，九张图按门宽命名。功率谱按真实斜距与频率标注，径向风速/CNR 用各路斜距；零风速参考为型号常量 80 MHz。细节见 [CDL5 三门宽核查](docs/maintenance/cdl5-adc0-multires-review.md)。
+**硬件测试口径**
+- cdl5Device 上位机适配 PL `0x26111901` 和配套 PS。ADC0 的 6/15/30/60 m 四路各 240 门 × 240 频点，十二张图按门宽命名，均以各路斜距为基础。零风速参考共用 80 MHz。实体板 PS/PL 本轮留待更新。
+- 铭辰本机俯仰测试范围为 −90°～270°，两个端点以独立协议码发送，实际机械行程待实测。
 - 板端 PS 维护源码在 cdl5Device 本地分支 `codex/board-ps-local`，公开分支不含。
 - 未经用户明确授权，不操作板卡、FPGA、root 镜像、eMMC，不发出光命令。
 
