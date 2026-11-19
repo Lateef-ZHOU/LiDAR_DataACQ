@@ -302,7 +302,7 @@ public:
 private:
 public:
     std::optional<GMBParameters> paramsFor(const PanTiltModel &target, std::chrono::milliseconds hold,
-        const std::optional<GMBParameters::Speeds> &speeds) const override { return GMBParameters(*this, target, hold, speeds); }
+        const double panSpeed, const double tiltSpeed) const override { return GMBParameters(*this, target, hold, panSpeed, tiltSpeed); }
 private:
 };
 static_assert(std::is_abstract_v<MissingDecode>);
@@ -1897,8 +1897,8 @@ void taskPreflight()
     RoutingDAQ card(std::make_shared<ConsumeAudit>());
     FixedTask fixed(nullptr); CycleTask cycle(nullptr); SnakeTask snake(nullptr);
     require(gimbal.setMounting(WorldModel(0, 45), {}), "preflight mounting setup failed");
-    require(gimbal.paramsFor(gimbal.gimbalOf(WorldModel(180, 10)), std::chrono::seconds(2), GMBParameters::Speeds{30, 20})
-            && !gimbal.paramsFor(gimbal.gimbalOf(WorldModel(0, 10)), std::chrono::seconds(2), GMBParameters::Speeds{30, 20}),
+    require(gimbal.paramsFor(gimbal.gimbalOf(WorldModel(180, 10)), std::chrono::seconds(2), 30.0, 20.0)
+            && !gimbal.paramsFor(gimbal.gimbalOf(WorldModel(0, 10)), std::chrono::seconds(2), 30.0, 20.0),
             "preflight fixture does not straddle physical travel");
     gimbal.open();
     require(card.open(ProbeParams{receive}) && spinUntil([&] { return gimbal.device().isOpen() && card.device().isOpen(); }), "preflight devices offline");
@@ -2117,9 +2117,9 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
 // 用真实铭辰参数与 Collector 成帧、受控 Handle 代替硬件，检查三种真实协程的启动参数边界。
 // 与族层 begin 相同：先经真实 paramsFor 校验量化，再以参数构造铭辰收集器（成帧在型号标签里）。
 std::shared_ptr<McztCollector> mcztCollector(const McztDevice &model, const PanTiltModel &target, const std::chrono::milliseconds hold,
-                                             const std::optional<GMBParameters::Speeds> &speeds)
+                                             const double panSpeed, const double tiltSpeed)
 {
-    const auto p = model.paramsFor(target, hold, speeds);
+    const auto p = model.paramsFor(target, hold, panSpeed, tiltSpeed);
     return p ? std::make_shared<McztCollector>(*p) : nullptr;
 }
 class SnapshotGimbal final : public GMBDevice<ProbeHandle, McztCollector>
@@ -2147,14 +2147,14 @@ private:
 public:
     // 协程发令前对每束预验一次：在此记录真实成帧，检验启动快照逐束一致。
     std::optional<GMBParameters> paramsFor(const PanTiltModel &target, std::chrono::milliseconds hold,
-        const std::optional<GMBParameters::Speeds> &speeds) const override
+        const double panSpeed, const double tiltSpeed) const override
     {
-        if (const auto result = mcztCollector(builder_, target, hold, speeds))
+        if (const auto result = mcztCollector(builder_, target, hold, panSpeed, tiltSpeed))
         {
             orders.push_back(result->buildStart().front());
             holds.append(hold);
         }
-        return builder_.paramsFor(target, hold, speeds);
+        return builder_.paramsFor(target, hold, panSpeed, tiltSpeed);
     }
 };
 
@@ -2175,11 +2175,10 @@ void mcztParameterSnapshot()
             && !gimbal.withinTravel(0, -2.01), "preview no longer checks pure angle bounds");
     const PanTiltModel target(10, 20);
     const std::chrono::milliseconds hold = std::chrono::seconds(2);
-    require(!gimbal.paramsFor(target, hold, GMBParameters::Speeds{NAN, 1.0}), "nonfinite speed request accepted");
-    require(!gimbal.paramsFor(target, hold, std::nullopt), "Mczt silently supplied cached/default speed");
-    const auto original = mcztCollector(gimbal, target, hold, GMBParameters::Speeds{12.34, 1.26});
+    require(!gimbal.paramsFor(target, hold, NAN, 1.0), "nonfinite speed request accepted");
+    const auto original = mcztCollector(gimbal, target, hold, 12.34, 1.26);
     require(original && hasSpeedCodes(original->buildStart().front(), 123, 13), "speed quantization differs");
-    const auto changed = mcztCollector(gimbal, target, hold, GMBParameters::Speeds{-100, 100});
+    const auto changed = mcztCollector(gimbal, target, hold, -100.0, 100.0);
     require(changed && hasSpeedCodes(changed->buildStart().front(), 1, 20), "speed bounds not applied before encoding");
     const auto retry = std::make_shared<McztCollector>(original->parameters);
     require(retry->buildStart() == original->buildStart() && hasSpeedCodes(retry->buildStart().front(), 123, 13),
