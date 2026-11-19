@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <span>
@@ -15,6 +16,7 @@
 #include <vector>
 #include <QEvent>
 #include <QCoreApplication>
+#include <QDir>
 #include <QGuiApplication>
 #include <QElapsedTimer>
 #include <QSemaphore>
@@ -47,7 +49,7 @@ static std::vector<unsigned char> sendBytes(const QByteArray &bytes)
 // 机制专项不经型号造参数：自行派生通行证（通行证只防误用，不防刻意派生）。
 struct TestDaqKey : DAQParamsKey { TestDaqKey() {} };
 DAQParameters daqParams(const int accumSec = 0, std::optional<WorldModel> pose = std::nullopt,
-                        std::optional<QDir> saveRoot = std::nullopt, std::string sessionDir = {}, const bool sync = false)
+                        std::optional<std::filesystem::path> saveRoot = std::nullopt, std::string sessionDir = {}, const bool sync = false)
 {
     return DAQParameters(TestDaqKey(), accumSec, std::move(pose), std::move(saveRoot), std::move(sessionDir), sync);
 }
@@ -740,7 +742,8 @@ public:
         : DAQDevice({}, {}, nullptr), audit_(std::move(audit)) {}
     ~RoutingDAQ() override { PreDestruction(); }
     // 测试型号约定：累积时间为负即参数不合本型号，paramsFor 拒绝。
-    std::optional<DAQParameters> paramsFor(int accumSec, std::optional<WorldModel> pose, std::optional<QDir> saveRoot,
+    std::optional<DAQParameters> paramsFor(int accumSec, std::optional<WorldModel> pose,
+                                           std::optional<std::filesystem::path> saveRoot,
                                            std::string sessionDir, bool sync) const override
     {
         if (accumSec < 0) return std::nullopt;
@@ -779,7 +782,7 @@ struct TimedRequest
     std::string sessionDir;
     bool sync = false;
     std::optional<WorldModel> pose;
-    std::optional<QDir> saveRoot;
+    std::optional<std::filesystem::path> saveRoot;
 };
 TimedRequest timed(const int timeoutMs, TimedRequest request) { request.timeoutMs = timeoutMs; return request; }
 
@@ -918,7 +921,7 @@ void acquisitionStartAndSaveSnapshot()
             const auto frame = audit->snapshot().back();
             require(frame->parameters.accumSec == expectedAccumulation && frame->parameters.sessionDir == expectedSession
                     && frame->parameters.saveRoot.has_value() == save
-                    && (!save || QUrl::fromLocalFile(frame->parameters.saveRoot->absolutePath()) == expectedDirectory),
+                    && (!save || QUrl::fromLocalFile(QDir(*frame->parameters.saveRoot).absolutePath()) == expectedDirectory),
                     "test loop did not retain clicked accumulation and save snapshot");
         }
         card.cancelTest();
@@ -985,7 +988,7 @@ void collectorParameterContracts()
 {
     // 型号公开构造按请求参数造出完整、可写、带上下文的新斗；看门狗以同一参数另造独立的重试斗。
     const auto checkConstruction = []<typename C>() {
-        const auto context = daqParams(0, WorldModel(10, 20), QDir("."), "request-context", true);
+        const auto context = daqParams(0, WorldModel(10, 20), std::filesystem::path("."), "request-context", true);
         const auto frame = std::make_shared<C>(daqParams(3, context.pose, context.saveRoot, context.sessionDir, context.sync));
         require(frame && !frame->settled(), "request parameters did not construct a fresh collector");
         const auto &received = frame->parameters;
@@ -1066,7 +1069,7 @@ void oldCompletionWatchdog(bool timedNext, bool stopBeforeNext)
         require(QThread::currentThread() == device.thread(), "onConsume was not triggered on GUI");
         ++submitted;
     });
-    const TimedRequest context{NoWatchdogMs, {}, "old-completed-frame", true, WorldModel(10, 20), QDir(".")};
+    const TimedRequest context{NoWatchdogMs, {}, "old-completed-frame", true, WorldModel(10, 20), std::filesystem::path(".")};
     require(device.start(timed(timedNext ? 1000 : 30, context), [&](auto frame) {
         require(frame && submitted == 1, "completion preceded onConsume"); ++done;
     }, {}), "old run failed");
@@ -2054,7 +2057,7 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
         const auto frameA = aa->snapshot().back();
         require(frameA->parameters.pose && frameA->parameters.saveRoot
                 && frameA->parameters.sync == syncs[i] && frameA->parameters.accumSec == 7
-                && frameA->parameters.saveRoot->absolutePath() == originalFolder, "A lost launch snapshot context");
+                && QDir(*frameA->parameters.saveRoot).absolutePath() == originalFolder, "A lost launch snapshot context");
         require(PanTiltModel::distance(gimbal.gimbalOf(*frameA->parameters.pose),
                                       PanTiltModel(expected[i], 0)) < 0.1, "wrong beam pose in consumed frame");
         const auto &sessionA = frameA->parameters.sessionDir;
@@ -2109,7 +2112,7 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
     require(spinUntil([&] { return !task.running() && aa->snapshot().size() == completed + 1; }),
             "cancel/failure lost completed A");
     require(aa->snapshot().back()->parameters.accumSec == 11 && aa->snapshot().back()->parameters.saveRoot
-            && aa->snapshot().back()->parameters.saveRoot->absolutePath() == folder.toLocalFile(),
+            && QDir(*aa->snapshot().back()->parameters.saveRoot).absolutePath() == folder.toLocalFile(),
             "restart did not adopt the new accumulation and folder snapshot");
     require(!aa->snapshot().back()->parameters.sync && ab->snapshot().size() == completed,
             "restart initial beam synced or unfinished B was consumed");

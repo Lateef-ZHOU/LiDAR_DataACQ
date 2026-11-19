@@ -2,6 +2,10 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-20：采集保存根目录使用标准路径（用户定）
+
+用相邻库源码完成 Windows Release 增量构建。FamilyCore、四个采集卡官邸及三个任务官邸 CTest 共 28/28。保存测试从带中文、空格和特殊字符的目录读回功率谱与风廓线 JSON。设备生命周期 CTest 8/8，覆盖界面本地目录快照和禁用保存时的空值。后端边界探针、装配探针、Workbench qmllint 和原入口 8 秒离屏冒烟通过，冒烟 stderr 与基线一致。CDL5 的 Linux 专用 pipeline 用例随签名适配，本轮验证在 Windows 完成。
+
 ## 2026-11-20：采集会话目录使用 UTF-8 标准字符串（用户定）
 
 Windows Release 构建通过。FamilyCore 和四个采集卡仓库 CTest 共 25/25，保存测试核对中文会话目录和功率谱、风廓线 JSON 的会话字段。主程序生命周期 CTest 8/8，后端公开头独立编译、装配探针、Workbench qmllint 和原入口 8 秒离屏冒烟均通过。

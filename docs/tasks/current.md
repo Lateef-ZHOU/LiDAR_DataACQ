@@ -9,6 +9,7 @@
 - 采集通道迁移到 `DAQParams` 非类型模板参数。FamilyCore、ChartCore 与 CDL5、HFNL、国耀和仿真采集卡已联调，现有图页和落盘继续使用各自的通道顺序。
 - DAQ 上行进料统一为 `std::span<const unsigned char>`。各型号按包同步解析或将需留存的字节复制到自己的收帧缓冲。
 - DAQ 请求的 `sessionDir` 使用 UTF-8 的 `std::string`，保存层写路径和 JSON 时转换为 Qt 字符串。
+- DAQ 请求的 `saveRoot` 使用 `std::optional<std::filesystem::path>`，空值表示不落盘。界面入口转换本地目录，保存层在拼接文件路径时转换为 Qt 路径。
 
 ## 验证基线
 
