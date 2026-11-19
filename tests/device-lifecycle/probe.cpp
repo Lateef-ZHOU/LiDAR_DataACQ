@@ -666,9 +666,9 @@ public:
     int timeoutMs() const override { return NoWatchdogMs; } // 测试型号常量：不设看门狗
 private:
     // 每包即一整帧；机制专项只审计完成次序，最小的一路通道（一门 × 四频点）即可判齐。
-    std::optional<Frame> assemble(QByteArrayView item, RxTime at) override
+    std::optional<Frame> assemble(std::span<const unsigned char> item, RxTime at) override
     {
-        buf_ = item.toByteArray();
+        buf_ = QByteArray(reinterpret_cast<const char *>(item.data()), static_cast<qsizetype>(item.size()));
         frameTime_ = at;
         auto values = std::make_unique<Spectrum<RoutingChannelSpec>>();
         (*values)[0] = 1; (*values)[1] = 2; (*values)[2] = 9; (*values)[3] = 2;
@@ -685,7 +685,7 @@ struct InheritedFeed : TypedDAQCollector<DAQChannel<RoutingChannelSpec>>
     std::vector<std::vector<unsigned char>> buildStart() const override;
     int timeoutMs() const override;
 private:
-    std::optional<Frame> assemble(QByteArrayView, RxTime) override;
+    std::optional<Frame> assemble(std::span<const unsigned char>, RxTime) override;
 };
 struct UsingFeed : InheritedFeed
 {
@@ -695,13 +695,13 @@ struct UsingFeed : InheritedFeed
 struct HiddenFeed : InheritedFeed
 {
     using InheritedFeed::InheritedFeed;
-    bool feed(const QByteArray &, RxTime);
+    bool feed(const Feed &, RxTime);
 };
 struct OverloadedFeed : InheritedFeed
 {
     using InheritedFeed::InheritedFeed;
     using InheritedFeed::feed;
-    bool feed(QByteArray &&, RxTime);
+    bool feed(Feed &&, RxTime);
 };
 struct MissingConstructor : InheritedFeed
 {

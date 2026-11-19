@@ -42,7 +42,7 @@
 - `Lidar::FamilyModels` 是 FamilyCore 内 `models/` 的轻量入口，只传递 Algorithm；完整 `Lidar::FamilyCore` 入口再引入 DeviceCore、Qt Core 和 OpenMP。两个入口须固定同一版本。
 - 唯一 QObject 来自 Handle；Device 继承具体 Handle 与纯 C++ DeviceBase，直接实现 `onData`。官邸 QML 页通过 attached 属性唯一创建并拥有 final 后端。
 - 云台族：末端官邸直接继承 `GMBDevice<HandleT, CollectorT>`，协程按束保存 `GMBParameters`（目标、停稳、两轴速度），官邸 `paramsFor` 是造出参数的唯一入口。收集器归官邸，族层只保留公共到位/驻留判据。
-- 采集卡族：无处理线程，官邸 Collector 持有原始帧缓冲与凑帧状态，族层只认 `assemble(字节, 时刻)`。功率谱、径向风和 CNR 通过只读共享份额交付。
+- 采集卡族：收包线程同步借用 `std::span<const unsigned char>` 进料，跨包留存由官邸 Collector 的自有缓冲负责。功率谱、径向风和 CNR 通过只读共享份额交付。
 - 连接阶段统一为 `ResourcePhase`：主动 close 在所属线程促断前同步发 `AboutToRelease`；`Acquired`/`Released` 只用于回读事实。
 - 末端析构首句执行私有 `PreDestruction`：先停访问源并等待，再清本层状态，最后接续父层。
 - 一次采集 = 一只 Collector；运行槽单槽 CAS 决定交付权。普通取消保留已完成帧；退出只保证生命周期安全，不排空保存。

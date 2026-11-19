@@ -162,7 +162,8 @@ inline void samplingShutdownAndStaleFrame()
     int queries = 0;
     auto handle = std::make_unique<CallbackHandle<LidarSimCardHandle>>([&](const QByteArray &data, RxTime at) {
         entered.release(); acquire(release);
-        accepted = receiving.load()->feed(data, at);
+        accepted = receiving.load()->feed(
+            {reinterpret_cast<const unsigned char *>(data.constData()), static_cast<std::size_t>(data.size())}, at);
         completed.release();
     });
     SimCardParams<SimSpectrumGenerator::Input> params;

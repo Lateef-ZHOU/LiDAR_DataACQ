@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-20：DAQ 上行进料统一只读 span（用户定）
+
+FamilyCore 的接收处理测试校验 `assemble` 收到 Handle 原始字节地址、长度、NUL 和高位字节。Windows Release 独立构建与 CTest 通过，FamilyCore 16/16、CDL5 3/3、HFNL 1/1、国耀 1/1、SimCardDevice 4/4。后端公开头独立编译及模块边界探针通过。
+
+主程序原入口的 Release 构建、生命周期 CTest 8/8、CDL5 九图页装配均通过。Workbench 的 qmllint 返回 0。原程序离屏运行满 8 秒，stderr 与基线一致。
+
 ## 2026-11-20：采集通道规格迁移
 
 用相邻源码覆盖联调 FamilyCore、ChartCore 和四种采集卡官邸。Windows Release 构建通过，独立库 CTest 分别为 FamilyCore 16/16、ChartCore 4/4、CDL5 3/3、HFNL 1/1、国耀 1/1、SimCardDevice 4/4。后端边界与公开头自足编译、风廓线反演和插值探针通过。
