@@ -333,7 +333,7 @@ private:
         static_assert(FinalDevice<WithDecode, decltype(&WithDecode::PreDestruction)>);
         MissingDecode::PreDestruction();
     }
-    std::optional<PanTiltModel> decodeStream(const QByteArray &) override { return PanTiltModel(10, 20); }
+    std::optional<PanTiltModel> decodeStream(std::span<const unsigned char>) override { return PanTiltModel(10, 20); }
 
 };
 
@@ -2142,7 +2142,7 @@ private:
         static_assert(FinalDevice<SnapshotGimbal, decltype(&SnapshotGimbal::PreDestruction)>);
         GMBDevice::PreDestruction();
     }
-    std::optional<PanTiltModel> decodeStream(const QByteArray &) override { return std::nullopt; }
+    std::optional<PanTiltModel> decodeStream(std::span<const unsigned char>) override { return std::nullopt; }
     mutable McztDevice builder_{nullptr};
 public:
     // 协程发令前对每束预验一次：在此记录真实成帧，检验启动快照逐束一致。

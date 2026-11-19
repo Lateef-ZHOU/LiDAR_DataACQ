@@ -1,3 +1,7 @@
+## 2026-11-19：GMB 解码链接入只读字节视图（用户定）
+
+GMBDevice::onStream 直接将 Handle 的 std::span<const unsigned char> 交给型号 decodeStream，不再创建 QByteArray 适配。铭辰上行帧、亚安 Pelco 成帧校验和仿真协议均同步改用只读 span；Pelco 接收帧缓存使用 unsigned char。解码只在收包线程同步借用输入，排队到主线程的内容仍是解析后的 PanTiltModel 与 RxTime；发送侧协议词汇和 DAQ 的 assemble 输入类型不变。HandleCore、DeviceCore 未修改。
+
 ## 2026-11-18：HandleCore 依赖内容名统一（用户定）
 
 DeviceCore、FamilyCore 与主程序统一使用 FetchContent 内容名 lidar_handle_core；本地源码覆盖键为 FETCHCONTENT_SOURCE_DIR_LIDAR_HANDLE_CORE。宿主可先声明指定版本，再按任一顺序加载 HandleCore/DeviceCore；同名依赖只准备一次，已有 Lidar::HandleCore 目标直接复用。DeviceCore 原构建目录清除旧 LIDAR_HANDLECORE 覆盖键，主程序继续沿用原有正确参数，不加双名兼容。

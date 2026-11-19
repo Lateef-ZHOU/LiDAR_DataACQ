@@ -1,3 +1,9 @@
+## 2026-11-19：GMB 收包解码统一只读 span（用户定）
+
+FamilyCore 的 GMBDevice 不再把 Handle 输入包装为 QByteArray，型号解码、铭辰上行帧、亚安 Pelco 成帧校验及仿真 POD 解码均接收 std::span<const unsigned char>。Pelco 帧缓存同步改为无符号字节数组；排队到主线程的内容仍只有位形和时刻，不保存 span。DAQ 输入类型及 HandleCore、DeviceCore 未改。
+
+本轮实际验证：FamilyCore build-family Release CTest 16/16；主程序原 build Release CTest 8/8，8 秒离屏冒烟与基线一致；simonly build-required-speeds Release 零警告、CTest 11/11、all_qmllint 返回 0。仿真页面测试曾暴露原始字节容器被覆盖导致比较失败，测试改为比较解码后的命令字段后通过；生产解码链未因此修改。仅本地提交，不推送，不更新远端固定版本。
+
 ## 2026-11-18 冻结配置持锁发布及预检最终提示（用户定）
 
 | 库 | 复审候选 | 再次冻结及本机信任 | Windows 专项 | Windows 完整 | ArchHFNL Linux 完整 |
