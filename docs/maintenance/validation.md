@@ -6,9 +6,9 @@
 
 `DAQParams` 改为以距离门映射类型为模板参数：均匀用 `UniformRangeMapping<Start, Stop, GateCount>`（静态值，步长导出），非均匀小表用 `NonUniformRangeMapping<Edges>`，大表由型号定义满足 `RangeMapping` 的具名类型。CDL5 混合通道的 421 点边界表放进 `Cdl5::MixedRange` 的静态成员，规格签名只带类型名；把整张表作为模板实参会让 QML 元类型签名膨胀到约 5.7 KB，Qt 注册时超出 `/constexpr:steps` 上限（C2131）。
 
-- Windows Release：FamilyCore build-family CTest 16/16；ChartCore build-current CTest 4/4；cdl5、Hfnl、LidarQ、SimCard 官邸独立构建通过，CTest 分别为 4/4、1/1、1/1、4/4；主程序整编零警告、CTest 8/8，8 秒离屏冒烟 stderr 与基线一致。
+- Windows Release：FamilyCore build-family CTest 16/16；ChartCore build-current CTest 4/4；cdl5、Hfnl、LidarQ、SimCard 官邸独立构建通过，CTest 分别为 4/4、1/1、1/1、4/4；主程序整编零警告、CTest 8/8，8 秒离屏冒烟 stderr 与基线一致；设备生命周期 `build/daq-params-lifecycle` CTest 8/8。
 - 证据：各仓 `typemap-build.log`，主程序 `build/typemap-main-build.log`、`build/typemap-smoke.err`。沿用本地源码覆盖，未改远端固定提交；未操作板卡、FPGA 或镜像。
-- 预置失败：`tests/device-lifecycle` 的 `device_lifecycle`、`task_sequences`、`start_replacement` 在「preview no longer checks pure angle bounds」处失败，09:41（本轮改动前）的 `LastTest.log` 与 11-14 的失败记录相同；该断言期望铭辰俯仰 −90°～270°，与 2.5.2 起的 0°～180° 不符，属既有陈旧用例，本轮未改。
+- 顺带修复：`tests/device-lifecycle` 的 `device_lifecycle`、`task_sequences`、`start_replacement` 此前在 `withinTravel` 处失败——2.5.2 收紧协议量程时把预览判据一起带窄。预览应判模型位形域（方位整圈、俯仰 −90°～270°），设备可用行程 0°～180° 仍由协议量程、界面输入范围与 `paramsFor` 判定。McztDevice 恢复预览判据后，`build/daq-params-lifecycle` 重编并 CTest 8/8。
 
 ## 2026-11-20：2.5.3 铭辰水平到位容差（用户定）
 
