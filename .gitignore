@@ -9,3 +9,5 @@ dist/
 # 用户指南生成输出（源 .md 保留）
 docs/*.html
 docs/*.pdf
+build-release/
+build-release-*.log
