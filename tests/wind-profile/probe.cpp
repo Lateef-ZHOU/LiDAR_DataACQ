@@ -10,24 +10,24 @@
 #include <QCoreApplication>
 
 namespace {
-constexpr DAQParams<UniformRangeMapping<0.0, 60.0, 3>> ProfileSpec{
+constexpr DAQParams<UniformMapping<0.0, 60.0, 3>> ProfileSpec{
     .wavelengthM = 1.55e-6, .zeroWindMHz = 80,
     .frequencyStartMHz = 0, .frequencyStepMHz = 1,
     .frequencyBinCount = 1,
 };
 void require(bool ok, const char *message) { if (!ok) throw std::runtime_error(message); }
 bool close(double a, double b) { return std::abs(a - b) < 1e-9; }
-constexpr DAQParams<UniformRangeMapping<30.0, 30.0, 3>> GridSpec{
+constexpr DAQParams<UniformMapping<30.0, 30.0, 3>> GridSpec{
     .wavelengthM = 1.55e-6, .zeroWindMHz = 80,
     .frequencyStartMHz = 0, .frequencyStepMHz = 1,
     .frequencyBinCount = 1,
 };
-constexpr DAQParams<UniformRangeMapping<0.0, 0.1, 5>> FractionalSpec{
+constexpr DAQParams<UniformMapping<0.0, 0.1, 5>> FractionalSpec{
     .wavelengthM = 1.55e-6, .zeroWindMHz = 80,
     .frequencyStartMHz = 0, .frequencyStepMHz = 1,
     .frequencyBinCount = 1,
 };
-constexpr DAQParams<UniformRangeMapping<0.0, 60.0, 1>> SingleSpec{
+constexpr DAQParams<UniformMapping<0.0, 60.0, 1>> SingleSpec{
     .wavelengthM = 1.55e-6, .zeroWindMHz = 80,
     .frequencyStartMHz = 0, .frequencyStepMHz = 1,
     .frequencyBinCount = 1,

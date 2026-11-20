@@ -4,7 +4,7 @@
 
 ## 2026-11-20：距离门映射升为规格类型（用户定）
 
-`DAQParams` 改为以距离门映射类型为模板参数：均匀用 `UniformRangeMapping<Start, Step, GateCount>`（静态值，覆盖终点由乘加导出），非均匀用 `NonUniformRangeMapping<表函数>`——表由 constexpr 函数生成、映射内部静态持有 `std::array<double, N>`；映射类型以静态 `uniform` 声明种类，非均匀映射须带 `edges`，`DAQParams::uniformRange` 直接读它。CDL5 混合通道用 `Cdl5::mixedRangeEdges()` 生成 421 点表，规格签名只带函数符号；把整张表按值作为模板实参会让 QML 元类型签名膨胀到约 5.7 KB，Qt 注册时超出 `/constexpr:steps` 上限（C2131）。
+`DAQParams` 改为以距离门映射类型为模板参数：均匀用 `UniformMapping<Start, Step, GateCount>`（静态值，覆盖终点由乘加导出），非均匀用 `NonUniformMapping<表函数>`——表由 constexpr 函数生成、映射内部静态持有 `std::array<double, N>`；映射类型以静态 `uniform` 声明种类，非均匀映射须带 `edges`，`DAQParams::uniformRange` 直接读它。CDL5 混合通道用 `Cdl5::mixedRangeEdges()` 生成 421 点表，规格签名只带函数符号；把整张表按值作为模板实参会让 QML 元类型签名膨胀到约 5.7 KB，Qt 注册时超出 `/constexpr:steps` 上限（C2131）。
 
 - Windows Release：FamilyCore build-family CTest 16/16；ChartCore build-current CTest 4/4；cdl5、Hfnl、LidarQ、SimCard 官邸独立构建通过，CTest 分别为 4/4、1/1、1/1、4/4；主程序整编零警告、CTest 8/8，8 秒离屏冒烟 stderr 与基线一致；设备生命周期 `build/daq-params-lifecycle` CTest 8/8。
 - 证据：各仓 `typemap-build.log`，主程序 `build/typemap-main-build.log`、`build/typemap-smoke.err`。沿用本地源码覆盖，未改远端固定提交；未操作板卡、FPGA 或镜像。
