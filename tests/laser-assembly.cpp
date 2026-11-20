@@ -28,7 +28,7 @@ Cdl5Channels sampleChannels(double x)
                 const double r = (row - 200.0) / 100.0;
                 (*spectrum)[row * Frequency::count + bin] = 1.0 + (100 + 10 * std::sin(x)) * std::exp(-f*f-r*r);
             }
-        return DAQChannel<Range, Frequency>(std::move(spectrum));
+        return DAQChannel<Range, Frequency>(std::move(spectrum), Cdl5Wind{});
     };
     return std::make_shared<Cdl5Channels::element_type>(channel.operator()<Cdl5SixFrame>(0),
         channel.operator()<Cdl5ThirtyFrame>(1), channel.operator()<Cdl5MixedFrame>(2));

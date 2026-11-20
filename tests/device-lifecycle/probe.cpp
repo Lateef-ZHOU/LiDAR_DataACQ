@@ -654,9 +654,10 @@ void liveDevices()
 struct FeedGate { QSemaphore entered, proceed; };
 // 机制专项的最小通道规格：一门 × 四频点。
 using RoutingRange = UniformMapping<0.0, 1.0, 1>;
-using RoutingDoppler = DopplerMapping<UniformMapping<0.0, 1.0, 4>, 1.55e-6, 1.5>;
-using RoutingFrame = Spectrum<RoutingRange, RoutingDoppler>;
-using RoutingChannel = DAQChannel<RoutingRange, RoutingDoppler>;
+using RoutingFrequency = UniformMapping<0.0, 1.0, 4>;
+using RoutingWind = UniformMapping<-1.1625, 0.775, 4>;
+using RoutingFrame = Spectrum<RoutingRange, RoutingFrequency>;
+using RoutingChannel = DAQChannel<RoutingRange, RoutingFrequency>;
 class RoutingCollector final : public TypedDAQCollector<RoutingChannel>
 {
 public:
@@ -673,7 +674,7 @@ private:
         frameTime_ = at;
         auto values = std::make_unique<RoutingFrame>();
         (*values)[0] = 1; (*values)[1] = 2; (*values)[2] = 9; (*values)[3] = 2;
-        return Frame{RoutingChannel(std::move(values))};
+        return Frame{RoutingChannel(std::move(values), RoutingWind{})};
     }
     QByteArray buf_;
 };

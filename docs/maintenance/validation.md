@@ -4,7 +4,7 @@
 
 ## 2026-11-20：帧直接携带映射，删除 DAQParams（用户定）
 
-`DAQParams` 与帧上的 `params` 删除：距离轴、频率轴都是映射类型，帧模板直接以映射作参数。均匀轴 `UniformMapping<Start, Step, Count>`（覆盖终点由乘加导出）；非均匀轴 `NonUniformMapping<表函数>`（表由 constexpr 函数生成、映射内部静态持有 `std::array<double, N>`）；频率轴 `DopplerMapping<Frequency, WavelengthM, ZeroWindMHz>` 继承坐标接口并提供 MHz→m/s 视图与标定。`Spectrum<Range, Frequency>` 带两个映射，`RadialWind<Range>`、`CNR<Range>`、`VerticalWindProfileUnit<Range>` 各一个，`DAQChannel<Range, Frequency>` 持有三帧份额。CDL5 混合通道仍用 `Cdl5::mixedRangeEdges()` 的 421 点表；大表不能按值进类型，否则 QML 元类型注册超出 `/constexpr:steps` 上限（C2131）。
+`DAQParams` 与帧上的 `params` 删除：距离轴、频率轴都是映射类型，帧模板直接以映射作参数。均匀轴 `UniformMapping<Start, Step, Count>`（覆盖终点由乘加导出）；非均匀轴 `NonUniformMapping<表函数>`（表由 constexpr 函数生成、映射内部静态持有 `std::array<double, N>`）；频率轴只要求是映射（均匀或非均匀）；风速换算由官邸交入的「下标 → 风速」映射完成，族基不认识波长与零风速参考，落盘随之不再写 `zeroWindMHz`。`Spectrum<Range, Frequency>` 带两个映射，`RadialWind<Range>`、`CNR<Range>`、`VerticalWindProfileUnit<Range>` 各一个，`DAQChannel<Range, Frequency>` 持有三帧份额。CDL5 混合通道仍用 `Cdl5::mixedRangeEdges()` 的 421 点表；大表不能按值进类型，否则 QML 元类型注册超出 `/constexpr:steps` 上限（C2131）。
 
 - Windows Release：FamilyCore build-family CTest 16/16；ChartCore build-current CTest 4/4；cdl5、Hfnl、LidarQ、SimCard 官邸独立构建通过，CTest 分别为 4/4、1/1、1/1、4/4；主程序整编零警告、CTest 8/8，8 秒离屏冒烟 stderr 与基线一致；设备生命周期 `build/daq-params-lifecycle` CTest 8/8。
 - 证据：各仓 `migrate-build.log`，主程序 `build/migrate-main-build.log`、`build/migrate-smoke.err`。沿用本地源码覆盖，未改远端固定提交；未操作板卡、FPGA 或镜像。
