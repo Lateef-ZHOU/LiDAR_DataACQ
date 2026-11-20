@@ -18,19 +18,18 @@
 
 Cdl5Channels sampleChannels(double x)
 {
-    const auto channel = [x]<int Channel>() {
-        constexpr auto params = cdl5Params[Channel];
+    const auto channel = [x]<auto params>(int channelIndex) {
         auto spectrum = std::make_unique<Spectrum<params>>();
         for (int row = 0; row < params.rangeGateCount; ++row)
             for (int bin = 0; bin < params.frequencyBinCount; ++bin) {
-                const double f = (bin - (42.0 + Channel * 15.0)) / 9.0;
+                const double f = (bin - (42.0 + channelIndex * 15.0)) / 9.0;
                 const double r = (row - 200.0) / 100.0;
                 (*spectrum)[row * params.frequencyBinCount + bin] = 1.0 + (100 + 10 * std::sin(x)) * std::exp(-f*f-r*r);
             }
         return DAQChannel<params>(std::move(spectrum));
     };
-    return std::make_shared<Cdl5Channels::element_type>(channel.operator()<0>(), channel.operator()<1>(),
-        channel.operator()<2>(), channel.operator()<3>());
+    return std::make_shared<Cdl5Channels::element_type>(channel.operator()<cdl5SixParams>(0),
+        channel.operator()<cdl5ThirtyParams>(1), channel.operator()<cdl5FifteenParams>(2));
 }
 
 int main(int argc, char **argv)
@@ -70,12 +69,13 @@ int main(int argc, char **argv)
     auto *laser = qobject_cast<Rayshining::LaserUdpDevice *>(qmlAttachedPropertiesObject<Rayshining::LaserUdpDevice>(devices.at(3)));
     if (!laser || laser->isOpen() || laser->parent() != devices.at(3)) return 6;
     {
-        const int steps[] = {6, 15, 30, 60};
+        const int labels[] = {6, 30, 15};
         QQmlListReference plots(devices.at(1), "mainPages");
-        if (plots.count() != 12) return 10;
-        for (int channel = 0; channel < Cdl5::Channels; ++channel) {
-            const int step = steps[channel];
-            const QString prefix = QStringLiteral("%1m·").arg(step);
+        if (plots.count() != 9) return 10;
+        for (int channel = 0; channel < 3; ++channel) {
+            const int step = labels[channel];
+            const bool mixed = channel == 2;
+            const QString prefix = QStringLiteral("%1m·").arg(labels[channel]);
             for (int plot = 0; plot < 3; ++plot)
                 if (!plots.at(3 * channel + plot)->property("title").toString().startsWith(prefix)) return 10;
             auto *radial = devices.at(1)->findChild<QObject *>(QString("radialADC%1").arg(channel));
@@ -83,10 +83,11 @@ int main(int argc, char **argv)
             for (const auto &name : {"windSpeed", "cnr"}) {
                 auto *plot = qobject_cast<Wind2DItem *>(radial->property(QByteArray(name) == "windSpeed" ? "windPlot" : "cnrPlot").value<QObject *>());
                 if (!plot) return 16;
-                // 纵轴视口单位是门格：第 k 门的格心 k+½，读数为斜距 起点 + k·门宽。
-                for (int gate : {0, 199, 200, 210, Cdl5::Rows - 1}) {
-                    plot->applyHover(gate + 0.5);
-                    if (!plot->hover() || !plot->hover()->text.contains(QStringLiteral("%1 m").arg(gate * step))
+                // 混合图的视口直接使用斜距，均匀图沿用门格。查拼接缝两边。
+                for (int gate : {0, 238, 239, mixed ? 240 : 239, mixed ? 419 : 239}) {
+                    const auto distance = mixed ? cdl5FifteenParams.rangeAt(gate) : gate * step;
+                    plot->applyHover(mixed ? distance + 0.5 : gate + 0.5);
+                    if (!plot->hover() || !plot->hover()->text.contains(QStringLiteral("%1 m").arg(distance, 0, 'f', 0))
                         || !plot->hover()->text.contains("0.000")) return 17;
                 }
                 plot->clearHover();
@@ -105,13 +106,28 @@ int main(int argc, char **argv)
             if (turns.at(g) != gimbals.at(g)) return 11;
     }
     if (!dynamic_cast<DAQFamily *>(cdl5) || std::make_shared<Cdl5Collector>(*cdl5->paramsFor(1, std::nullopt, std::nullopt, {}, false))->settled()) return 12;
-    for (int channel = 0; channel < Cdl5::Channels; ++channel) {
+    for (int channel = 0; channel < 3; ++channel) {
         auto *radial = cdlPage->findChild<QObject *>(QString("radialADC%1").arg(channel));
         auto *barbs = cdlPage->findChild<WindBarbChart *>(QString("barbsADC%1").arg(channel));
         if (!radial || !barbs || !qobject_cast<Wind2DItem *>(radial->property("windPlot").value<QObject *>())
             || !qobject_cast<Wind2DItem *>(radial->property("cnrPlot").value<QObject *>())) return 13;
     }
-    Q_EMIT cdl5->channelsReady(sampleChannels(0));
+    const auto sampleFrames = sampleChannels(0);
+    Q_EMIT cdl5->channelsReady(sampleFrames);
+    const auto &mixed = std::get<2>(*sampleFrames);
+    auto *mixedPage = cdlPage->findChild<QObject *>(QStringLiteral("radialADC2"));
+    for (const auto *role : {"windPlot", "cnrPlot"}) {
+        auto *plot = qobject_cast<Wind2DItem *>(mixedPage->property(role).value<QObject *>());
+        const bool wind = QByteArray(role) == "windPlot";
+        for (const int gate : {239, 240, 419}) {
+            const auto distance = cdl5FifteenParams.rangeAt(gate);
+            const double value = wind ? (*mixed.radialWind)[gate] : (*mixed.cnr)[gate];
+            plot->applyHover(distance);
+            if (!plot->hover() || !plot->hover()->text.contains(QStringLiteral("%1 m").arg(distance, 0, 'f', 0))
+                || !plot->hover()->text.endsWith(QString::number(value, 'f', 3))) return 19;
+        }
+        plot->clearHover();
+    }
     Cdl5Profiles profiles;
     std::apply([](auto &...column) {
         ((column = [] {
@@ -163,7 +179,7 @@ int main(int argc, char **argv)
         }
         for (const auto *state : backends)
             if (state->property("isOpen").toBool()) { app.exit(8); return; }
-        std::cout << "4 devices, 3 tasks, 12 flat 6/15/30/60 m chart pages, uniform chart types and data, 8 second smoke passed\n";
+        std::cout << "4 devices, 3 tasks, 9 flat chart pages, mixed 15 m channel and 8 second smoke passed\n";
         app.quit();
     });
     return app.exec();

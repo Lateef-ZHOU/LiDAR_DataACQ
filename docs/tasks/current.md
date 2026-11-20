@@ -2,7 +2,8 @@
 
 ## 已完成
 
-- Windows 2.5.0 四设备测试版接入 CDL5 的 60 m 路与铭辰 −90°～270° 本机俯仰测试范围。发行版按 GitHub 完整提交固定依赖。实体 CDL5 的 PS/PL 后续更新。
+- CDL5 本地联调将 15 m 近段与 60 m 远段接成 420 门，图页标题为「15m」，与 6 m、30 m 两路一起显示和保存。FamilyCore、ChartCore 和 CDL5 通过相邻源码联调。
+- Windows 2.5.0 四设备测试版已通过用户测试。该发行版接入 CDL5 60 m 硬件槽和铭辰 −90°～270° 本机俯仰测试范围，按 GitHub 完整提交固定依赖。实体 CDL5 已更新 PS/PL，正式 BridgeCore 的重启和四个硬件槽实测见 BridgeCore 的验证记录。
 
 - GMB 收包解码链统一 `std::span<const unsigned char>`：FamilyCore `4196d13`、Mczt `3ff65f7`、Sqaf `4e2c4bb`、SimGimbal `76987c1`、主程序 `d557e06`
 - 具体云台收集器归官邸、两轴速度强制携带、官邸直接实现命令虚函数（详见各仓 README）

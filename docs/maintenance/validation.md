@@ -2,6 +2,14 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-20：CDL5 混合 15 m 通道（用户定）
+
+Windows 使用相邻源码完成 Release 构建。FamilyCore CTest 16/16、ChartCore 4/4、CDL5 3/3。实采旧帧回放得到 240、240、420 门，逐点合成帧回归另外核对了所有门的源槽、3600 m 拼接和风廓线的投影。FamilyCore 保存用例读回均匀和非均匀两种 JSON，检查缺测与真实坐标。
+
+主程序装配探针检查九个图页、混合通道名称、斜距拾取及拼接两侧与末门的真实径向风和 CNR 值，验证风廓线原帧进图。原入口对应的 Release 程序离屏运行满 8 秒，stderr 为空。证据见 `build/mixed-range-final-assembly.log` 和 `build/mixed-range-final-smoke-err.log`。板端沿用四槽协议和当前桥接版本，本次使用先前采到的帧回放。
+
+主程序设备生命周期 CTest 8/8。ChartCore 和 CDL5 的 qmllint 均返回 0，仍报告既有的具体图表调用和具体设备 QObject 类型提示。Linux 专用 CDL5 流水线用例已适配，本轮执行范围为 Windows。
+
 ## 2026-11-20：2.5.0 四设备 Windows 测试版
 
 CDL5、铭辰和 FamilyCore 的独立 Release 构建及 CTest 分别通过 3/3、1/1、16/16。CDL5 逐点解码四个槽，拒收旧掩码，交付包两份 1,843,232 字节的仿真帧均回放并生成四路 CNR。铭辰检查定位和扇扫表单范围及双端点有符号编码。主程序生命周期 CTest 8/8。
