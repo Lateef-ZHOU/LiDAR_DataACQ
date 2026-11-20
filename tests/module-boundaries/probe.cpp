@@ -6,7 +6,7 @@
 #include "DAQFamily/DAQDevice.h"
 #include "GMBFamily/GMBDevice.h"
 #include "DAQFamily/WindProfile.h"
-inline constexpr DAQParams<UniformRangeMapping<100.0, 125.0, 1>> ProbeSpec{
+inline constexpr DAQParams<UniformRangeMapping<100.0, 25.0, 1>> ProbeSpec{
     .wavelengthM = 1.55e-6, .zeroWindMHz = 80,
     .frequencyStartMHz = 0, .frequencyStepMHz = 1,
     .frequencyBinCount = 1,
