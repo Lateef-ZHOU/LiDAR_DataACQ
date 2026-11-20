@@ -19,8 +19,8 @@
 Cdl5Channels sampleChannels(double x)
 {
     const auto channel = [x]<class Frame>(int channelIndex) {
-        using Range = typename Frame::RangeType;
-        using Frequency = typename Frame::FrequencyType;
+        using Range = typename Frame::RowAxisType;
+        using Frequency = typename Frame::ColumnAxisType;
         auto spectrum = std::make_unique<Frame>();
         for (int row = 0; row < Range::count; ++row)
             for (int bin = 0; bin < Frequency::count; ++bin) {

@@ -2,6 +2,13 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-21：数据容器迁入绘图库（用户定）
+
+映射改名 `LinearMapping`/`NonLinearMapping` 并放宽为单调（允许相等）；`Spectrum`/`RadialWind`/`CNR`/`VerticalWindProfileUnit` 删除，改用 ChartCore 的 `Grid2D`/`Array1D`/`TimedArray1D`，剖面帧别名 `WindProfileFrame`。ChartCore 不再包含 `DAQFamily/`，FamilyCore 的 DAQ 头改为包含 ChartCore。
+
+- FamilyCore CTest 16/16、ChartCore 4/4；cdl5 4/4、Hfnl 1/1、LidarQ 1/1、SimCard 4/4；主程序整编零警告、CTest 8/8、设备生命周期 8/8、8 秒离屏冒烟 stderr 与基线一致。
+- 证据：各仓 `abs-build*.log`，主程序 `build/abs-main-build.log`、`build/abs-smoke.err`。
+
 ## 2026-11-20：帧直接携带映射，删除 DAQParams（用户定）
 
 `DAQParams` 与帧上的 `params` 删除：距离轴、频率轴都是映射类型，帧模板直接以映射作参数。均匀轴 `UniformMapping<Start, Step, Count>`（覆盖终点由乘加导出）；非均匀轴 `NonUniformMapping<表函数>`（表由 constexpr 函数生成、映射内部静态持有 `std::array<double, N>`）；频率轴只要求是映射（均匀或非均匀）；风速换算由官邸交入的「下标 → 风速」映射完成，族基不认识波长与零风速参考，落盘随之不再写 `zeroWindMHz`。`Spectrum<Range, Frequency>` 带两个映射，`RadialWind<Range>`、`CNR<Range>`、`VerticalWindProfileUnit<Range>` 各一个，`DAQChannel<Range, Frequency>` 持有三帧份额。CDL5 混合通道仍用 `Cdl5::mixedRangeEdges()` 的 421 点表；大表不能按值进类型，否则 QML 元类型注册超出 `/constexpr:steps` 上限（C2131）。

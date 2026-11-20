@@ -623,9 +623,9 @@ void liveDevices()
         QObject::connect(&card, &SimCardDevice::channelsReady, &card, [&](const SimCardDevice::Channels &channels) {
             const auto &values = std::get<0>(*channels).spectrum;
             using Frame = std::remove_cvref_t<decltype(*values)>;
-            require(values && Frame::range.count == SimCardConfig::geometry.row
-                    && Frame::frequency.count == SimCardConfig::geometry.col
-                    && Frame::range.step == SimCardConfig::gateSpacingM, "invalid live spectrum");
+            require(values && Frame::rowAxis.count == SimCardConfig::geometry.row
+                    && Frame::columnAxis.count == SimCardConfig::geometry.col
+                    && Frame::rowAxis.step == SimCardConfig::gateSpacingM, "invalid live spectrum");
             ++frames;
         });
         AngleChartItem history(gimbal.chartParameters().value("configuration").toMap());
@@ -653,10 +653,10 @@ void liveDevices()
 // 完成/取消次序由屏障控制，整个断言经过真实 Device、begin、收包线程和主线程交付。
 struct FeedGate { QSemaphore entered, proceed; };
 // 机制专项的最小通道规格：一门 × 四频点。
-using RoutingRange = UniformMapping<0.0, 1.0, 1>;
-using RoutingFrequency = UniformMapping<0.0, 1.0, 4>;
-using RoutingWind = UniformMapping<-1.1625, 0.775, 4>;
-using RoutingFrame = Spectrum<RoutingRange, RoutingFrequency>;
+using RoutingRange = LinearMapping<0.0, 1.0, 1>;
+using RoutingFrequency = LinearMapping<0.0, 1.0, 4>;
+using RoutingWind = LinearMapping<-1.1625, 0.775, 4>;
+using RoutingFrame = Grid2D<RoutingRange, RoutingFrequency>;
 using RoutingChannel = DAQChannel<RoutingRange, RoutingFrequency>;
 class RoutingCollector final : public TypedDAQCollector<RoutingChannel>
 {
