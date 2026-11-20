@@ -625,7 +625,7 @@ void liveDevices()
             using Frame = std::remove_cvref_t<decltype(*values)>;
             require(values && Frame::params.rangeGateCount == SimCardConfig::geometry.row
                     && Frame::params.frequencyBinCount == SimCardConfig::geometry.col
-                    && Frame::params.rangeStepM == SimCardConfig::gateSpacingM, "invalid live spectrum");
+                    && Frame::params.range.step == SimCardConfig::gateSpacingM, "invalid live spectrum");
             ++frames;
         });
         AngleChartItem history(gimbal.chartParameters().value("configuration").toMap());
@@ -653,10 +653,10 @@ void liveDevices()
 // 完成/取消次序由屏障控制，整个断言经过真实 Device、begin、收包线程和主线程交付。
 struct FeedGate { QSemaphore entered, proceed; };
 // 机制专项的最小通道规格：一门 × 四频点。
-inline constexpr DAQParams RoutingChannelSpec{
+inline constexpr DAQParams<UniformRangeMapping<0.0, 1.0, 1>> RoutingChannelSpec{
     .wavelengthM = 1.55e-6, .zeroWindMHz = 1.5,
-    .rangeStartM = 0, .rangeStepM = 1, .frequencyStartMHz = 0, .frequencyStepMHz = 1,
-    .rangeGateCount = 1, .frequencyBinCount = 4,
+    .frequencyStartMHz = 0, .frequencyStepMHz = 1,
+    .frequencyBinCount = 4,
 };
 class RoutingCollector final : public TypedDAQCollector<DAQChannel<RoutingChannelSpec>>
 {

@@ -6,10 +6,10 @@
 #include "DAQFamily/DAQDevice.h"
 #include "GMBFamily/GMBDevice.h"
 #include "DAQFamily/WindProfile.h"
-inline constexpr DAQParams ProbeSpec{
+inline constexpr DAQParams<UniformRangeMapping<100.0, 125.0, 1>> ProbeSpec{
     .wavelengthM = 1.55e-6, .zeroWindMHz = 80,
-    .rangeStartM = 100, .rangeStepM = 25, .frequencyStartMHz = 0, .frequencyStepMHz = 1,
-    .rangeGateCount = 1, .frequencyBinCount = 1,
+    .frequencyStartMHz = 0, .frequencyStepMHz = 1,
+    .frequencyBinCount = 1,
 };
 using Frame = VerticalWindProfileUnit<ProbeSpec>;
 static_assert(std::is_same_v<RxTime, std::chrono::system_clock::time_point>);

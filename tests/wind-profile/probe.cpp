@@ -10,16 +10,28 @@
 #include <QCoreApplication>
 
 namespace {
-constexpr DAQParams ProfileSpec{
+constexpr DAQParams<UniformRangeMapping<0.0, 180.0, 3>> ProfileSpec{
     .wavelengthM = 1.55e-6, .zeroWindMHz = 80,
-    .rangeStartM = 0, .rangeStepM = 60, .frequencyStartMHz = 0, .frequencyStepMHz = 1,
-    .rangeGateCount = 3, .frequencyBinCount = 1,
+    .frequencyStartMHz = 0, .frequencyStepMHz = 1,
+    .frequencyBinCount = 1,
 };
 void require(bool ok, const char *message) { if (!ok) throw std::runtime_error(message); }
 bool close(double a, double b) { return std::abs(a - b) < 1e-9; }
-constexpr auto GridSpec = [] { auto params = ProfileSpec; params.rangeStartM = 30; params.rangeStepM = 30; return params; }();
-constexpr auto FractionalSpec = [] { auto params = ProfileSpec; params.rangeGateCount = 5; params.rangeStepM = 0.1; return params; }();
-constexpr auto SingleSpec = [] { auto params = ProfileSpec; params.rangeGateCount = 1; return params; }();
+constexpr DAQParams<UniformRangeMapping<30.0, 120.0, 3>> GridSpec{
+    .wavelengthM = 1.55e-6, .zeroWindMHz = 80,
+    .frequencyStartMHz = 0, .frequencyStepMHz = 1,
+    .frequencyBinCount = 1,
+};
+constexpr DAQParams<UniformRangeMapping<0.0, 0.5, 5>> FractionalSpec{
+    .wavelengthM = 1.55e-6, .zeroWindMHz = 80,
+    .frequencyStartMHz = 0, .frequencyStepMHz = 1,
+    .frequencyBinCount = 1,
+};
+constexpr DAQParams<UniformRangeMapping<0.0, 60.0, 1>> SingleSpec{
+    .wavelengthM = 1.55e-6, .zeroWindMHz = 80,
+    .frequencyStartMHz = 0, .frequencyStepMHz = 1,
+    .frequencyBinCount = 1,
+};
 using Frame = VerticalWindProfileUnit<GridSpec>;
 std::shared_ptr<const Frame> frameAt(RxTime at, double speed)
 {

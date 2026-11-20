@@ -2,12 +2,13 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
-## 2026-11-20：非均匀距离门改分段值模板（用户定）
+## 2026-11-20：距离门映射升为规格类型（用户定）
 
-FamilyCore 的非均匀距离规格从「引用型号静态边界数组」改为按值交入分段坐标 `std::array<double, N>`，形如 `{首门起点, 门数, 门宽, …}`，编译期展开成逐门边界表；CDL5 混合通道改交 `{0, 240, 15, 180, 60}`，覆盖 `[0, 14400)` 与 3600 m 拼接点不变。整张边界表不进类型：421 个边界作为值模板实参会让 QML 元类型签名膨胀到约 5.7 KB，Qt 注册时超出 `/constexpr:steps` 上限（C2131），cdl5Device 构建失败；分段参数只把 5 个数写进类型。
+`DAQParams` 改为以距离门映射类型为模板参数：均匀用 `UniformRangeMapping<Start, Stop, GateCount>`（静态值，步长导出），非均匀小表用 `NonUniformRangeMapping<Edges>`，大表由型号定义满足 `RangeMapping` 的具名类型。CDL5 混合通道的 421 点边界表放进 `Cdl5::MixedRange` 的静态成员，规格签名只带类型名；把整张表作为模板实参会让 QML 元类型签名膨胀到约 5.7 KB，Qt 注册时超出 `/constexpr:steps` 上限（C2131）。
 
-- Windows Release：FamilyCore build-family 增量构建通过、CTest 16/16；cdl5Device build-1109 增量构建通过、CTest 4/4；主程序整编零警告，8 秒离屏冒烟 stderr 与基线一致。
-- 证据：`FamilyCore/build-family/segment-build.log`、`cdl5Device/build-1109/segment-build.log`、`build/segment-main-build.log`、`build/segment-smoke.err`。沿用本地源码覆盖，未改远端固定提交；未操作板卡、FPGA 或镜像。
+- Windows Release：FamilyCore build-family CTest 16/16；ChartCore build-current CTest 4/4；cdl5、Hfnl、LidarQ、SimCard 官邸独立构建通过，CTest 分别为 4/4、1/1、1/1、4/4；主程序整编零警告、CTest 8/8，8 秒离屏冒烟 stderr 与基线一致。
+- 证据：各仓 `typemap-build.log`，主程序 `build/typemap-main-build.log`、`build/typemap-smoke.err`。沿用本地源码覆盖，未改远端固定提交；未操作板卡、FPGA 或镜像。
+- 预置失败：`tests/device-lifecycle` 的 `device_lifecycle`、`task_sequences`、`start_replacement` 在「preview no longer checks pure angle bounds」处失败，09:41（本轮改动前）的 `LastTest.log` 与 11-14 的失败记录相同；该断言期望铭辰俯仰 −90°～270°，与 2.5.2 起的 0°～180° 不符，属既有陈旧用例，本轮未改。
 
 ## 2026-11-20：2.5.3 铭辰水平到位容差（用户定）
 
