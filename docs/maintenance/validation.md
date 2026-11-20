@@ -6,6 +6,7 @@
 
 映射改名 `LinearMapping`/`NonLinearMapping` 并放宽为单调（允许相等）；`Spectrum`/`RadialWind`/`CNR`/`VerticalWindProfileUnit` 删除，改用 ChartCore 的 `Grid2D`/`Array1D`/`TimedArray1D`，剖面帧别名 `WindProfileFrame`。ChartCore 不再包含 `DAQFamily/`，FamilyCore 的 DAQ 头改为包含 ChartCore。
 
+- 落盘通道轴改为 `startRange`/`rangeStep`、`startFreq`/`freqStep`、`startWind`/`windStep`（非线性映射写 `ranges`/`freqs`/`winds` 数组），风廓线写 `startHeight`/`heightStep` 或 `heights`；`zeroWindMHz` 不再写。
 - FamilyCore CTest 16/16、ChartCore 4/4；cdl5 4/4、Hfnl 1/1、LidarQ 1/1、SimCard 4/4；主程序整编零警告、CTest 8/8、设备生命周期 8/8、8 秒离屏冒烟 stderr 与基线一致。
 - 证据：各仓 `abs-build*.log`，主程序 `build/abs-main-build.log`、`build/abs-smoke.err`。
 

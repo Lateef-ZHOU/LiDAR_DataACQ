@@ -657,7 +657,7 @@ using RoutingRange = LinearMapping<0.0, 1.0, 1>;
 using RoutingFrequency = LinearMapping<0.0, 1.0, 4>;
 using RoutingWind = LinearMapping<-1.1625, 0.775, 4>;
 using RoutingFrame = Grid2D<RoutingRange, RoutingFrequency>;
-using RoutingChannel = DAQChannel<RoutingRange, RoutingFrequency>;
+using RoutingChannel = DAQChannel<RoutingRange, RoutingFrequency, RoutingWind>;
 class RoutingCollector final : public TypedDAQCollector<RoutingChannel>
 {
 public:
