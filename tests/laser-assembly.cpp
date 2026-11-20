@@ -69,16 +69,16 @@ int main(int argc, char **argv)
     auto *laser = qobject_cast<Rayshining::LaserUdpDevice *>(qmlAttachedPropertiesObject<Rayshining::LaserUdpDevice>(devices.at(3)));
     if (!laser || laser->isOpen() || laser->parent() != devices.at(3)) return 6;
     {
-        const int labels[] = {6, 30, 15};
+        const int labels[] = {6, 15, 30};
         QQmlListReference plots(devices.at(1), "mainPages");
         if (plots.count() != 9) return 10;
         for (int channel = 0; channel < 3; ++channel) {
             const int step = labels[channel];
-            const bool mixed = channel == 2;
+            const bool mixed = step == 15;
             const QString prefix = QStringLiteral("%1m·").arg(labels[channel]);
             for (int plot = 0; plot < 3; ++plot)
                 if (!plots.at(3 * channel + plot)->property("title").toString().startsWith(prefix)) return 10;
-            auto *radial = devices.at(1)->findChild<QObject *>(QString("radialADC%1").arg(channel));
+            auto *radial = plots.at(3 * channel + 1)->property("contentItem").value<QObject *>();
             if (!radial) return 16;
             for (const auto &name : {"windSpeed", "cnr"}) {
                 auto *plot = qobject_cast<Wind2DItem *>(radial->property(QByteArray(name) == "windSpeed" ? "windPlot" : "cnrPlot").value<QObject *>());
