@@ -2,12 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
-## 2026-11-20：距离门映射升为规格类型（用户定）
+## 2026-11-20：帧直接携带映射，删除 DAQParams（用户定）
 
-`DAQParams` 改为以距离门映射类型为模板参数：均匀用 `UniformMapping<Start, Step, GateCount>`（静态值，覆盖终点由乘加导出），非均匀用 `NonUniformMapping<表函数>`——表由 constexpr 函数生成、映射内部静态持有 `std::array<double, N>`；映射类型以静态 `uniform` 声明种类，非均匀映射须带 `edges`，`DAQParams::uniformRange` 直接读它。CDL5 混合通道用 `Cdl5::mixedRangeEdges()` 生成 421 点表，规格签名只带函数符号；把整张表按值作为模板实参会让 QML 元类型签名膨胀到约 5.7 KB，Qt 注册时超出 `/constexpr:steps` 上限（C2131）。
+`DAQParams` 与帧上的 `params` 删除：距离轴、频率轴都是映射类型，帧模板直接以映射作参数。均匀轴 `UniformMapping<Start, Step, Count>`（覆盖终点由乘加导出）；非均匀轴 `NonUniformMapping<表函数>`（表由 constexpr 函数生成、映射内部静态持有 `std::array<double, N>`）；频率轴 `DopplerMapping<Frequency, WavelengthM, ZeroWindMHz>` 继承坐标接口并提供 MHz→m/s 视图与标定。`Spectrum<Range, Frequency>` 带两个映射，`RadialWind<Range>`、`CNR<Range>`、`VerticalWindProfileUnit<Range>` 各一个，`DAQChannel<Range, Frequency>` 持有三帧份额。CDL5 混合通道仍用 `Cdl5::mixedRangeEdges()` 的 421 点表；大表不能按值进类型，否则 QML 元类型注册超出 `/constexpr:steps` 上限（C2131）。
 
 - Windows Release：FamilyCore build-family CTest 16/16；ChartCore build-current CTest 4/4；cdl5、Hfnl、LidarQ、SimCard 官邸独立构建通过，CTest 分别为 4/4、1/1、1/1、4/4；主程序整编零警告、CTest 8/8，8 秒离屏冒烟 stderr 与基线一致；设备生命周期 `build/daq-params-lifecycle` CTest 8/8。
-- 证据：各仓 `typemap-build.log`，主程序 `build/typemap-main-build.log`、`build/typemap-smoke.err`。沿用本地源码覆盖，未改远端固定提交；未操作板卡、FPGA 或镜像。
+- 证据：各仓 `migrate-build.log`，主程序 `build/migrate-main-build.log`、`build/migrate-smoke.err`。沿用本地源码覆盖，未改远端固定提交；未操作板卡、FPGA 或镜像。
 - 顺带修复：`tests/device-lifecycle` 的 `device_lifecycle`、`task_sequences`、`start_replacement` 此前在 `withinTravel` 处失败——2.5.2 收紧协议量程时把预览判据一起带窄。预览应判模型位形域（方位整圈、俯仰 −90°～270°），设备可用行程 0°～180° 仍由协议量程、界面输入范围与 `paramsFor` 判定。McztDevice 恢复预览判据后，`build/daq-params-lifecycle` 重编并 CTest 8/8。
 
 ## 2026-11-20：2.5.3 铭辰水平到位容差（用户定）

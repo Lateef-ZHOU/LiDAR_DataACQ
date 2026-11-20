@@ -10,29 +10,13 @@
 #include <QCoreApplication>
 
 namespace {
-constexpr DAQParams<UniformMapping<0.0, 60.0, 3>> ProfileSpec{
-    .wavelengthM = 1.55e-6, .zeroWindMHz = 80,
-    .frequencyStartMHz = 0, .frequencyStepMHz = 1,
-    .frequencyBinCount = 1,
-};
+using ProfileRange = UniformMapping<0.0, 60.0, 3>;
 void require(bool ok, const char *message) { if (!ok) throw std::runtime_error(message); }
 bool close(double a, double b) { return std::abs(a - b) < 1e-9; }
-constexpr DAQParams<UniformMapping<30.0, 30.0, 3>> GridSpec{
-    .wavelengthM = 1.55e-6, .zeroWindMHz = 80,
-    .frequencyStartMHz = 0, .frequencyStepMHz = 1,
-    .frequencyBinCount = 1,
-};
-constexpr DAQParams<UniformMapping<0.0, 0.1, 5>> FractionalSpec{
-    .wavelengthM = 1.55e-6, .zeroWindMHz = 80,
-    .frequencyStartMHz = 0, .frequencyStepMHz = 1,
-    .frequencyBinCount = 1,
-};
-constexpr DAQParams<UniformMapping<0.0, 60.0, 1>> SingleSpec{
-    .wavelengthM = 1.55e-6, .zeroWindMHz = 80,
-    .frequencyStartMHz = 0, .frequencyStepMHz = 1,
-    .frequencyBinCount = 1,
-};
-using Frame = VerticalWindProfileUnit<GridSpec>;
+using GridRange = UniformMapping<30.0, 30.0, 3>;
+using FractionalRange = UniformMapping<0.0, 0.1, 5>;
+using SingleRange = UniformMapping<0.0, 60.0, 1>;
+using Frame = VerticalWindProfileUnit<GridRange>;
 std::shared_ptr<const Frame> frameAt(RxTime at, double speed)
 {
     auto result = std::make_shared<Frame>(at, 90);
@@ -50,15 +34,15 @@ int main(int argc, char **argv)
         static_assert(std::same_as<decltype(std::declval<const Frame &>()[0]), const std::optional<LinAlg::Vec3> &>);
         const RxTime at = RxTime(std::chrono::seconds(1700000000)) + RxTime::duration(1234567);
         // 真反演：四束沿东、北、西、南，已知 (u,v,w) = (3,-4,1)。
-        std::array<WindProfile::Input<ProfileSpec>, 4> beams;
+        std::array<WindProfile::Input<ProfileRange>, 4> beams;
         for (int i = 0; i < 4; ++i) {
             const WorldModel direction(90.0 * i, 60.0);
             const double radial = LinAlg::Vec3::dot(LidarForward::beamVector(direction), LinAlg::Vec3{3, -4, 1});
-            auto speeds = std::make_shared<RadialWind<ProfileSpec>>();
+            auto speeds = std::make_shared<RadialWind<ProfileRange>>();
             std::fill(speeds->begin(), speeds->end(), radial);
             beams[i] = {direction, std::move(speeds)};
         }
-        const auto real = WindProfile::Calc<ProfileSpec>(beams, at);
+        const auto real = WindProfile::Calc<ProfileRange>(beams, at);
         require(real && real->at == at && real->values().size() == 3, "real product lost type, shape or exact timestamp");
         for (std::size_t i = 0; i < real->values().size(); ++i) {
             const auto &wind = real->values()[i];
@@ -67,14 +51,14 @@ int main(int argc, char **argv)
         }
         require(close(real->heightStartM(), real->heightStartM())
             && close(real->heightStepM(), 60 * std::sin(std::numbers::pi / 3)), "grid start or step changed");
-        auto missing = std::make_shared<RadialWind<ProfileSpec>>();
+        auto missing = std::make_shared<RadialWind<ProfileRange>>();
         std::copy(beams[1].ws->begin(), beams[1].ws->end(), missing->begin());
         (*missing)[1] = std::numeric_limits<double>::quiet_NaN();
         beams[1].ws = std::move(missing);
-        const auto invalid = WindProfile::Calc<ProfileSpec>(beams, at);
+        const auto invalid = WindProfile::Calc<ProfileRange>(beams, at);
         require(invalid && !invalid->values()[1] && std::isfinite((invalid->heightStartM() + invalid->heightStepM())), "missing wind lost height or validity");
         beams[0].dir.reset();
-        require(!WindProfile::Calc<ProfileSpec>(beams, at), "unknown direction was accepted");
+        require(!WindProfile::Calc<ProfileRange>(beams, at), "unknown direction was accepted");
 
         // 固定网格仍支持节点、半格、覆盖外取端值、缺测与单点。
         auto gridOwner = std::make_shared<Frame>(at, 90);
@@ -87,11 +71,11 @@ int main(int argc, char **argv)
         Frame hole(at,90); hole[0]=grid[0]; hole[1]=grid[1];
         require(WindProfile::windAt(hole,60)->x() == 5 && !WindProfile::windAt(hole,61),
             "exact node interpolated a missing neighbour");
-        VerticalWindProfileUnit<FractionalSpec> fractional(at,90);
+        VerticalWindProfileUnit<FractionalRange> fractional(at,90);
         fractional[3] = LinAlg::Vec3{5,6,7};
         require(WindProfile::windAt(fractional,3*fractional.heightStepM())->x() == 5,
             "decimal grid rounding poisoned exact valid node");
-        VerticalWindProfileUnit<SingleSpec> single(at,90); single[0]=LinAlg::Vec3::Zeros();
+        VerticalWindProfileUnit<SingleRange> single(at,90); single[0]=LinAlg::Vec3::Zeros();
         require(WindProfile::hasValidGrid(single) && WindProfile::windAt(single,-100)->norm2() == 0
             && WindProfile::windAt(single,100)->norm2() == 0 && single.heightStepM() == 60,
             "single calm sample confused with missing data");

@@ -623,9 +623,9 @@ void liveDevices()
         QObject::connect(&card, &SimCardDevice::channelsReady, &card, [&](const SimCardDevice::Channels &channels) {
             const auto &values = std::get<0>(*channels).spectrum;
             using Frame = std::remove_cvref_t<decltype(*values)>;
-            require(values && Frame::params.rangeGateCount == SimCardConfig::geometry.row
-                    && Frame::params.frequencyBinCount == SimCardConfig::geometry.col
-                    && Frame::params.range.step == SimCardConfig::gateSpacingM, "invalid live spectrum");
+            require(values && Frame::range.count == SimCardConfig::geometry.row
+                    && Frame::frequency.count == SimCardConfig::geometry.col
+                    && Frame::range.step == SimCardConfig::gateSpacingM, "invalid live spectrum");
             ++frames;
         });
         AngleChartItem history(gimbal.chartParameters().value("configuration").toMap());
@@ -653,12 +653,11 @@ void liveDevices()
 // 完成/取消次序由屏障控制，整个断言经过真实 Device、begin、收包线程和主线程交付。
 struct FeedGate { QSemaphore entered, proceed; };
 // 机制专项的最小通道规格：一门 × 四频点。
-inline constexpr DAQParams<UniformMapping<0.0, 1.0, 1>> RoutingChannelSpec{
-    .wavelengthM = 1.55e-6, .zeroWindMHz = 1.5,
-    .frequencyStartMHz = 0, .frequencyStepMHz = 1,
-    .frequencyBinCount = 4,
-};
-class RoutingCollector final : public TypedDAQCollector<DAQChannel<RoutingChannelSpec>>
+using RoutingRange = UniformMapping<0.0, 1.0, 1>;
+using RoutingDoppler = DopplerMapping<UniformMapping<0.0, 1.0, 4>, 1.55e-6, 1.5>;
+using RoutingFrame = Spectrum<RoutingRange, RoutingDoppler>;
+using RoutingChannel = DAQChannel<RoutingRange, RoutingDoppler>;
+class RoutingCollector final : public TypedDAQCollector<RoutingChannel>
 {
 public:
     explicit RoutingCollector(const DAQParameters &parameters) : TypedDAQCollector(parameters) {}
@@ -672,16 +671,16 @@ private:
     {
         buf_ = QByteArray(reinterpret_cast<const char *>(item.data()), static_cast<qsizetype>(item.size()));
         frameTime_ = at;
-        auto values = std::make_unique<Spectrum<RoutingChannelSpec>>();
+        auto values = std::make_unique<RoutingFrame>();
         (*values)[0] = 1; (*values)[1] = 2; (*values)[2] = 9; (*values)[3] = 2;
-        return Frame{DAQChannel<RoutingChannelSpec>(std::move(values))};
+        return Frame{RoutingChannel(std::move(values))};
     }
     QByteArray buf_;
 };
 Q_DECLARE_METATYPE(std::shared_ptr<const RoutingCollector>)
 
 // 接入约束检查实际声明来源：正常继承及 using 均可，同名隐藏和追加重载不可；且必须能由本族参数构造。
-struct InheritedFeed : TypedDAQCollector<DAQChannel<RoutingChannelSpec>>
+struct InheritedFeed : TypedDAQCollector<RoutingChannel>
 {
     explicit InheritedFeed(const DAQParameters &);
     std::vector<std::vector<unsigned char>> buildStart() const override;

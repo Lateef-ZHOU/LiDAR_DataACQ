@@ -16,7 +16,7 @@ static std::vector<unsigned char> samplingSendBytes(const QByteArray &bytes)
 }
 
 // 固定输入便于验证线程与窗口；沿真实 Handle/合成器/Collector 接口，不替换取数机制。
-using SceneFrame = VerticalWindProfileUnit<simCardParams>;
+using SceneFrame = VerticalWindProfileUnit<SimCardRange>;
 static std::shared_ptr<const SceneFrame> sceneFrame(RxTime at,
     std::initializer_list<std::optional<LinAlg::Vec3>> values, double elevation = 90)
 {

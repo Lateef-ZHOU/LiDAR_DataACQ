@@ -13,7 +13,7 @@
 - 具体云台收集器归官邸、两轴速度强制携带、官邸直接实现命令虚函数（详见各仓 README）
 - 上下文文档精简与归档；冻结机制简化为用户显式确认
 - Algorithm 删除 `LinearArray.h` 并冻结；ChartCore 轴配置迁入 `SurfaceGrid`
-- 采集通道迁移到 `DAQParams` 非类型模板参数。FamilyCore、ChartCore 与 CDL5、HFNL、国耀和仿真采集卡已联调，现有图页和落盘继续使用各自的通道顺序。
+- 采集通道迁移到映射类型模板参数（`Spectrum<Range, Frequency>` 等，`DAQParams` 已删除）。FamilyCore、ChartCore 与 CDL5、HFNL、国耀和仿真采集卡已联调，现有图页和落盘继续使用各自的通道顺序。
 - DAQ 上行进料统一为 `std::span<const unsigned char>`。各型号按包同步解析或将需留存的字节复制到自己的收帧缓冲。
 - DAQ 请求的 `sessionDir` 使用 UTF-8 的 `std::string`，保存层写路径和 JSON 时转换为 Qt 字符串。
 - DAQ 请求的 `saveRoot` 使用 `std::optional<std::filesystem::path>`，空值表示不落盘。界面入口转换本地目录，保存层在拼接文件路径时转换为 Qt 路径。

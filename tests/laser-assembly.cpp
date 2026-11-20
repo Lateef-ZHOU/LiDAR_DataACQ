@@ -18,18 +18,20 @@
 
 Cdl5Channels sampleChannels(double x)
 {
-    const auto channel = [x]<auto params>(int channelIndex) {
-        auto spectrum = std::make_unique<Spectrum<params>>();
-        for (int row = 0; row < params.rangeGateCount; ++row)
-            for (int bin = 0; bin < params.frequencyBinCount; ++bin) {
+    const auto channel = [x]<class Frame>(int channelIndex) {
+        using Range = typename Frame::RangeType;
+        using Frequency = typename Frame::FrequencyType;
+        auto spectrum = std::make_unique<Frame>();
+        for (int row = 0; row < Range::count; ++row)
+            for (int bin = 0; bin < Frequency::count; ++bin) {
                 const double f = (bin - (42.0 + channelIndex * 15.0)) / 9.0;
                 const double r = (row - 200.0) / 100.0;
-                (*spectrum)[row * params.frequencyBinCount + bin] = 1.0 + (100 + 10 * std::sin(x)) * std::exp(-f*f-r*r);
+                (*spectrum)[row * Frequency::count + bin] = 1.0 + (100 + 10 * std::sin(x)) * std::exp(-f*f-r*r);
             }
-        return DAQChannel<params>(std::move(spectrum));
+        return DAQChannel<Range, Frequency>(std::move(spectrum));
     };
-    return std::make_shared<Cdl5Channels::element_type>(channel.operator()<cdl5SixParams>(0),
-        channel.operator()<cdl5ThirtyParams>(1), channel.operator()<cdl5FifteenParams>(2));
+    return std::make_shared<Cdl5Channels::element_type>(channel.operator()<Cdl5SixFrame>(0),
+        channel.operator()<Cdl5ThirtyFrame>(1), channel.operator()<Cdl5MixedFrame>(2));
 }
 
 int main(int argc, char **argv)
@@ -85,7 +87,7 @@ int main(int argc, char **argv)
                 if (!plot) return 16;
                 // 混合图的视口直接使用斜距，均匀图沿用门格。查拼接缝两边。
                 for (int gate : {0, 238, 239, mixed ? 240 : 239, mixed ? 419 : 239}) {
-                    const auto distance = mixed ? cdl5FifteenParams.rangeAt(gate) : gate * step;
+                    const auto distance = mixed ? Cdl5MixedRange::at(gate) : gate * step;
                     plot->applyHover(mixed ? distance + 0.5 : gate + 0.5);
                     if (!plot->hover() || !plot->hover()->text.contains(QStringLiteral("%1 m").arg(distance, 0, 'f', 0))
                         || !plot->hover()->text.contains("0.000")) return 17;
@@ -120,7 +122,7 @@ int main(int argc, char **argv)
         auto *plot = qobject_cast<Wind2DItem *>(mixedPage->property(role).value<QObject *>());
         const bool wind = QByteArray(role) == "windPlot";
         for (const int gate : {239, 240, 419}) {
-            const auto distance = cdl5FifteenParams.rangeAt(gate);
+            const auto distance = Cdl5MixedRange::at(gate);
             const double value = wind ? (*mixed.radialWind)[gate] : (*mixed.cnr)[gate];
             plot->applyHover(distance);
             if (!plot->hover() || !plot->hover()->text.contains(QStringLiteral("%1 m").arg(distance, 0, 'f', 0))
