@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-21：验收口径调整（用户定）
+
+- 风速坐标轴由 −60～60 扩为 −90～90 m/s（CDL5、HFNL 的固定轴）。
+- CDL5 频率→风速改为分段：0 ≤ f ≤ 200 时 (f−80)/1.29，200 < f ≤ 250 时 (f−330)/1.29；验收点 28/80/132/184/226 MHz ↔ −40.31/0/40.31/80.62/−80.62 m/s，cdl5 探针已断言。
+- 验证：FamilyCore 16/16、ChartCore 4/4、cdl5 4/4、Hfnl 1/1、LidarQ 1/1、SimCard 4/4；主程序整编零警告、CTest 8/8、设备生命周期 8/8、8 秒离屏冒烟与基线一致。
+
 ## 2026-11-21：数据容器迁入绘图库（用户定）
 
 映射改名 `LinearMapping`/`NonLinearMapping` 并放宽为单调（允许相等）；`Spectrum`/`RadialWind`/`CNR`/`VerticalWindProfileUnit` 删除，改用 ChartCore 的 `Grid2D`/`Array1D`/`TimedArray1D`，剖面帧别名 `WindProfileFrame`。ChartCore 不再包含 `DAQFamily/`，FamilyCore 的 DAQ 头改为包含 ChartCore。
