@@ -7,6 +7,16 @@
 **-sim 的主.次跟随它已合入的主线版本，修订号在 sim-only 上自增**（2026-10-15 用户定：1.1.0-sim、1.1.1-sim……）；1.0.1～1.0.5-sim 是这条规则定下之前的编号。
 版本号只写在 `CMakeLists.txt` 的 `project(VERSION)` 一处；每版一节，发版脚本 `scripts/release.ps1` 按版本号取本文件里对应那一节作 Release 说明。
 
+## [3.0.0] - 2026-11-21
+
+Windows x64 硬件测试版。数据格式与风速换算按验收要求调整，旧版解析脚本需要迁移。
+
+- 风速坐标轴由 −60～60 扩为 −90～90 m/s。
+- CDL5 频率→风速改按验收分段：0 ≤ f ≤ 200 MHz 时 v=(f−80)/1.29，200 < f ≤ 250 MHz 时 v=(f−330)/1.29。信号源 28/80/132/184/226 MHz 对应 −40.31/0/40.31/80.62/−80.62 m/s。
+- 每个通道以第一个距离门的谱为本底并逐点扣除；CDL5 混合通道的 15 m 与 60 m 段各用自己槽的首门，扣除后再拼接。
+- 采集 JSON 的通道轴改为 `startRange`/`rangeStep`、`startFreq`/`freqStep`、`startWind`/`windStep`；非线性映射写 `ranges`/`freqs`/`winds` 数组；风廓线写 `startHeight`/`heightStep` 或 `heights`。不再写 `zeroWindMHz` 及旧的 `rangeStartM`/`rangeStepM`/`freqStartMHz`/`freqStepMHz`/`heightStartM`/`heightStepM`。
+- 内部：轴映射与数据容器统一由绘图库提供，DAQ 使用 `Grid2D`/`Array1D`/`TimedArray1D`；映射改名 `LinearMapping`/`NonLinearMapping`，新增非单调表映射 `TableMapping`。
+
 ## [2.5.3] - 2026-11-20
 
 - 铭辰任务到位的水平容差调为 0.2°，覆盖现场观测到的水平停位偏差。俯仰容差仍为 0.05°，停稳等待保持原设定。
