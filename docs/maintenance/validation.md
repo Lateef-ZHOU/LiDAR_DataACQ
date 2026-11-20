@@ -2,6 +2,13 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-20：非均匀距离门改分段值模板（用户定）
+
+FamilyCore 的非均匀距离规格从「引用型号静态边界数组」改为按值交入分段坐标 `std::array<double, N>`，形如 `{首门起点, 门数, 门宽, …}`，编译期展开成逐门边界表；CDL5 混合通道改交 `{0, 240, 15, 180, 60}`，覆盖 `[0, 14400)` 与 3600 m 拼接点不变。整张边界表不进类型：421 个边界作为值模板实参会让 QML 元类型签名膨胀到约 5.7 KB，Qt 注册时超出 `/constexpr:steps` 上限（C2131），cdl5Device 构建失败；分段参数只把 5 个数写进类型。
+
+- Windows Release：FamilyCore build-family 增量构建通过、CTest 16/16；cdl5Device build-1109 增量构建通过、CTest 4/4；主程序整编零警告，8 秒离屏冒烟 stderr 与基线一致。
+- 证据：`FamilyCore/build-family/segment-build.log`、`cdl5Device/build-1109/segment-build.log`、`build/segment-main-build.log`、`build/segment-smoke.err`。沿用本地源码覆盖，未改远端固定提交；未操作板卡、FPGA 或镜像。
+
 ## 2026-11-20：2.5.3 铭辰水平到位容差（用户定）
 
 铭辰水平到位容差为 0.2°，俯仰仍为 0.05°，停稳时间保持。铭辰页面和 FamilyCore 云台收集器专项各 1/1 通过，铭辰回归验证水平偏差 0.19° 可完成驻留、0.21° 不计入驻留，以及俯仰 0.06° 超差重置计时。
