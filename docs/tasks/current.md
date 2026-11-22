@@ -2,6 +2,7 @@
 
 ## 已完成
 
+- `WorldPoseHistory`/`WorldPoseHistoryPtr` 从 `GimbalModel.h` 移至 ChartCore 的 `ChartTypes.h`；角度图、QML 转交和仿真采样行为不变，通用容器策略待绘图库框架整理时统一处理。
 - 3.1.1 将 CDL5 第 480 m 的镜面门作为绘图 0 m，距离轴与风羽高度均从 0 开始；3.1.0 绘图使用去噪谱，径向风/CNR 也由去噪谱拟合，采集 JSON 仍保存未去噪原谱及全量轴。镜面遮蔽只归图页配置，不进入帧或 Collector。
 - 3.0.0 将 CDL5、HFNL 固定风速轴扩为 −90～90 m/s；CDL5 频率到风速按验收分段换算。采集 JSON 使用映射导出的距离、频率、风速坐标字段，不再写 `zeroWindMHz`。
 - 2.5.3 铭辰任务到位的水平容差调为 0.2°，俯仰仍为 0.05°，停稳等待不变。

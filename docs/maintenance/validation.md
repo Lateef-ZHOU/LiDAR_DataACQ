@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-22：世界指向历史移出模型层（用户定）
+
+- `WorldPoseHistory` 与 `WorldPoseHistoryPtr` 从 `GimbalModel.h` 原样迁入 ChartCore 的 `ChartTypes.h`，QML 登记、角度图生产和仿真采样行为不变。
+- 验证：ChartCore 4/4、FamilyCore 16/16、SimCard 4/4；主程序 Release 整编通过、CTest 8/8、设备生命周期 8/8。
+- 两个旧独立 boundaries 构建目录仍缺现行 ChartCore `DataArrays.h` 依赖配置，未作为本轮验证依据；主程序整编和现行生命周期构建通过。
+
 ## 2026-11-21：去噪成为必经步，保存原谱（用户定）
 
 - 解码后先扣各槽第一个距离门的本底，再用去噪谱拟合径向风/CNR 并绘图；采集 JSON 的 `spectrum` 是未去噪原谱，轴与门数全量。
