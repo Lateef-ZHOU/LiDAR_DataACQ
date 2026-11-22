@@ -2,6 +2,7 @@
 
 ## 已完成
 
+- 单调 Mapping 新增 `indexAt` 逆映射；风廓线查询统一按高度和运行时缩放反查分数下标，支持递减轴与负缩放，非单调 `TableMapping` 不参与反查。
 - 三种 Mapping 统一支持分数下标插值；径向风直接使用 `Wind::interpolate`，删除独立 `windAtBin` 辅助函数。
 - DAQ 功率谱使用 `Grid2D<Range, Frequency, Wind>` 绑定频率轴和风速映射；径向风计算只接收谱，通道不再传递无状态 `windMapping` 对象。
 - GMB 请求改为启动预检逐束构造，三个任务协程只接收有效 `GMBParameters` 集合；QML 预览与正式启动共用 `paramsFor`，删除 `withinTravel`。DAQ 参数跨官邸归属与误递问题单列待办，本轮未改 DAQ 请求链。

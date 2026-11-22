@@ -16,6 +16,8 @@ bool close(double a, double b) { return std::abs(a - b) < 1e-9; }
 using GridRange = LinearMapping<30.0, 30.0, 3>;
 using FractionalRange = LinearMapping<0.0, 0.1, 5>;
 using SingleRange = LinearMapping<0.0, 60.0, 1>;
+constexpr std::array<double, 4> descendingProfileEdges() { return {90.0, 60.0, 30.0, 0.0}; }
+using DescendingProfileRange = NonLinearMapping<descendingProfileEdges>;
 using Frame = WindProfileFrame<GridRange>;
 std::shared_ptr<const Frame> frameAt(RxTime at, double speed)
 {
@@ -61,7 +63,7 @@ int main(int argc, char **argv)
         require(!WindProfile::Calc<ProfileRange>(beams, at), "unknown direction was accepted");
 
         // 固定网格仍支持节点、半格、覆盖外取端值、缺测与单点。
-        auto gridOwner = std::make_shared<Frame>(at, 90);
+        auto gridOwner = std::make_shared<Frame>(at, 1.0);
         auto &grid = *gridOwner;
         grid[0] = LinAlg::Vec3{1,2,3}; grid[1] = LinAlg::Vec3{5,6,7}; grid[2] = LinAlg::Vec3{9,10,11};
         require(close(WindProfile::windAt(grid,45)->x(),3) && close(WindProfile::windAt(grid,60)->y(),6)
@@ -80,8 +82,15 @@ int main(int argc, char **argv)
             && WindProfile::windAt(single,100)->norm2() == 0 && single.step() == 60,
             "single calm sample confused with missing data");
         Frame reversed(at,-30), flat(at,0), invalidGrid(at,std::numeric_limits<double>::quiet_NaN());
-        require(!WindProfile::windAt(reversed,5) && !WindProfile::windAt(flat,10)
-            && !WindProfile::windAt(invalidGrid,10)
+        reversed[0] = grid[0]; reversed[1] = grid[1]; reversed[2] = grid[2];
+        require(WindProfile::hasValidGrid(reversed) && close(WindProfile::windAt(reversed,-1350)->x(),3)
+            && WindProfile::windAt(reversed,1000)->x() == 1, "negative scale interpolation changed");
+        WindProfileFrame<DescendingProfileRange> descending(at,1.0);
+        descending[0] = grid[0]; descending[1] = grid[1]; descending[2] = grid[2];
+        require(close(WindProfile::windAt(descending,45)->x(),7)
+            && WindProfile::windAt(descending,100)->x() == 1
+            && WindProfile::windAt(descending,-10)->x() == 9, "descending mapping lookup changed");
+        require(!WindProfile::windAt(flat,10) && !WindProfile::windAt(invalidGrid,10)
             && !WindProfile::windAt(grid,std::numeric_limits<double>::quiet_NaN()), "invalid grid/query accepted");
         const std::shared_ptr<const Frame> simulated = std::move(gridOwner);
         const WorldModel east(90, 0), up(0, 90);

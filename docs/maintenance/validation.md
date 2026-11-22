@@ -2,6 +2,13 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-22：单调 Mapping 支持逆映射（用户定）
+
+- `LinearMapping`/`NonLinearMapping` 新增 `indexAt`，`MonotonicMappingLike` 单独约束；非单调 `TableMapping` 不提供反查。
+- 线性映射小步长返回 0，其余按公式反算并钳到 `[0,N]`；非均匀映射域外按首尾距离取端点，域内二分并返回分数下标。
+- `windAt` 统一经 `Range::indexAt(heightM / scale)` 定位，支持递减轴和负缩放，不再自带方向相关查找逻辑。
+- 验证：ChartCore 4/4、FamilyCore 16/16、SimCard 4/4；风廓线专项 1/1，覆盖递减与负缩放；主程序 Release 整编、CTest 8/8、设备生命周期 8/8；simonly Release 构建与 CTest 11/11。
+
 ## 2026-11-22：分数下标插值归 Mapping（用户定）
 
 - 三种 Mapping 统一提供 `interpolate(double)`，`MappingLike` 同步约束；越界取端点，非有限输入返回 NaN。
