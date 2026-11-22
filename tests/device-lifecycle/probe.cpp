@@ -1,7 +1,7 @@
 #include <string>
 #include "CallbackHandle.h"
 #include "ChartTypes.h"
-#include "DAQFamily/RadialWind.h"
+#include "DAQFamily/DAQFrames.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdio>

@@ -5,7 +5,7 @@
 #include "DeviceCoro.h"
 #include "DAQFamily/DAQDevice.h"
 #include "GMBFamily/GMBDevice.h"
-#include "DAQFamily/WindProfile.h"
+#include "DAQFamily/DAQFrames.h"
 using ProbeRange = LinearMapping<100.0, 25.0, 1>;
 using Frame = WindProfileFrame<ProbeRange>;
 static_assert(std::is_same_v<RxTime, std::chrono::system_clock::time_point>);

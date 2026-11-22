@@ -1,7 +1,7 @@
 #include <vector>
 #pragma once
 #include <QSemaphore>
-#include "DAQFamily/WindProfile.h"
+#include "DAQFamily/DAQFrames.h"
 #include <algorithm>
 #include <initializer_list>
 #include <optional>

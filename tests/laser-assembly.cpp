@@ -13,7 +13,7 @@
 #include <QTimer>
 #include <LaserUdpDevice.h>
 #include <Device.h>
-#include <DAQFamily/RadialWind.h>
+#include <DAQFamily/DAQFrames.h>
 #include <Wind2DItem.h>
 #include <WindBarbItem.h>
 
