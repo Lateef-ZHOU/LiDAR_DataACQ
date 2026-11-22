@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-22：分数下标插值归 Mapping（用户定）
+
+- 三种 Mapping 统一提供 `interpolate(double)`，`MappingLike` 同步约束；越界取端点，非有限输入返回 NaN。
+- 径向风计算直接使用 `Wind::interpolate`，删除 `windAtBin`；CDL5 五个验收频率点改由 `Cdl5Wind::interpolate` 直接验证，换算结果不变。
+- 验证：ChartCore 4/4、FamilyCore 16/16、cdl5 4/4、Hfnl 1/1、LidarQ 1/1、SimCard 4/4；主程序 Release 整编、CTest 8/8、设备生命周期 8/8；simonly Release 构建与 CTest 11/11。
+
 ## 2026-11-22：DAQ 谱类型携带风速映射（用户定）
 
 - `Grid2D` 增加可省略的第三映射类型，DAQ 使用 `Grid2D<Range, Frequency, Wind>` 绑定频率轴和风速换算；`SurfaceItem` 同步接收三种类型实参。
