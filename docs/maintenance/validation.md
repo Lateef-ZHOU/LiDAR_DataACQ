@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-22：DAQ 谱类型携带风速映射（用户定）
+
+- `Grid2D` 增加可省略的第三映射类型，DAQ 使用 `Grid2D<Range, Frequency, Wind>` 绑定频率轴和风速换算；`SurfaceItem` 同步接收三种类型实参。
+- `RadialWindCalculation::Calc` 只接收谱并推导 `Wind`，`DAQChannel` 删除 `windMapping` 对象及对应重载；四个采集官邸与测试全部迁移，计算和落盘行为不变。
+- 验证：ChartCore 4/4、FamilyCore 16/16、cdl5 4/4、Hfnl 1/1、LidarQ 1/1、SimCard 4/4；主程序 Release 整编、CTest 8/8、设备生命周期 8/8；simonly Release 构建与 CTest 11/11。
+
 ## 2026-11-22：GMB 参数集合在启动预检构造（用户定）
 
 - `TaskBase::start` 逐束调用官邸 `paramsFor`，完整 `GMBParameters` 集合构造成功后才创建协程；Fixed/Cycle/Snake 的 `run` 只接收该集合，不再接受原始目标或重复校验。

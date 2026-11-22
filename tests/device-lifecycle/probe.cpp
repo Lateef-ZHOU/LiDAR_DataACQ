@@ -655,7 +655,7 @@ struct FeedGate { QSemaphore entered, proceed; };
 using RoutingRange = LinearMapping<0.0, 1.0, 1>;
 using RoutingFrequency = LinearMapping<0.0, 1.0, 4>;
 using RoutingWind = LinearMapping<-1.1625, 0.775, 4>;
-using RoutingFrame = Grid2D<RoutingRange, RoutingFrequency>;
+using RoutingFrame = Grid2D<RoutingRange, RoutingFrequency, RoutingWind>;
 using RoutingChannel = DAQChannel<RoutingRange, RoutingFrequency, RoutingWind>;
 class RoutingCollector final : public TypedDAQCollector<RoutingChannel>
 {
@@ -673,7 +673,7 @@ private:
         frameTime_ = at;
         auto values = std::make_unique<RoutingFrame>();
         (*values)[0] = 1; (*values)[1] = 2; (*values)[2] = 9; (*values)[3] = 2;
-        return Frame{RoutingChannel(std::move(values), RoutingWind{})};
+        return Frame{RoutingChannel(std::move(values))};
     }
     QByteArray buf_;
 };
