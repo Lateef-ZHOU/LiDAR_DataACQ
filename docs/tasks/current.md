@@ -2,6 +2,7 @@
 
 ## 已完成
 
+- 删除 `DAQChannel`/`TypedDAQCollector`，四个官邸直接持有自有通道结果和 Frame 收集状态；风廓线继续按 `RangeType` 静态展开，迁移后评审未重新抽基。
 - `windAt`/`hasValidGrid` 从 FamilyCore 迁入 `LidarForward`，风场读取归仿真官邸，族层 `WindProfile` 只保留多波束反演。
 - 单调 Mapping 新增 `indexAt` 逆映射；风廓线查询统一按高度和运行时缩放反查分数下标，支持递减轴与负缩放，非单调 `TableMapping` 不参与反查。
 - 三种 Mapping 统一支持分数下标插值；径向风直接使用 `Wind::interpolate`，删除独立 `windAtBin` 辅助函数。

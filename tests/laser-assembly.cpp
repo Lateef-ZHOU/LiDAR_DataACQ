@@ -13,6 +13,7 @@
 #include <QTimer>
 #include <LaserUdpDevice.h>
 #include <Device.h>
+#include <DAQFamily/RadialWind.h>
 #include <Wind2DItem.h>
 #include <WindBarbItem.h>
 
@@ -28,7 +29,9 @@ Cdl5Channels sampleChannels(double x)
                 const double r = (row - 200.0) / 100.0;
                 (*spectrum)[row * Frequency::count + bin] = 1.0 + (100 + 10 * std::sin(x)) * std::exp(-f*f-r*r);
             }
-        return DAQChannel<Range, Frequency, Cdl5Wind>(std::move(spectrum), Cdl5Wind{});
+        std::shared_ptr<const Frame> shared = std::move(spectrum);
+        auto radial = RadialWindCalculation::Calc(*shared);
+        return Cdl5Channel<Range>{nullptr, shared, shared, std::move(radial.ws), std::move(radial.cnr)};
     };
     return std::make_shared<Cdl5Channels::element_type>(channel.operator()<Cdl5SixFrame>(0),
         channel.operator()<Cdl5ThirtyFrame>(1), channel.operator()<Cdl5MixedFrame>(2));

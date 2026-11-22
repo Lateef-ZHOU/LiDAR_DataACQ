@@ -2,6 +2,13 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-22：DAQ 通道结果归官邸（用户定）
+
+- 删除 `DAQChannel`、`DAQChannelLike` 和 `TypedDAQCollector`。四个官邸直接继承 `DAQCollector`，自有结果类型、Frame 元组与收集状态；径向风/CNR 由官邸调用共享算法生成。
+- `DAQDevice` 通过通道 `RangeType` 静态展开风廓线，保存层从帧内 `Grid2D` 推导轴；没有恢复类型擦除或动态通道检查。
+- 迁移后评审未重新抽基：剩余重复仅为少量帧状态和字段形状，没有恢复统一通道包装的必要。
+- 验证：FamilyCore 16/16、cdl5 4/4、Hfnl 1/1、LidarQ 1/1、SimCard 4/4；主程序 Release 整编、CTest 8/8、设备生命周期 8/8；simonly Release 构建与 CTest 11/11。
+
 ## 2026-11-22：风场读取迁入仿真官邸（用户定）
 
 - `windAt` 与 `hasValidGrid` 从 FamilyCore 的 `WindProfile` 迁入 `LidarForward`，族层只保留多波束反演；仿真读取仍支持递增、递减和负缩放。

@@ -1,6 +1,7 @@
 #include <string>
 #include "CallbackHandle.h"
 #include "ChartTypes.h"
+#include "DAQFamily/RadialWind.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -656,37 +657,61 @@ using RoutingRange = LinearMapping<0.0, 1.0, 1>;
 using RoutingFrequency = LinearMapping<0.0, 1.0, 4>;
 using RoutingWind = LinearMapping<-1.1625, 0.775, 4>;
 using RoutingFrame = Grid2D<RoutingRange, RoutingFrequency, RoutingWind>;
-using RoutingChannel = DAQChannel<RoutingRange, RoutingFrequency, RoutingWind>;
-class RoutingCollector final : public TypedDAQCollector<RoutingChannel>
+struct RoutingChannel
+{
+    using RangeType = RoutingRange;
+    const char *name = nullptr;
+    std::shared_ptr<const RoutingFrame> spectrum;
+    std::shared_ptr<const RoutingFrame> denoised;
+    [[nodiscard]] const std::shared_ptr<const RoutingFrame> &displaySpectrum() const noexcept { return spectrum; }
+    std::shared_ptr<const Array1D<RoutingRange>> radialWind;
+    std::shared_ptr<const Array1D<RoutingRange>> cnr;
+};
+
+[[nodiscard]] RoutingChannel makeRoutingChannel(std::unique_ptr<RoutingFrame> values)
+{
+    auto radial = RadialWindCalculation::Calc(*values);
+    return {nullptr, std::move(values), nullptr, std::move(radial.ws), std::move(radial.cnr)};
+}
+
+class RoutingCollector final : public DAQCollector
 {
 public:
-    explicit RoutingCollector(const DAQParameters &parameters) : TypedDAQCollector(parameters) {}
+    using Frame = std::tuple<RoutingChannel>;
+    [[nodiscard]] const Frame &channels() const noexcept { return *frame_; }
+    [[nodiscard]] bool settled() const override { return frame_.has_value(); }
+    explicit RoutingCollector(const DAQParameters &parameters) : DAQCollector(parameters) {}
     const QByteArray &constFrame() const { return buf_; }
     std::vector<std::vector<unsigned char>> buildStart() const override { return {{'s', 't', 'a', 'r', 't'}}; }
     std::vector<std::vector<unsigned char>> buildStop() const override { return {{'s', 't', 'o', 'p'}}; }
     int timeoutMs() const override { return NoWatchdogMs; } // 测试型号常量：不设看门狗
 private:
+    std::optional<Frame> frame_;
+    void onFeed(const Feed &item, const RxTime at) override { frame_ = assemble(item, at); }
+
     // 每包即一整帧；机制专项只审计完成次序，最小的一路通道（一门 × 四频点）即可判齐。
-    std::optional<Frame> assemble(std::span<const unsigned char> item, RxTime at) override
+    std::optional<Frame> assemble(std::span<const unsigned char> item, RxTime at)
     {
         buf_ = QByteArray(reinterpret_cast<const char *>(item.data()), static_cast<qsizetype>(item.size()));
         frameTime_ = at;
         auto values = std::make_unique<RoutingFrame>();
         (*values)[0] = 1; (*values)[1] = 2; (*values)[2] = 9; (*values)[3] = 2;
-        return Frame{RoutingChannel(std::move(values))};
+        return Frame{makeRoutingChannel(std::move(values))};
     }
     QByteArray buf_;
 };
 Q_DECLARE_METATYPE(std::shared_ptr<const RoutingCollector>)
 
 // 接入约束检查实际声明来源：正常继承及 using 均可，同名隐藏和追加重载不可；且必须能由本族参数构造。
-struct InheritedFeed : TypedDAQCollector<RoutingChannel>
+struct InheritedFeed : DAQCollector
 {
+    using Frame = std::tuple<RoutingChannel>;
     explicit InheritedFeed(const DAQParameters &);
     std::vector<std::vector<unsigned char>> buildStart() const override;
     int timeoutMs() const override;
+    bool settled() const override;
 private:
-    std::optional<Frame> assemble(std::span<const unsigned char>, RxTime) override;
+    void onFeed(const Feed &, RxTime) override;
 };
 struct UsingFeed : InheritedFeed
 {
@@ -708,7 +733,8 @@ struct MissingConstructor : InheritedFeed
 {
     MissingConstructor();
 };
-static_assert(CollectorLike<InheritedFeed> && CollectorLike<UsingFeed>);
+static_assert(CollectorLike<InheritedFeed>);
+static_assert(CollectorLike<UsingFeed>);
 static_assert(!CollectorLike<HiddenFeed> && !CollectorLike<OverloadedFeed>);
 static_assert(!CollectorLike<int>);
 static_assert(!DAQCollectorLike<DAQCollector> && !DAQCollectorLike<MissingConstructor>);
