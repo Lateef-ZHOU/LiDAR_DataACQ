@@ -1,7 +1,9 @@
-# 当前进度（2026-11-20）
+# 当前进度（2026-11-21）
 
 ## 已完成
 
+- 3.1.1 将 CDL5 第 480 m 的镜面门作为绘图 0 m，距离轴与风羽高度均从 0 开始；3.1.0 绘图使用去噪谱，径向风/CNR 也由去噪谱拟合，采集 JSON 仍保存未去噪原谱及全量轴。镜面遮蔽只归图页配置，不进入帧或 Collector。
+- 3.0.0 将 CDL5、HFNL 固定风速轴扩为 −90～90 m/s；CDL5 频率到风速按验收分段换算。采集 JSON 使用映射导出的距离、频率、风速坐标字段，不再写 `zeroWindMHz`。
 - 2.5.3 铭辰任务到位的水平容差调为 0.2°，俯仰仍为 0.05°，停稳等待不变。
 
 - 2.5.2 铭辰俯仰定位和扇扫使用 0°～180°，上下行按同一报码方向换算。水平安装时世界角实时回显保留越顶分支。CDL5 图页依次为 6m、15m（混合）、30m。
@@ -25,11 +27,18 @@
 | Algorithm CTest | 4/4 |
 | ChartCore CTest | 4/4 |
 | FamilyCore CTest | 16/16 |
-| cdl5Device CTest | 3/3 |
+| cdl5Device CTest | 4/4 |
+| HfnlDevice CTest | 1/1 |
+| LidarQDevice CTest | 1/1 |
+| SimCardDevice CTest | 4/4 |
 | 主程序 CTest | 8/8 |
+| 设备生命周期 CTest | 8/8 |
+| 主程序 Release | 整编零警告 |
 | 主程序冒烟 | 8 秒存活，stderr 与基线一致 |
 | simonly CTest | 11/11 |
 | simonly QML lint | 返回 0 |
+
+以上为 [维护操作](../maintenance/validation.md) 已记录的最近验证结果，本轮只核对源码、Git 与文档，未重新执行构建或硬件测试。
 
 ## 剩余事项
 

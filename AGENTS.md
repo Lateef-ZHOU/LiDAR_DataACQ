@@ -11,10 +11,10 @@
 3. 区分三类信息：**用户已定**是约束，**代码现状**是可验证事实，**待定**不能擅自落实。
 4. 当前用户指示优先。代码与旧裁定冲突时记录差异、核查依据；代码存在本身不等于用户批准。
 
-## 现状快照（2026-11-20）
+## 现状快照（2026-11-21）
 
 **版本与发布**
-- Windows Release 2.5.3 为四设备三任务测试版，18 项自有依赖从 GitHub 固定构建，见 [Windows 运行说明](docs/windows-release.md)。
+- Windows Release 3.1.1 为四设备三任务测试版，18 项自有依赖从 GitHub 固定构建，见 [Windows 运行说明](docs/windows-release.md)。
 - 版本号只写在 CMakeLists.txt 的 `project(VERSION)`；规则见 CHANGELOG 开头。
 
 **装配**（`include/Workbench.qml`，`include/` 只有工作台启动与静态装配）
