@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-22：风场读取迁入仿真官邸（用户定）
+
+- `windAt` 与 `hasValidGrid` 从 FamilyCore 的 `WindProfile` 迁入 `LidarForward`，族层只保留多波束反演；仿真读取仍支持递增、递减和负缩放。
+- SimSpectrumGenerator、正向模型与相关测试改用新入口；cdl5 混合门测试使用局部插值辅助，不依赖仿真官邸。
+- 验证：FamilyCore 16/16、cdl5 4/4、SimCard 4/4；风廓线专项 1/1；主程序 Release 整编、CTest 8/8、设备生命周期 8/8；simonly Release 构建与 CTest 11/11。
+
 ## 2026-11-22：单调 Mapping 支持逆映射（用户定）
 
 - `LinearMapping`/`NonLinearMapping` 新增 `indexAt`，`MonotonicMappingLike` 单独约束；非单调 `TableMapping` 不提供反查。

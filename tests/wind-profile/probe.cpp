@@ -66,32 +66,32 @@ int main(int argc, char **argv)
         auto gridOwner = std::make_shared<Frame>(at, 1.0);
         auto &grid = *gridOwner;
         grid[0] = LinAlg::Vec3{1,2,3}; grid[1] = LinAlg::Vec3{5,6,7}; grid[2] = LinAlg::Vec3{9,10,11};
-        require(close(WindProfile::windAt(grid,45)->x(),3) && close(WindProfile::windAt(grid,60)->y(),6)
-            && close(WindProfile::windAt(grid,75)->z(),9), "grid index or fraction changed");
-        require(WindProfile::windAt(grid,-100)->x() == 1 && WindProfile::windAt(grid,1000)->z() == 11,
+        require(close(LidarForward::windAt(grid,45)->x(),3) && close(LidarForward::windAt(grid,60)->y(),6)
+            && close(LidarForward::windAt(grid,75)->z(),9), "grid index or fraction changed");
+        require(LidarForward::windAt(grid,-100)->x() == 1 && LidarForward::windAt(grid,1000)->z() == 11,
             "endpoint extension changed");
         Frame hole(at,1.0); hole[0]=grid[0]; hole[1]=grid[1];
-        require(WindProfile::windAt(hole,60)->x() == 5 && !WindProfile::windAt(hole,61),
+        require(LidarForward::windAt(hole,60)->x() == 5 && !LidarForward::windAt(hole,61),
             "exact node interpolated a missing neighbour");
         WindProfileFrame<FractionalRange> fractional(at,1.0);
         fractional[3] = LinAlg::Vec3{5,6,7};
-        require(WindProfile::windAt(fractional,3*fractional.step())->x() == 5,
+        require(LidarForward::windAt(fractional,3*fractional.step())->x() == 5,
             "decimal grid rounding poisoned exact valid node");
         WindProfileFrame<SingleRange> single(at,1.0); single[0]=LinAlg::Vec3::Zeros();
-        require(WindProfile::hasValidGrid(single) && WindProfile::windAt(single,-100)->norm2() == 0
-            && WindProfile::windAt(single,100)->norm2() == 0 && single.step() == 60,
+        require(LidarForward::hasValidGrid(single) && LidarForward::windAt(single,-100)->norm2() == 0
+            && LidarForward::windAt(single,100)->norm2() == 0 && single.step() == 60,
             "single calm sample confused with missing data");
         Frame reversed(at,-30), flat(at,0), invalidGrid(at,std::numeric_limits<double>::quiet_NaN());
         reversed[0] = grid[0]; reversed[1] = grid[1]; reversed[2] = grid[2];
-        require(WindProfile::hasValidGrid(reversed) && close(WindProfile::windAt(reversed,-1350)->x(),3)
-            && WindProfile::windAt(reversed,1000)->x() == 1, "negative scale interpolation changed");
+        require(LidarForward::hasValidGrid(reversed) && close(LidarForward::windAt(reversed,-1350)->x(),3)
+            && LidarForward::windAt(reversed,1000)->x() == 1, "negative scale interpolation changed");
         WindProfileFrame<DescendingProfileRange> descending(at,1.0);
         descending[0] = grid[0]; descending[1] = grid[1]; descending[2] = grid[2];
-        require(close(WindProfile::windAt(descending,45)->x(),7)
-            && WindProfile::windAt(descending,100)->x() == 1
-            && WindProfile::windAt(descending,-10)->x() == 9, "descending mapping lookup changed");
-        require(!WindProfile::windAt(flat,10) && !WindProfile::windAt(invalidGrid,10)
-            && !WindProfile::windAt(grid,std::numeric_limits<double>::quiet_NaN()), "invalid grid/query accepted");
+        require(close(LidarForward::windAt(descending,45)->x(),7)
+            && LidarForward::windAt(descending,100)->x() == 1
+            && LidarForward::windAt(descending,-10)->x() == 9, "descending mapping lookup changed");
+        require(!LidarForward::windAt(flat,10) && !LidarForward::windAt(invalidGrid,10)
+            && !LidarForward::windAt(grid,std::numeric_limits<double>::quiet_NaN()), "invalid grid/query accepted");
         const std::shared_ptr<const Frame> simulated = std::move(gridOwner);
         const WorldModel east(90, 0), up(0, 90);
         require(close(LidarForward::radialWind(*simulated, east, 0, 60, 1), 1)
