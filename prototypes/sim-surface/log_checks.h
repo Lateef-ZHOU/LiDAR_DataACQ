@@ -286,18 +286,19 @@ void checkLogging(QQmlEngine &engine, Check check)
               && view->property("tiltMin") == tiltMin && view->property("tiltMax") == tiltMax);
         const auto query = [&](const double pan, const double tilt, const bool expected) {
             bool reachable = !expected;
-            return QMetaObject::invokeMethod(&gimbal, "withinTravel", Q_RETURN_ARG(bool, reachable),
-                                            Q_ARG(double, pan), Q_ARG(double, tilt)) && reachable == expected;
+            return QMetaObject::invokeMethod(&gimbal, "paramsFor", Q_RETURN_ARG(bool, reachable),
+                                            Q_ARG(double, pan), Q_ARG(double, tilt), Q_ARG(int, 2),
+                                            Q_ARG(double, 40.0), Q_ARG(double, 2.0)) && reachable == expected;
         };
-        check("QML travel query accepts inclusive model boundaries",
+        check("QML request preview accepts inclusive device boundaries",
               query(0.0, tiltMin, true) && query(360.0, tiltMax, true) && query(180.0, 45.0, true));
-        check("QML travel query rejects outside and nonfinite angles without normalizing",
+        check("QML request preview rejects outside and nonfinite angles",
               query(-0.01, 45.0, false) && query(360.01, 45.0, false)
               && query(180.0, tiltMin - 0.01, false) && query(180.0, tiltMax + 0.01, false)
               && query(std::numeric_limits<double>::quiet_NaN(), 45.0, false)
               && query(180.0, std::numeric_limits<double>::infinity(), false));
-        check("travel queries do not connect lock run or log",
-              !gimbal.device().isOpen() && !gimbal.device().holder().has_value() && textOf(mountingPanel.get()).isEmpty());
+        check("invalid request previews log without connecting or locking",
+              !gimbal.device().isOpen() && !gimbal.device().holder().has_value() && !textOf(mountingPanel.get()).isEmpty());
         check("old mounting relay and scalar properties are absent",
               gimbal.metaObject()->indexOfMethod("onApplyMounting(double,double,double)") == -1
               && gimbal.metaObject()->indexOfProperty("mountAzimuth") == -1

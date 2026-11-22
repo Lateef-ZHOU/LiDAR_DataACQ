@@ -2,6 +2,13 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-22：GMB 参数集合在启动预检构造（用户定）
+
+- `TaskBase::start` 逐束调用官邸 `paramsFor`，完整 `GMBParameters` 集合构造成功后才创建协程；Fixed/Cycle/Snake 的 `run` 只接收该集合，不再接受原始目标或重复校验。
+- QML 预览同样调用 `paramsFor`，同时检查当前停稳与两轴速度；`GMBFamily::withinTravel` 及官邸实现删除。simonly 预览和启动共用 30/20°/s 草稿。
+- DAQ 参数的官邸归属、异构累积时长和跨官邸误递问题已记入[待办](backlog.md)，本轮未改 DAQ 请求链。
+- 验证：FamilyCore 16/16；主程序 Release 整编、CTest 8/8、设备生命周期 8/8；simonly Release 构建与 CTest 11/11；主程序及 simonly `all_qmllint` 均返回 0。
+
 ## 2026-11-22：世界指向历史移出模型层（用户定）
 
 - `WorldPoseHistory` 与 `WorldPoseHistoryPtr` 从 `GimbalModel.h` 原样迁入 ChartCore 的 `ChartTypes.h`，QML 登记、角度图生产和仿真采样行为不变。

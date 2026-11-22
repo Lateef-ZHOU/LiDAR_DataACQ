@@ -299,7 +299,6 @@ class MissingDecode : public GMBDevice<ProbeHandle, SimGimbalCollector>
 {
 public:
     MissingDecode() : GMBDevice({}, {}, nullptr) {}
-    bool withinTravel(double, double) const override { return true; }
     bool hasSlipRing() const noexcept override { return true; }
     std::vector<std::vector<unsigned char>> stopCommands() const override { return SimGimbalVocab::stopOf(); }
 private:
@@ -2134,7 +2133,6 @@ class SnapshotGimbal final : public GMBDevice<ProbeHandle, McztCollector>
     Q_OBJECT
 public:
     SnapshotGimbal() : GMBDevice("SnapshotGimbal", {}, nullptr) {}
-    bool withinTravel(double pan, double tilt) const override { return builder_.withinTravel(pan, tilt); }
     mutable std::vector<std::vector<unsigned char>> orders;
     mutable QList<std::chrono::milliseconds> holds;
     ~SnapshotGimbal() override { PreDestruction(); }
@@ -2179,9 +2177,10 @@ void mcztParameterSnapshot()
     McztDevice gimbal{nullptr};
     require(gimbal.metaObject()->indexOfProperty("panSpeed") == -1
             && gimbal.metaObject()->indexOfProperty("tiltSpeed") == -1, "backend retained editable speeds");
-    require(gimbal.withinTravel(0, -90) && gimbal.withinTravel(360, 270)
-            && !gimbal.withinTravel(0, -90.01) && !gimbal.withinTravel(0, 270.01),
-            "preview no longer checks pure angle bounds");
+    require(gimbal.paramsFor(0, 0, 2, 40, 2) && gimbal.paramsFor(360, 180, 2, 40, 2)
+            && !gimbal.paramsFor(0, -90, 2, 40, 2) && !gimbal.paramsFor(360, 270, 2, 40, 2)
+            && !gimbal.paramsFor(0, -90.01, 2, 40, 2) && !gimbal.paramsFor(0, 270.01, 2, 40, 2),
+            "preview request does not follow device travel");
     const PanTiltModel target(10, 20);
     const std::chrono::milliseconds hold = std::chrono::seconds(2);
     require(!gimbal.paramsFor(target, hold, NAN, 1.0), "nonfinite speed request accepted");
