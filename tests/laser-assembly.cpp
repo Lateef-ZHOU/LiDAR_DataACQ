@@ -101,7 +101,7 @@ int main(int argc, char **argv)
     }
     auto *cdlPage = devices.at(1);
     auto *cdl5 = qobject_cast<Cdl5Device *>(qmlAttachedPropertiesObject<Cdl5Device>(cdlPage));
-    if (!cdl5 || cdl5->parent() != cdlPage || cards.at(0) != cdl5 || cdl5->device().isOpen()) return 9;
+    if (!cdl5 || cdl5->parent() != cdlPage || cards.at(0) != cdl5 || !cdl5->isOpen()) return 9;
     for (int t = 0; t < tasks.count(); ++t) {
         QQmlListReference registered(tasks.at(t), "cards"), turns(tasks.at(t), "gimbals");
         if (registered.count() != cards.count() || turns.count() != gimbals.count()) return 11;

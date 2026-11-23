@@ -563,11 +563,11 @@ void repeatedConnect()
         gimbal->open();
         require(spinUntil([&] { return angles > before; }), "reopened gimbal produced no data");
         gimbal->close();
-        require(!gimbal->device().isOpen(), "ordinary close failed");
+        require(!gimbal->isOpen(), "ordinary close failed");
         QCoreApplication::processEvents();
     }
     gimbal->open();
-    require(spinUntil([&] { return gimbal->device().isOpen(); }), "final reopen failed");
+    require(spinUntil([&] { return gimbal->isOpen(); }), "final reopen failed");
     QThread::msleep(30); // 故意积压主线程角度投递。
     gimbal.reset();
     const int before = angles;
@@ -649,9 +649,9 @@ void liveDevices()
             return bool(history.worldHistory(now - std::chrono::seconds(1), now));
         }), "no virtual gimbal data");
         card.open();
-        require(spinUntil([&] { return card.device().isOpen(); }), "virtual card did not connect");
+        require(spinUntil([&] { return card.isOpen(); }), "virtual card did not connect");
         card.startTest(1, false, {});
-        require(card.device().holder().has_value(), "test acquisition did not start");
+        require(card.holder().has_value(), "test acquisition did not start");
         require(spinUntil([&] { return frames > 0; }), "no processed spectrum from live DAQ");
         // 自然逆序析构先停虚拟卡，再销毁它借用的云台。
     }
@@ -899,7 +899,7 @@ void queuedCompletionDestruction()
     state->waitData = true;
     auto audit = std::make_shared<ConsumeAudit>();
     auto device = std::make_unique<RoutingDAQ>(audit);
-    require(device->open(ProbeParams{state}) && spinUntil([&] { return device->device().isOpen(); }), "queued completion open failed");
+    require(device->open(ProbeParams{state}) && spinUntil([&] { return device->isOpen(); }), "queued completion open failed");
     require(device->begin(daqParams(1), [](auto) { qFatal("completion delivered after device destruction"); }, {}),
             "queued completion start failed");
     state->allowData.release();
@@ -920,8 +920,8 @@ void acquisitionStartAndSaveSnapshot()
     QObject::connect(&card, &RoutingDAQ::lockChanged, &card, [&] { ++statusChanges; });
     card.cancelTest();
     card.cancelTest();
-    require(statusChanges == 0 && !card.device().holder().has_value(), "idle cancel changed device state");
-    require(card.open(ProbeParams{state}) && spinUntil([&] { return card.device().isOpen(); }), "save probe open failed");
+    require(statusChanges == 0 && !card.holder().has_value(), "idle cancel changed device state");
+    require(card.open(ProbeParams{state}) && spinUntil([&] { return card.isOpen(); }), "save probe open failed");
     state->sendSucceeds = false;
     bool called = false;
     require(card.begin(daqParams(1), [&](auto frame) { require(!frame, "canceled failed send produced data"); called = true; }, {}) && !called,
@@ -930,7 +930,7 @@ void acquisitionStartAndSaveSnapshot()
     require(called, "failed send request was not retained for cancellation");
     state->sendSucceeds = true;
     card.startTest(1, true, {}, "ProbeTest");
-    require(!card.device().holder().has_value() && state->starts == 1, "empty save URL started acquisition");
+    require(!card.holder().has_value() && state->starts == 1, "empty save URL started acquisition");
     int accumSec = 3;
     std::string sessionDir = "ProbeTest";
     auto folder = std::filesystem::path(QDir::tempPath().toStdString()) / "测试 空格#100%";
@@ -941,7 +941,7 @@ void acquisitionStartAndSaveSnapshot()
         const auto expectedSession = sessionDir;
         card.startTest(accumSec, save, folder, sessionDir);
         sessionDir = "NextTest";
-        require(card.device().holder().has_value(), "test start did not own lock");
+        require(card.holder().has_value(), "test start did not own lock");
         // 调用者继续编辑；协程不得回读调用者，也不得引用参数的临时对象。
         folder = std::filesystem::path(QDir::tempPath().toStdString()) / "下次采集";
         ++accumSec;
@@ -958,16 +958,16 @@ void acquisitionStartAndSaveSnapshot()
                     "test loop did not retain clicked accumulation and save snapshot");
         }
         card.cancelTest();
-        require(!card.device().holder().has_value(), "test stop retained lock");
+        require(!card.holder().has_value(), "test stop retained lock");
         const int afterCancel = statusChanges;
         card.cancelTest();
         require(statusChanges == afterCancel, "repeated cancel released the lock twice");
     }
     state->sendSucceeds = false;
     card.startTest(1, false, {}, "ProbeTest");
-    require(card.device().holder().has_value(), "failed send prematurely ended test");
+    require(card.holder().has_value(), "failed send prematurely ended test");
     card.cancelTest();
-    require(!card.device().holder().has_value(), "canceling failed send retained lock");
+    require(!card.holder().has_value(), "canceling failed send retained lock");
     const int afterFailure = statusChanges;
     card.cancelTest();
     require(statusChanges == afterFailure, "canceling a finished coroutine changed device state");
@@ -997,7 +997,7 @@ void borrowedDeviceDestruction()
         card->open();
         require(spinUntil([&] {
             const auto now = std::chrono::system_clock::now();
-            return card->device().isOpen()
+            return card->isOpen()
                 && bool(history.worldHistory(now - std::chrono::seconds(1), now));
         }), "device destruction fixtures did not connect");
         require(task.start(mountIdentity, {cardIdentity}, {17.0}, 60.0, 1, 2, false, {}, 0, 0) && task.running(), "device destruction task did not start");
@@ -1006,14 +1006,14 @@ void borrowedDeviceDestruction()
             gimbal.reset();
             require(!task.running() && removed.count() == 1 && removed[0][0].value<QObject *>() == mountIdentity
                     && !task.start(mountIdentity, {cardIdentity}, {17.0}, 60.0, 1, 2, false, {}, 0, 0), "task retained destroyed gimbal");
-            require(!card->device().isOpen() && card->mountOptions().isEmpty(), "simulator retained destroyed mount");
+            require(!card->isOpen() && card->mountOptions().isEmpty(), "simulator retained destroyed mount");
         }
         else
         {
             card.reset();
             require(!task.running() && removed.count() == 1 && removed[0][0].value<QObject *>() == cardIdentity
                     && !task.start(mountIdentity, {cardIdentity}, {17.0}, 60.0, 1, 2, false, {}, 0, 0), "task retained destroyed card");
-            require(!gimbal->device().holder().has_value(), "surviving gimbal remained locked");
+            require(!gimbal->holder().has_value(), "surviving gimbal remained locked");
         }
         QCoreApplication::processEvents();
     }
@@ -1189,9 +1189,9 @@ void staleAttemptDoesNotConsume(bool replaceOnline = false)
 struct GroupAudit {
     std::weak_ptr<const DeviceLock> requestLock;
     bool returned = false, success = false;
-    DeviceCoro run(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<DeviceBase>>, RoutingDAQ &a, RoutingDAQ &b);
+    DeviceCoro run(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<FamilyDeviceBase>>, RoutingDAQ &a, RoutingDAQ &b);
 };
-DeviceCoro GroupAudit::run(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<DeviceBase>>, RoutingDAQ &a, RoutingDAQ &b)
+DeviceCoro GroupAudit::run(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<FamilyDeviceBase>>, RoutingDAQ &a, RoutingDAQ &b)
 {
     if (!lock) co_return;
     require(lock != nullptr, "pair lock failed");
@@ -1209,9 +1209,9 @@ void partialGroupCompletion(int mode)
     sb->repeatData = mode == 3; // 此场景关闭时只退出；mode 4 在关闭唤醒时交出最后一帧。
     auto aa = std::make_shared<ConsumeAudit>(), ab = std::make_shared<ConsumeAudit>();
     RoutingDAQ a(aa), b(ab);
-    require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }), "pair open failed");
+    require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.isOpen() && b.isOpen(); }), "pair open failed");
     GroupAudit audit;
-    std::unique_ptr<DeviceCoro> group(new DeviceCoro(audit.run(std::make_unique<DeviceLock>("pair"), {a.device(), b.device()}, a, b)));
+    std::unique_ptr<DeviceCoro> group(new DeviceCoro(audit.run(std::make_unique<DeviceLock>("pair"), {a, b}, a, b)));
     sa->allowData.release(); acquire(sa->afterData); // A 已完成但消息未送达。
     if (mode == 0) { sb->allowData.release(); acquire(sb->afterData); }
     else if (mode == 1) b.stop(audit.requestLock.lock()); // B 失败，整组返回空。
@@ -1232,7 +1232,7 @@ struct RejectedRequestAudit
     int returns = 0;
     bool success = true;
     template <typename FamilyT>
-    DeviceCoro run(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<DeviceBase>>, typename RunAwaiter<FamilyT>::Orders orders)
+    DeviceCoro run(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<FamilyDeviceBase>>, typename RunAwaiter<FamilyT>::Orders orders)
     {
         if (!lock) co_return;
         require(lock != nullptr, "rejected request fixture failed to lock");
@@ -1292,7 +1292,7 @@ struct CoroContractAudit
     std::weak_ptr<const DeviceLock> requestLock;
     std::vector<std::shared_ptr<const DAQCollector>> results;
 
-    DeviceCoro run(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<DeviceBase>>, RunAwaiter<DAQFamily>::Orders orders)
+    DeviceCoro run(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<FamilyDeviceBase>>, RunAwaiter<DAQFamily>::Orders orders)
     {
         if (!lock) { ++returns; co_return; }
         require(lock->holder() == "coro contracts", "moved request lost its holder name");
@@ -1310,7 +1310,7 @@ struct SingleAwaiterAudit
     bool success = false;
     std::weak_ptr<const DeviceLock> requestLock;
 
-    DeviceCoro run(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<DeviceBase>>, RoutingDAQ &card, DAQParameters request)
+    DeviceCoro run(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<FamilyDeviceBase>>, RoutingDAQ &card, DAQParameters request)
     {
         // 保留取锁等待器到函数末尾，确认它已交出份额；只有设备、promise 和此局部量持锁。
         if (!lock) { ++returns; co_return; }
@@ -1334,10 +1334,10 @@ void awaiterHandoffs()
         state->waitData = state->repeatData = true;
         auto consumed = std::make_shared<ConsumeAudit>();
         RoutingDAQ card(consumed);
-        require(card.open(ProbeParams{state}) && spinUntil([&] { return card.device().isOpen(); }), "single handoff open failed");
+        require(card.open(ProbeParams{state}) && spinUntil([&] { return card.isOpen(); }), "single handoff open failed");
         SingleAwaiterAudit audit;
         auto group = std::unique_ptr<DeviceCoro>(new DeviceCoro(audit.run(
-            std::make_unique<DeviceLock>("single handoff"), {card.device()}, card, daqParams(1))));
+            std::make_unique<DeviceLock>("single handoff"), {card}, card, daqParams(1))));
         require(!group->done(), "single handoff finished before completion");
         {
             const auto token = audit.requestLock.lock();
@@ -1350,7 +1350,7 @@ void awaiterHandoffs()
                 require(spinUntil([&] { return audit.returns == 1 && consumed->snapshot().size() == 1; }),
                         "single handoff did not deliver completion");
             }
-            require(audit.returns == 1 && audit.success == !cancel && !card.device().holder().has_value(), "single handoff exit changed");
+            require(audit.returns == 1 && audit.success == !cancel && !card.holder().has_value(), "single handoff exit changed");
             require(state->stops == (cancel ? 1 : 0), "single handoff stopped wrong request");
             token->ring();
             require(audit.returns == 1, "late cancellation resumed single handoff twice");
@@ -1363,12 +1363,12 @@ void awaiterHandoffs()
     auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
     sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
     RoutingDAQ a(std::make_shared<ConsumeAudit>()), b(std::make_shared<ConsumeAudit>());
-    require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
+    require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.isOpen() && b.isOpen(); }),
             "completion aggregation open failed");
     bool submittedA = false;
     QObject::connect(&a, &RoutingDAQ::submitted, &a, [&](auto) { submittedA = true; });
     CoroContractAudit audit;
-    DeviceCoro group(audit.run(std::make_unique<DeviceLock>("coro contracts"), {a.device(), b.device()}, {
+    DeviceCoro group(audit.run(std::make_unique<DeviceLock>("coro contracts"), {a, b}, {
         {a, daqParams()},
         {b, daqParams()}}));
     sa->allowData.release(); acquire(sa->afterData);
@@ -1388,15 +1388,15 @@ void requestResubmission()
         auto state = std::make_shared<ProbeState>();
         state->waitData = state->repeatData = true;
         RoutingDAQ card(std::make_shared<ConsumeAudit>());
-        require(card.open(ProbeParams{state}) && spinUntil([&] { return card.device().isOpen(); }), "reuse cancellation open failed");
+        require(card.open(ProbeParams{state}) && spinUntil([&] { return card.isOpen(); }), "reuse cancellation open failed");
         const auto request = daqParams(1);
         CoroContractAudit audit;
         auto group = std::unique_ptr<DeviceCoro>(new DeviceCoro(audit.run(
-            std::make_unique<DeviceLock>("coro contracts"), {card.device()}, {{card, request}})));
+            std::make_unique<DeviceLock>("coro contracts"), {card}, {{card, request}})));
         require(!group->done() && state->starts == 1, "reuse request did not suspend");
         const auto token = audit.requestLock.lock();
         group.reset();
-        require(audit.returns == 1 && !audit.success && !card.device().holder().has_value() && state->stops == 1,
+        require(audit.returns == 1 && !audit.success && !card.holder().has_value() && state->stops == 1,
                 "cancellation left the request running");
         token->ring();
         require(audit.returns == 1 && state->stops == 1, "repeat cancellation changed the completed wait");
@@ -1410,19 +1410,19 @@ void requestResubmission()
         sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
         auto ca = std::make_shared<ConsumeAudit>(), cb = std::make_shared<ConsumeAudit>();
         RoutingDAQ a(ca), b(cb);
-        require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
+        require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.isOpen() && b.isOpen(); }),
                 "reuse pair open failed");
         CoroContractAudit audit;
         auto group = std::unique_ptr<DeviceCoro>(new DeviceCoro(audit.run(
-            std::make_unique<DeviceLock>("coro contracts"), {a.device(), b.device()}, {{a, daqParams()}, {b, daqParams()}})));
+            std::make_unique<DeviceLock>("coro contracts"), {a, b}, {{a, daqParams()}, {b, daqParams()}})));
         sb->allowData.release(); acquire(sb->afterData);
         QCoreApplication::sendPostedEvents(&b, QEvent::MetaCall);
-        require(!group->done() && audit.returns == 0 && a.device().holder().has_value() && b.device().holder().has_value() && ca->snapshot().empty(),
+        require(!group->done() && audit.returns == 0 && a.holder().has_value() && b.holder().has_value() && ca->snapshot().empty(),
                 "batch completed before A delivered its result");
         sa->allowData.release(); acquire(sa->afterData);
         require(spinUntil([&] { return audit.returns == 1 && ca->snapshot().size() == 1 && cb->snapshot().size() == 1; }),
                 "new results did not complete the batch");
-        require(group->done() && audit.success && audit.results.size() == 2 && !a.device().holder().has_value() && !b.device().holder().has_value(),
+        require(group->done() && audit.success && audit.results.size() == 2 && !a.holder().has_value() && !b.holder().has_value(),
                 "completed batch did not release locks");
         require(audit.results[0] == ca->snapshot()[0] && audit.results[1] == cb->snapshot()[0],
                 "awaiter results differ from the consumed frames");
@@ -1433,18 +1433,18 @@ void requestResubmission()
     auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
     sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
     RoutingDAQ a(std::make_shared<ConsumeAudit>()), b(std::make_shared<ConsumeAudit>());
-    require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
+    require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.isOpen() && b.isOpen(); }),
             "reuse rejection open failed");
     // B 被他人占用：本任务只锁 A，B 的 begin 因锁不符拒收，已启动的 A 须被撤销。
     const auto foreign = std::make_shared<DeviceLock>("other task");
-    require(b.device().tryLock(foreign), "foreign owner could not occupy B");
+    require(b.tryLock(foreign), "foreign owner could not occupy B");
     CoroContractAudit audit;
-    DeviceCoro rejected(audit.run(std::make_unique<DeviceLock>("coro contracts"), {a.device()},
+    DeviceCoro rejected(audit.run(std::make_unique<DeviceLock>("coro contracts"), {a},
                                   {{a, daqParams()}, {b, daqParams()}}));
     require(rejected.done() && audit.returns == 1 && !audit.success && sa->starts == 1 && sa->stops == 1
-                && sb->starts == 0 && !a.device().holder().has_value() && b.device().holder() == foreign->holder(),
+                && sb->starts == 0 && !a.holder().has_value() && b.holder() == foreign->holder(),
             "partial rejection did not cancel A");
-    b.device().releaseLock(foreign);
+    b.releaseLock(foreign);
     qInfo("PASS: request cancellation, batch completion order, new-result identity and partial rejection");
 }
 
@@ -1458,12 +1458,12 @@ void coroutineContracts()
         state->waitData = state->repeatData = true;
         auto consumed = std::make_shared<ConsumeAudit>();
         RoutingDAQ card(consumed);
-        require(card.open(ProbeParams{state}) && spinUntil([&] { return card.device().isOpen(); }), "coro fixture did not open");
+        require(card.open(ProbeParams{state}) && spinUntil([&] { return card.isOpen(); }), "coro fixture did not open");
         CoroContractAudit audit;
         RunAwaiter<DAQFamily>::Orders orders;
         if (mode != 2) orders.push_back({card, daqParams(1)});
         auto group = std::unique_ptr<DeviceCoro>(new DeviceCoro(
-            audit.run(std::make_unique<DeviceLock>("coro contracts"), {card.device()}, std::move(orders))));
+            audit.run(std::make_unique<DeviceLock>("coro contracts"), {card}, std::move(orders))));
         if (mode == 2)
         {
             require(group->done() && audit.returns == 1 && !audit.success && state->starts == 0,
@@ -1471,7 +1471,7 @@ void coroutineContracts()
         }
         else
         {
-            require(!group->done() && audit.returns == 0 && card.device().holder().has_value(), "accepted request did not suspend");
+            require(!group->done() && audit.returns == 0 && card.holder().has_value(), "accepted request did not suspend");
             auto token = audit.requestLock.lock();
             require(token != nullptr, "accepted request lost its token");
             state->allowData.release();
@@ -1480,7 +1480,7 @@ void coroutineContracts()
             if (mode == 1)
             {
                 group.reset();
-                require(audit.returns == 1 && !audit.success && !card.device().holder().has_value(), "destructor cancellation did not finish");
+                require(audit.returns == 1 && !audit.success && !card.holder().has_value(), "destructor cancellation did not finish");
             }
             require(spinUntil([&] { return audit.returns == 1 && consumed->snapshot().size() == 1; }),
                     "completion or consumption lost after cancellation");
@@ -1492,7 +1492,7 @@ void coroutineContracts()
         }
         group.reset();
         QCoreApplication::processEvents();
-        require(!card.device().holder().has_value() && audit.returns == 1 && audit.requestLock.expired(),
+        require(!card.holder().has_value() && audit.returns == 1 && audit.requestLock.expired(),
                 "coroutine destruction leaked a lock or resumed twice");
     }
 
@@ -1500,19 +1500,19 @@ void coroutineContracts()
     auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
     sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
     RoutingDAQ a(std::make_shared<ConsumeAudit>()), b(std::make_shared<ConsumeAudit>());
-    require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
+    require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.isOpen() && b.isOpen(); }),
             "partial-lock fixture did not open");
     const auto owner = std::make_shared<DeviceLock>("original owner");
-    require(b.device().tryLock(owner), "partial-lock fixture did not reserve B");
+    require(b.tryLock(owner), "partial-lock fixture did not reserve B");
     CoroContractAudit audit;
     {
-        DeviceCoro rejected(audit.run(std::make_unique<DeviceLock>("coro contracts"), {a.device(), b.device()}, {}));
-        require(rejected.done() && !rejected.locked() && audit.returns == 1 && !a.device().holder().has_value()
-                    && b.device().holder().has_value() && b.device().holder() == owner->holder() && sa->starts == 0 && sb->starts == 0,
+        DeviceCoro rejected(audit.run(std::make_unique<DeviceLock>("coro contracts"), {a, b}, {}));
+        require(rejected.done() && !rejected.locked() && audit.returns == 1 && !a.holder().has_value()
+                    && b.holder().has_value() && b.holder() == owner->holder() && sa->starts == 0 && sb->starts == 0,
                 "moved request failed to roll back only its own partial locks");
     }
-    b.device().releaseLock(owner);
-    require(!b.device().holder().has_value(), "original owner failed to release B");
+    b.releaseLock(owner);
+    require(!b.holder().has_value(), "original owner failed to release B");
     qInfo("PASS: moved lock request, queued completion, destructor cancellation, late callbacks, empty batch, partial-lock rollback");
 }
 
@@ -1527,10 +1527,10 @@ void rejectedRequestCleanup()
         sa->repeatData = sb->repeatData = true; // 关闭只唤醒退出，不产生意外完成帧。
         auto aa = std::make_shared<ConsumeAudit>(), ab = std::make_shared<ConsumeAudit>();
         RoutingDAQ a(aa), b(ab);
-        require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
+        require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.isOpen() && b.isOpen(); }),
                 "rejected request fixture failed to open");
         const auto foreign = std::make_shared<DeviceLock>("other task");
-        require(b.device().tryLock(foreign), "foreign owner could not occupy B");
+        require(b.tryLock(foreign), "foreign owner could not occupy B");
         Wait::Orders orders;
         if (mode == 0) orders.push_back({b, daqParams(1)});
         else
@@ -1541,13 +1541,13 @@ void rejectedRequestCleanup()
         }
         RejectedRequestAudit audit;
         {
-            DeviceCoro group(audit.run<DAQFamily>(std::make_unique<DeviceLock>("rejected request"), {a.device()}, std::move(orders)));
+            DeviceCoro group(audit.run<DAQFamily>(std::make_unique<DeviceLock>("rejected request"), {a}, std::move(orders)));
             require(group.done() && audit.returns == 1 && !audit.success,
                     "request rejection did not return failure exactly once");
-            require(!a.device().holder().has_value() && b.device().holder() == foreign->holder(),
+            require(!a.holder().has_value() && b.holder() == foreign->holder(),
                     "request rejection retained locks");
         }
-        b.device().releaseLock(foreign);
+        b.releaseLock(foreign);
         QCoreApplication::processEvents();
         const int expectedA = mode == 1 ? 1 : 0;
         require(sa->starts == expectedA && sa->stops == expectedA && sb->starts == 0 && sb->stops == 0,
@@ -1565,26 +1565,26 @@ void rejectedRequestCleanup()
     auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
     sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
     RoutingDAQ a(std::make_shared<ConsumeAudit>()), b(std::make_shared<ConsumeAudit>());
-    require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }),
+    require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.isOpen() && b.isOpen(); }),
             "foreign lock fixture failed to open");
     auto owner = std::make_shared<DeviceLock>("original owner");
     int cancellations = 0;
-    require(a.device().tryLock(owner) && a.begin(daqParams(1), [&](auto frame) {
+    require(a.tryLock(owner) && a.begin(daqParams(1), [&](auto frame) {
         require(!frame, "foreign lock fixture unexpectedly completed");
         ++cancellations;
     }, owner), "foreign lock fixture failed to start");
     RejectedRequestAudit foreignAudit;
     {
-        DeviceCoro rejected(foreignAudit.run<DAQFamily>(std::make_unique<DeviceLock>("other owner"), {b.device()}, {{a, daqParams()}}));
+        DeviceCoro rejected(foreignAudit.run<DAQFamily>(std::make_unique<DeviceLock>("other owner"), {b}, {{a, daqParams()}}));
         require(rejected.done() && foreignAudit.returns == 1 && !foreignAudit.success,
                 "foreign lock request failed to return rejection");
     }
-    require(a.device().holder().has_value() && a.device().holder() == owner->holder() && !b.device().holder().has_value()
+    require(a.holder().has_value() && a.holder() == owner->holder() && !b.holder().has_value()
                 && sa->starts == 1 && sa->stops == 0 && cancellations == 0,
             "rejected request cleanup canceled another owner's request");
     a.stop(owner);
-    a.device().releaseLock(owner);
-    require(sa->stops == 1 && cancellations == 1 && !a.device().holder().has_value(),
+    a.releaseLock(owner);
+    require(sa->stops == 1 && cancellations == 1 && !a.holder().has_value(),
             "original owner could not cancel its surviving request");
     qInfo("PASS: DAQ admission rejection, GMB parameter rejection, partial-start rollback, no unfinished consumption, foreign lock preserved");
 }
@@ -1746,10 +1746,10 @@ void manualSendFailures()
     gimbal.open();
     require(spinUntil([&] { return ready.load(); }) && readyWasOpen, "connection was announced before publication");
     const auto owner = std::make_shared<DeviceLock>("send probe");
-    require(gimbal.device().tryLock(owner), "send admission lock failed");
+    require(gimbal.tryLock(owner), "send admission lock failed");
     simulatedLogs.clear();
     require(!gimbal.issueStop() && simulatedLogs.isEmpty(), "stop bypassed a foreign lock");
-    gimbal.device().releaseLock(owner);
+    gimbal.releaseLock(owner);
     simulatedLogs.clear();
     require(!source->SimGimbalHandle::send(sendBytes(QByteArray("bad"))) && simulatedLogs.size() == 1
             && simulatedLogs.front().contains(QStringLiteral("指令格式错误")),
@@ -1770,7 +1770,7 @@ void lockHolderOwnership()
     SimGimbalDevice a{nullptr}, b{nullptr};
     require(a.open()
                 && b.open()
-                && spinUntil([&] { return a.device().isOpen() && b.device().isOpen(); }), "holder fixture failed to open");
+                && spinUntil([&] { return a.isOpen() && b.isOpen(); }), "holder fixture failed to open");
     QQmlEngine engine;
     QQmlComponent component(&engine);
     component.setData(R"(
@@ -1799,34 +1799,34 @@ void lockHolderOwnership()
     name = "edited UI draft";
     int rings = 0;
     owner->arm([&] { ++rings; });
-    require(a.device().tryLock(owner) && b.device().tryLock(owner)
-                && a.device().holder() == "共享任务·风场" && b.device().holder() == a.device().holder()
-                && a.device().holder().has_value() && b.device().holder().has_value()
+    require(a.tryLock(owner) && b.tryLock(owner)
+                && a.holder() == "共享任务·风场" && b.holder() == a.holder()
+                && a.holder().has_value() && b.holder().has_value()
                 && a.property("holder").toString() == QString::fromStdString(owner->holder()),
             "devices did not expose the holder captured by their shared token");
     require(qmlHolder() == QStringLiteral("held:共享任务·风场"), "UTF-8 holder changed at QML boundary");
     const auto other = std::make_shared<DeviceLock>("other task");
-    require(!b.device().tryLock(other) && !b.device().tryLock({}), "foreign or empty token replaced an occupied lock");
-    b.device().releaseLock(other);
-    require(b.device().holder() == owner->holder(), "rejected operation changed the token holder");
+    require(!b.tryLock(other) && !b.tryLock({}), "foreign or empty token replaced an occupied lock");
+    b.releaseLock(other);
+    require(b.holder() == owner->holder(), "rejected operation changed the token holder");
 
     const std::weak_ptr<const DeviceLock> observed = owner;
     owner.reset(); // 两台设备继续共同持有名称及令牌。
     auto held = observed.lock();
     require(held != nullptr, "devices failed to retain their token");
-    a.device().releaseLock(held);
-    require(!a.device().holder().has_value() && b.device().holder() == held->holder() && rings == 1,
+    a.releaseLock(held);
+    require(!a.holder().has_value() && b.holder() == held->holder() && rings == 1,
             "releasing one device erased the other device's holder");
-    require(a.device().tryLock({}) && !a.device().holder().has_value(), "empty token created occupancy");
+    require(a.tryLock({}) && !a.holder().has_value(), "empty token created occupancy");
     require(qmlHolder() == QStringLiteral("free"), "released holder remained visible in QML");
     const auto unnamed = std::make_shared<DeviceLock>(std::string{});
-    require(a.device().tryLock(unnamed) && a.device().holder().has_value() && a.device().holder()->empty()
+    require(a.tryLock(unnamed) && a.holder().has_value() && a.holder()->empty()
                 && qmlHolder() == QStringLiteral("held:"), "empty holder name was confused with an unlocked device");
-    a.device().releaseLock(unnamed);
+    a.releaseLock(unnamed);
     require(qmlHolder() == QStringLiteral("free"), "unnamed lock release did not clear QML holder");
     b.close();
     QCoreApplication::sendPostedEvents(&b, QEvent::MetaCall);
-    require(!b.device().holder().has_value() && rings == 2
+    require(!b.holder().has_value() && rings == 2
                 && held->holder() == "共享任务·风场",
             "closing a device changed the surviving token's holder");
     held.reset();
@@ -1839,7 +1839,7 @@ void mountingLockChecks()
 {
     SimGimbalDevice gimbal{nullptr};
     GMBFamily &family = gimbal;
-    const DeviceBase &device = family.device();
+    const DeviceBase &device = gimbal;
     const auto owner = std::make_shared<DeviceLock>("mounting test");
     const auto other = std::make_shared<DeviceLock>("other task");
     int changed = 0;
@@ -1853,8 +1853,8 @@ void mountingLockChecks()
     require(device.lockMatches({}) && !device.canEngage({}), "offline lock levels conflated");
     require(family.setMounting(WorldModel(10, 0), {}) && changed == 1, "offline mounting rejected");
     gimbal.open();
-    require(spinUntil([&] { return gimbal.device().isOpen(); }) && device.canEngage({}), "connected device cannot engage");
-    require(gimbal.device().tryLock(owner), "mounting owner failed to lock");
+    require(spinUntil([&] { return gimbal.isOpen(); }) && device.canEngage({}), "connected device cannot engage");
+    require(gimbal.tryLock(owner), "mounting owner failed to lock");
     require(device.lockMatches(owner) && device.canEngage(owner)
             && !device.lockMatches(other) && !device.canEngage(other)
             && !device.lockMatches({}) && !device.canEngage({}), "lock identity predicates disagree");
@@ -1865,12 +1865,12 @@ void mountingLockChecks()
             "family mounting rejection did not log exactly once per attempt");
     require(family.setMounting(WorldModel(30, 0), owner) && family.mounting().azimuth() == 30 && changed == 2,
             "owner mounting rejected");
-    gimbal.device().releaseLock(owner);
+    gimbal.releaseLock(owner);
     require(device.lockMatches({}) && device.canEngage({})
             && family.setMounting(WorldModel(40, 0), {}) && changed == 3, "mounting remained locked after release");
     require(mountingLogs.size() == 2, "C++ mounting success unexpectedly emitted a UI operation log");
     gimbal.close();
-    require(spinUntil([&] { return !gimbal.device().isOpen(); }) && device.lockMatches({}) && !device.canEngage({}),
+    require(spinUntil([&] { return !gimbal.isOpen(); }) && device.lockMatches({}) && !device.canEngage({}),
             "disconnect changed the lock-only rule");
     qInfo("PASS: shared lockMatches/canEngage, offline mounting, owner/foreign/empty token checks");
 }
@@ -1896,11 +1896,11 @@ void taskPageIsolation()
             && cycle.metaObject()->indexOfProperty("azimuths") == -1 && snake.metaObject()->indexOfProperty("elevation") == -1,
             "task page settings leaked to another page");
     gimbal.open();
-    require(card.open(ProbeParams{state}) && spinUntil([&] { return card.device().isOpen() && gimbal.device().isOpen(); }), "page devices not connected");
+    require(card.open(ProbeParams{state}) && spinUntil([&] { return card.isOpen() && gimbal.isOpen(); }), "page devices not connected");
     for (auto *owner : pages)
     {
         owner->start(&gimbal, {&card}, QList<double>(owner->beamCount(), 0.0), 0.0, 1, 2, false, {}, 0, 0);
-        require(owner->running() && gimbal.device().holder() == owner->displayName().toStdString() && card.device().holder() == owner->displayName().toStdString(),
+        require(owner->running() && gimbal.holder() == owner->displayName().toStdString() && card.holder() == owner->displayName().toStdString(),
                 "page did not start with its own lock identity");
         for (auto *peer : pages)
         {
@@ -1911,7 +1911,7 @@ void taskPageIsolation()
             require(owner->running(), "stopping an idle page canceled another page");
         }
         owner->stop();
-        require(!owner->running() && !card.device().holder().has_value() && !gimbal.device().holder().has_value(), "page stop did not release devices");
+        require(!owner->running() && !card.holder().has_value() && !gimbal.holder().has_value(), "page stop did not release devices");
         require(owner->start(&gimbal, {&card}, QList<double>(owner->beamCount(), 0.0), 0.0, 1, 2, false, {}, 0, 0),
                 "page restart for device cancellation failed");
         QSignalSpy finished(owner, &TaskBase::runChanged);
@@ -1919,7 +1919,7 @@ void taskPageIsolation()
         require(!owner->running() && spinUntil([&] { return finished.count() > 0; })
                 && owner->property("phaseText").toString() == QStringLiteral("空闲"),
                 "coroutine cancellation did not notify the task UI without device status forwarding");
-        require(card.open(ProbeParams{state}) && spinUntil([&] { return card.device().isOpen(); }),
+        require(card.open(ProbeParams{state}) && spinUntil([&] { return card.isOpen(); }),
                 "page cancellation fixture did not reopen");
     }
 }
@@ -1936,7 +1936,7 @@ void taskPreflight()
             && !gimbal.paramsFor(gimbal.gimbalOf(WorldModel(0, 10)), std::chrono::seconds(2), 30.0, 20.0),
             "preflight fixture does not straddle physical travel");
     gimbal.open();
-    require(card.open(ProbeParams{receive}) && spinUntil([&] { return gimbal.device().isOpen() && card.device().isOpen(); }), "preflight devices offline");
+    require(card.open(ProbeParams{receive}) && spinUntil([&] { return gimbal.isOpen() && card.isOpen(); }), "preflight devices offline");
     for (TaskBase *task : std::array<TaskBase *, 3>{&fixed, &cycle, &snake})
     {
         task->addGimbal(&gimbal); task->addCard(&card);
@@ -1960,11 +1960,11 @@ void taskPreflight()
                 && !attempt(&gimbal, {&card}, 2, true, {})
                 && !attempt(&gimbal, {&card}, 2, true, QUrl("https://invalid.example/")),
                 "invalid hold or save path accepted");
-        require(!gimbal.device().holder().has_value() && !card.device().holder().has_value() && receive->starts == 0,
+        require(!gimbal.holder().has_value() && !card.holder().has_value() && receive->starts == 0,
                 "rejected launch acquired devices or issued acquisition");
         QList<double> world(task->beamCount(), 180.0);
         world.back() = 0.0;
-        require(!task->start(&gimbal, {&card}, world, 10.0, 1, 2, false, {}, 0, 0) && !task->running() && !gimbal.device().holder().has_value() && !card.device().holder().has_value(),
+        require(!task->start(&gimbal, {&card}, world, 10.0, 1, 2, false, {}, 0, 0) && !task->running() && !gimbal.holder().has_value() && !card.holder().has_value(),
                 "out-of-travel task was not rejected before running");
         require(receive->starts == 0, "preflight dispatched acquisition before checking all beams");
         require(!task->start(&gimbal, {&card}, {}, 10.0, 1, 2, false, {}, 0, 0) && !task->start(&gimbal, {&card}, world, std::numeric_limits<double>::quiet_NaN(), 1, 2, false, {}, 0, 0),
@@ -1985,14 +1985,14 @@ void taskDestruction(bool acquiring)
     concrete->addGimbal(&gimbal); concrete->addCard(&card);
     std::unique_ptr<TaskBase> task = std::move(concrete);
     gimbal.open();
-    require(card.open(ProbeParams{receive}) && spinUntil([&] { return card.device().isOpen() && gimbal.device().isOpen(); }),
+    require(card.open(ProbeParams{receive}) && spinUntil([&] { return card.isOpen() && gimbal.isOpen(); }),
             "destruction test devices not connected");
     require(task->start(&gimbal, {&card}, QList<double>(task->beamCount(), 0.0), 0.0, 1, 2, false, {}, 0, 0) && task->running(), "destruction test did not start");
     if (acquiring)
         require(spinUntil([&] { return receive->starts == 1; }), "destruction test did not reach acquisition");
     QPointer<TaskBase> weak(task.get());
     task.reset();
-    require(weak.isNull() && !card.device().holder().has_value() && !gimbal.device().holder().has_value() && audit->snapshot().empty(),
+    require(weak.isNull() && !card.holder().has_value() && !gimbal.holder().has_value() && audit->snapshot().empty(),
             "concrete task destruction left a wait/lock or consumed incomplete data");
     QCoreApplication::processEvents();
 }
@@ -2008,7 +2008,7 @@ void acquisitionTaskContext()
     task.addGimbal(&gimbal); task.addCard(&card);
     card.setObjectName("RoutingCard");
     gimbal.open();
-    require(card.open(ProbeParams{receive}) && spinUntil([&] { return card.device().isOpen() && gimbal.device().isOpen(); }), "task devices not connected");
+    require(card.open(ProbeParams{receive}) && spinUntil([&] { return card.isOpen() && gimbal.isOpen(); }), "task devices not connected");
     QObject::connect(&card, &RoutingDAQ::submitted, &task, [&](const auto &) { task.stop(); });
     require(task.start(&gimbal, {&card}, {0.0}, 0.0, 1, 2, true, QUrl::fromLocalFile(QDir::currentPath()), 0, 0), "real TaskBase rejected valid plan");
     require(spinUntil([&] { return receive->starts == 1; }), "real TaskBase did not reach acquisition");
@@ -2046,7 +2046,7 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
         if (phase == QStringLiteral("采集中")) { acquired.push_back(beam); delivered.push_back(count); }
     });
     gimbal.open();
-    require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.device().isOpen() && b.device().isOpen() && gimbal.device().isOpen(); }),
+    require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.isOpen() && b.isOpen() && gimbal.isOpen(); }),
             "sequence devices not connected");
     for (Task *item : {&task, &contender})
     {
@@ -2062,9 +2062,9 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
     for (int i = 0; i < task.beamCount(); ++i) worldAzimuths << 30.0 + i;
     double worldElevation = 0.0;
     const auto start = [&] { return task.start(&gimbal, selected, worldAzimuths, worldElevation, accum, 2, save, folder, 30, 20); };
-    require(start() && a.device().holder().has_value(), "sequence start failed");
+    require(start() && a.holder().has_value(), "sequence start failed");
     require(!contender.start(&gimbal, {&a, &b}, worldAzimuths, worldElevation, 1, 2, false, {}, 30, 20) && !contender.running(), "competing task acquired occupied devices");
-    require(task.running() && a.device().holder().has_value(), "rejected contender disrupted running task");
+    require(task.running() && a.holder().has_value(), "rejected contender disrupted running task");
     // 运行期间修改下次参数，当前协程仍须沿开始时的计划/保存快照采集。
     worldAzimuths[0] = 47.0;
     worldElevation = 5.0;
@@ -2117,7 +2117,7 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
         require(std::equal(expected.begin(), expected.end(), moved.begin()), "move order differs from acquisition order");
     // 定点此时在等下一次采集，另外两种在移动；停止不得提交未完成的下一束。
     task.stop();
-    require(!task.running() && !a.device().holder().has_value() && b.device().holder() == std::nullopt && gimbal.device().holder() == std::nullopt,
+    require(!task.running() && !a.holder().has_value() && b.holder() == std::nullopt && gimbal.holder() == std::nullopt,
             "stop did not cancel current wait and release every lock");
     const auto completed = expected.size();
     require(aa->snapshot().size() == completed && ab->snapshot().size() == completed, "stop consumed unfinished beam");
@@ -2146,7 +2146,7 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
             "restart did not adopt the new accumulation and folder snapshot");
     require(!aa->snapshot().back()->parameters.sync && ab->snapshot().size() == completed,
             "restart initial beam synced or unfinished B was consumed");
-    require(a.device().holder() == std::nullopt && b.device().holder() == std::nullopt && gimbal.device().holder() == std::nullopt, "failure left device locks held");
+    require(a.holder() == std::nullopt && b.holder() == std::nullopt && gimbal.holder() == std::nullopt, "failure left device locks held");
     qInfo("PASS: task type %s, %zu beams, sync/session boundaries, lock rejection, cancel and restart",
           task.metaObject()->className(), completed);
 }
@@ -2234,7 +2234,7 @@ void taskMotionSnapshot()
     Task task(nullptr);
     task.addGimbal(&gimbal); task.addCard(&card);
     require(gimbal.open(ProbeParams{receive}) && card.open(ProbeParams{cardReceive})
-            && spinUntil([&] { return gimbal.device().isOpen() && card.device().isOpen(); }), "snapshot devices offline");
+            && spinUntil([&] { return gimbal.isOpen() && card.isOpen(); }), "snapshot devices offline");
     int hold = 3;
     double panSpeed = 12.3, tiltSpeed = 1.2;
     require(task.start(&gimbal, {&card}, QList<double>(task.beamCount(), 10.0), 20.0, 1, hold, false, {}, panSpeed, tiltSpeed),
