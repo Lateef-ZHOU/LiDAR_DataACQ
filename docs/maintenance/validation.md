@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-23：measured 按值返回（用户定）
+
+- `GMBCollector::measured()` 改为返回 `std::optional<PanTiltModel>` 值快照，删除 `const &` / `const &&` 重载，不再借用收集器内部观测槽。
+- `TaskBase` 和 Collector 测试同步改为值语义，验证左值和右值读取以及完成后的观测值保持。
+- 验证：FamilyCore 16/16；主程序 Release 整编与 CTest 8/8、设备生命周期 8/8；simonly Release 构建与 CTest 11/11。
+
 ## 2026-11-23：逐轴误差收回模型基类（用户定）
 
 - `GimbalModel::distance` 改为 `axisDistances`，返回逐轴 `std::array<double, N>`，基类只计算误差，不合并或判定容差。
