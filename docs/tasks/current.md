@@ -2,6 +2,7 @@
 
 ## 已完成
 
+- 完成 DeviceCore 与 FamilyCore 全部生产头文件逐文件审查；除已修复的重复空锁检查外未发现新的生产控制流或对象寿命错误，已清理失效注释与无效包含。
 - `FamilyBase.h` 移到 DeviceCore，`DeviceCoro` 和 `RunAwaiter` 直接依赖 `FamilyLike`；删除 `AwaitableDevice` 结构约束，FamilyCore 保留具体族与算法。
 - 删除 `LockRequest` 和 `HeldLock`；调用方创建 `DeviceLock` 并直接交给协程，`promise_type` 继续负责加锁、失败回滚与释放，异步协程按值持有令牌。
 - `startTest` 的保存目录改用 `std::filesystem::path`；官邸 Qt 槽仍接收 `QUrl`，只在边界转换为标准路径，族层不再依赖 `QUrl` 或 `QDir`。

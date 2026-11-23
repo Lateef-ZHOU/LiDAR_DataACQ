@@ -2,6 +2,13 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-23：DeviceCore 与 FamilyCore 生产头文件审查（用户定）
+
+- 逐文件读完 DeviceCore 的 `DeviceBase.h`、`DeviceCoro.h`、`FamilyBase.h`、`RunBase.h`，以及 FamilyCore 的 DAQ/GMB 全部生产头和 `TaskBase.h`。
+- 除已修复的连续重复 `if (!lock)` 外，未再发现新的生产控制流或对象寿命错误；清理了旧 `FamilyCore` 路径、`assemble`、`value<I>()` 等失效注释及无效标准库包含。
+- 对当前 12 处 `if (!lock)` 逐处核对上下文，无连续重复；旧接口名 `LockRequest`、`HeldLock`、`releaseAll`、`AwaitableDevice`、`TypedDAQCollector` 在生产头中无残留。
+- 验证：DeviceCore 6/6、FamilyCore 16/16、cdl5 4/4、Hfnl 1/1、LidarQ 1/1、SimCard 4/4；主程序 CTest 8/8、生命周期 8/8；simonly CTest 11/11。
+
 ## 2026-11-23：FamilyBase 归入 DeviceCore（用户定）
 
 - `FamilyBase.h` 从 FamilyCore 移到 DeviceCore，与 `DeviceCoro`、`RunAwaiter` 同属机制层；`FamilyLike` 和 `FamilyDevice` 一并迁移。
