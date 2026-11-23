@@ -1283,7 +1283,6 @@ struct CoroContractAudit
 
     DeviceCoro run(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<DeviceBase>>, RunAwaiter<DAQFamily>::Orders orders)
     {
-        if (!lock) co_return;
         if (!lock) { ++returns; co_return; }
         require(lock->holder() == "coro contracts", "moved request lost its holder name");
         requestLock = lock;
