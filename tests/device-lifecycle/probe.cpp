@@ -1755,7 +1755,7 @@ void lockHolderOwnership()
     static_assert(!std::is_move_constructible_v<DeviceLock> && !std::is_move_assignable_v<DeviceLock>);
     static_assert(std::is_copy_constructible_v<std::shared_ptr<DeviceLock>>
                   && std::is_move_constructible_v<std::shared_ptr<DeviceLock>>);
-    static_assert(std::same_as<decltype(std::declval<const DeviceLock &>().holder()), const std::string &>);
+    static_assert(std::same_as<decltype(std::declval<const DeviceLock &>().holder()), std::string>);
     SimGimbalDevice a{nullptr}, b{nullptr};
     require(a.open()
                 && b.open()

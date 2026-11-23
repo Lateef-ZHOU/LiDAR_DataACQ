@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-23：held 与 holder 按值返回（用户定）
+
+- `DeviceCoro::promise_type::held()` 改为按值返回 `std::shared_ptr<const DeviceLock>`，不再借用 promise 内部的 `shared_ptr`；`locked()` 和析构 `ring()` 行为保持。
+- `DeviceLock::holder()` 改为按值返回 `std::string`，删除 `const &` / `const &&` 重载，类型断言同步更新。
+- 验证：DeviceCore 6/6、FamilyCore 16/16；主程序 CTest 8/8、生命周期 8/8；simonly CTest 11/11。
+
 ## 2026-11-23：measured 按值返回（用户定）
 
 - `GMBCollector::measured()` 改为返回 `std::optional<PanTiltModel>` 值快照，删除 `const &` / `const &&` 重载，不再借用收集器内部观测槽。
