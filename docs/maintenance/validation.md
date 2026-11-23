@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-23：锁令牌直传并删除 HeldLock（用户定）
+
+- 删除 `LockRequest` 和 `HeldLock`。调用方创建 `DeviceLock`，协程直接接收令牌与设备名单；`promise_type::engage()` 仍负责加锁、失败回滚和最终释放。
+- 协程令牌按值传递，避免异步恢复时引用悬空；`final_suspend` 释放设备锁，令牌可随已完成协程帧保留到帧销毁。
+- 验证：DeviceCore 6/6、FamilyCore 16/16、cdl5 4/4、Hfnl 1/1、LidarQ 1/1、SimCard 4/4；主程序 Release 整编与 CTest 8/8、设备生命周期 8/8；simonly CTest 11/11。
+
 ## 2026-11-23：startTest 使用标准路径（用户定）
 
 - `DAQDevice::startTest` 的保存目录参数改为 `std::filesystem::path`，族层不再包含 `QUrl` 或 `QDir`。
