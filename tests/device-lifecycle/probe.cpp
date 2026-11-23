@@ -920,13 +920,11 @@ void acquisitionStartAndSaveSnapshot()
     card.stop({});
     require(called, "failed send request was not retained for cancellation");
     state->sendSucceeds = true;
-    card.startTest(1, true, QUrl(QStringLiteral("https://example.invalid/")), "ProbeTest");
-    require(!card.device().holder().has_value() && state->starts == 1, "non-local save URL started acquisition");
     card.startTest(1, true, {}, "ProbeTest");
     require(!card.device().holder().has_value() && state->starts == 1, "empty save URL started acquisition");
     int accumSec = 3;
     std::string sessionDir = "ProbeTest";
-    auto folder = QUrl::fromLocalFile(QDir::tempPath() + QStringLiteral("/测试 空格#100%"));
+    auto folder = std::filesystem::path(QDir::tempPath().toStdString()) / "测试 空格#100%";
     for (const bool save : {true, false})
     {
         const auto expectedDirectory = folder;
@@ -936,7 +934,7 @@ void acquisitionStartAndSaveSnapshot()
         sessionDir = "NextTest";
         require(card.device().holder().has_value(), "test start did not own lock");
         // 调用者继续编辑；协程不得回读调用者，也不得引用参数的临时对象。
-        folder = QUrl::fromLocalFile(QDir::tempPath() + QStringLiteral("/下次采集"));
+        folder = std::filesystem::path(QDir::tempPath().toStdString()) / "下次采集";
         ++accumSec;
         for (int i = 0; i < 2; ++i)
         {
@@ -947,7 +945,7 @@ void acquisitionStartAndSaveSnapshot()
             const auto frame = audit->snapshot().back();
             require(frame->parameters.accumSec == expectedAccumulation && frame->parameters.sessionDir == expectedSession
                     && frame->parameters.saveRoot.has_value() == save
-                    && (!save || QUrl::fromLocalFile(QDir(*frame->parameters.saveRoot).absolutePath()) == expectedDirectory),
+                    && (!save || *frame->parameters.saveRoot == expectedDirectory),
                     "test loop did not retain clicked accumulation and save snapshot");
         }
         card.cancelTest();
