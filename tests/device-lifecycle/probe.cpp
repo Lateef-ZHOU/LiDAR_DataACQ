@@ -763,6 +763,7 @@ class RoutingDAQ final : public DAQDevice<ProbeHandle, RoutingCollector>
 {
     Q_OBJECT
 public:
+    using Profiles = std::tuple<std::shared_ptr<const WindProfileFrame<RoutingRange>>>;
     explicit RoutingDAQ(std::shared_ptr<ConsumeAudit> audit)
         : DAQDevice({}, {}, nullptr), audit_(std::move(audit)) {}
     ~RoutingDAQ() override { PreDestruction(); }
@@ -779,7 +780,7 @@ Q_SIGNALS:
     void submitted(const std::shared_ptr<const RoutingCollector> &frame);
     void lockChanged(HandleCore::ResourcePhase) override;
     void channelsReady(const Channels &) override;
-    void profilesReady(const Profiles &) override;
+    void profilesReady(const Profiles &);
 private:
     void PreDestruction() noexcept final
     {

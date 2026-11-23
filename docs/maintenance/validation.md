@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-23：风廓线消费归官邸（用户定）
+
+- `DAQDevice` 删除 `profileTypes`、`onConsume` 和族级四束历史，只保留单卡测试、收包入口与 `channelsReady`。
+- 四个官邸显式定义 `Profiles`，直接完成通道通知、保存、四束历史和风廓线反演；LidarQ 保留几何模板内的 `profilesReady` 虚接口。
+- 验证：FamilyCore 16/16、cdl5 4/4、Hfnl 1/1、LidarQ 1/1、SimCard 4/4；主程序 Release 整编与 CTest 8/8、设备生命周期 8/8；simonly Release 构建与 CTest 11/11。
+
 ## 2026-11-22：DAQ 帧与算法合并入口（用户定）
 
 - `DAQFrames.h` 统一承载 `WindProfileFrame`、`RadialWindCalculation` 和 `WindProfile`，删除 `RadialWind.h` 与 `WindProfile.h`；各官邸、任务和测试统一 include，行为不变。
