@@ -2,6 +2,8 @@
 
 ## 已完成
 
+- `DeviceBase` 新增嵌套 `HandleView` 和纯虚 `handle()`；两个 `Device` 特化各持一个同对象视图，`logMessage()` 转发到继承的 Handle 信号。
+- `GMBFamily::setMounting()` 的失败日志改为 `device().handle().logMessage()`，删除族层 `logMountingFailure()` 纯虚口和 `GMBDevice` 的同名覆写。
 - `FamilyBase` 重新提供纯虚 `device()`，`FamilyDevice` 以 `final` 覆写并直接返回 `*this`，不做运行期交叉转换。
 - `DeviceCoro` 的设备名单恢复为 `DeviceBase` 引用，锁的获取与释放继续走 `tryLock()` / `releaseLock()`。
 - `TaskBase`、三个任务、`SimCardDevice` 和 `GMBFamily::setMounting()` 恢复经 `device()` 访问 `DeviceBase` 机制面。

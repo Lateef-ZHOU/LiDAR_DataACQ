@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-23：DeviceBase HandleView 日志视图（用户定）
+
+- `DeviceBase` 新增嵌套 `HandleView` 接口和纯虚 `handle()`；两个 `Device` 特化各持一个同对象视图，`logMessage()` 直接转发到继承的 Handle 信号。
+- `GMBFamily::setMounting()` 的失败日志改为 `device().handle().logMessage()`，删除族层 `logMountingFailure()` 纯虚口和 `GMBDevice` 的同名覆写。
+- 验证：DeviceCore CTest 6/6；FamilyCore CTest 16/16；SimCardDevice CTest 4/4；主程序 CTest 8/8；设备生命周期 8/8；simonly CTest 11/11。
+
 ## 2026-11-23：族基虚 device 与静态实现（用户定）
 
 - `FamilyBase` 重新提供纯虚 `device()`，返回 `DeviceBase&`；`FamilyDevice` 以 `final` 覆写该接口并直接返回 `*this`，不做运行期交叉转换。
