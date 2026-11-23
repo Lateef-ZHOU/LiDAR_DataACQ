@@ -600,10 +600,19 @@ import QtQml
 QtObject {
     id: card
     property var chart: null
+    property var simCard: null
+    property QtObject gimbalDevice: null
     property QtObject gimbal: QtObject {
         function worldHistory(begin, end) { return card.chart ? card.chart.worldHistory(begin, end) : undefined }
     }
     function worldHistory(source, begin, end) { return source.worldHistory(begin, end) }
+    property var gimbalWatcher: Connections {
+        target: card.gimbalDevice
+        function onConnectionChanged(phase) {
+            if (phase === 2 || phase === 3)
+                card.simCard.removeGimbal(card.gimbalDevice)
+        }
+    }
 })", QUrl());
     std::unique_ptr<QObject> owner(component.create());
     require(owner != nullptr, "sampling QML fixture did not initialize");
@@ -973,6 +982,8 @@ void borrowedDeviceDestruction()
         auto module = samplingModule(engine);
         auto gimbal = std::make_unique<SimGimbalDevice>(module->property("gimbal").value<QObject *>());
         auto card = std::make_unique<SimCardDevice>(SimCardDevice::Mounts{*gimbal}, module.get());
+        module->setProperty("simCard", QVariant::fromValue(card.get()));
+        module->setProperty("gimbalDevice", QVariant::fromValue(gimbal.get()));
         FixedTask task(nullptr);
         auto *mountIdentity = gimbal.get();
         auto *cardIdentity = card.get();

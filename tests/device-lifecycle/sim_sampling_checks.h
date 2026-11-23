@@ -113,7 +113,7 @@ inline void mainThreadSampling()
         ++frames;
     });
     SimCardParams<SimSpectrumGenerator::Input> params;
-    params.sourceKey = "sampling probe";
+    params.sourceKey = &params;
     params.capture = [&](RxTime begin, RxTime end) {
         require(QThread::currentThread() == gui, "history queried outside GUI thread");
         ++queries; queriedBegin = begin; queriedEnd = end;
@@ -167,7 +167,7 @@ inline void samplingShutdownAndStaleFrame()
         completed.release();
     });
     SimCardParams<SimSpectrumGenerator::Input> params;
-    params.sourceKey = "shutdown probe";
+    params.sourceKey = &params;
     params.capture = [&](RxTime begin, RxTime) {
         ++queries;
         auto input = samplingInput(begin);

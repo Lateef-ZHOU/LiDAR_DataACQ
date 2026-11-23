@@ -2,6 +2,19 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-23：仿真卡连接身份与 QML 云台注册（用户定）
+
+- `SimCardParams::sourceKey` 改为 `const void*` 对象地址，仅用于比较连接身份，不再依赖 `objectName`。
+- `SimCardDevice` 删除 `objectOf` 与 C++ `destroyed` 注销链，新增 `removeGimbal`；两个 QML 页面按连接阶段在 `Acquired` 注册、`AboutToRelease/Released` 注销云台。
+- 验证：SimCardDevice CTest 4/4；主程序 CTest 8/8；设备生命周期 8/8；simonly CTest 11/11。
+
+## 2026-11-23：GMB 族基安装标定与 FamilyBase 交叉转换（用户定）
+
+- `FamilyBase::device()` 改为非虚交叉转换，直接在同一对象上取 `DeviceBase&`；`FamilyDevice` 不再覆写该接口，测试端点同步删除旧覆写。
+- `GMBFamily` 直接持有 `WorldModel mounting_`，`mounting()` 按值返回，`setMounting()` 在族基完成验锁、写入和通知；`GMBDevice` 不再保存标定或覆写这两个接口，失败日志经 `logMountingFailure()` 转发到具体 Handle 的 `logMessage`。
+- 设备生命周期探针的 QML 夹具改为 `property var gimbalWatcher: Connections`，修复 `QtObject` 内直接声明 `Connections` 的语法错误，生命周期专项恢复通过。
+- 验证：DeviceCore CTest 6/6；FamilyCore 独立构建与 CTest 16/16；主程序 CTest 8/8；设备生命周期 8/8；simonly CTest 11/11。
+
 ## 2026-11-23：held 与 holder 按值返回（用户定）
 
 - `DeviceCoro::promise_type::held()` 改为按值返回 `std::shared_ptr<const DeviceLock>`，不再借用 promise 内部的 `shared_ptr`；`locked()` 和析构 `ring()` 行为保持。
