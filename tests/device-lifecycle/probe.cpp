@@ -2077,8 +2077,8 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
         require(frameA->parameters.pose && frameA->parameters.saveRoot
                 && frameA->parameters.sync == syncs[i] && frameA->parameters.accumSec == 7
                 && QDir(*frameA->parameters.saveRoot).absolutePath() == originalFolder, "A lost launch snapshot context");
-        require(PanTiltModel::distance(gimbal.gimbalOf(*frameA->parameters.pose),
-                                      PanTiltModel(expected[i], 0)) < 0.1, "wrong beam pose in consumed frame");
+        require(std::ranges::max(PanTiltModel::axisDistances(gimbal.gimbalOf(*frameA->parameters.pose),
+                                      PanTiltModel(expected[i], 0))) < 0.1, "wrong beam pose in consumed frame");
         const auto &sessionA = frameA->parameters.sessionDir;
         require(sessionA.ends_with("_A"), "A session did not retain its device tag");
         const auto currentSession = sessionA.substr(0, sessionA.size() - 2);

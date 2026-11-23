@@ -2,6 +2,7 @@
 
 ## 已完成
 
+- `GimbalModel::distance` 改为 `axisDistances`，基类返回逐轴误差数组；`GMBCollector` 直接消费数组并分别判定 pan/tilt 容差，测试和探针同步迁移。
 - 完成 DeviceCore 与 FamilyCore 全部生产头文件逐文件审查；除已修复的重复空锁检查外未发现新的生产控制流或对象寿命错误，已清理失效注释与无效包含。
 - `FamilyBase.h` 移到 DeviceCore，`DeviceCoro` 和 `RunAwaiter` 直接依赖 `FamilyLike`；删除 `AwaitableDevice` 结构约束，FamilyCore 保留具体族与算法。
 - 删除 `LockRequest` 和 `HeldLock`；调用方创建 `DeviceLock` 并直接交给协程，`promise_type` 继续负责加锁、失败回滚与释放，异步协程按值持有令牌。

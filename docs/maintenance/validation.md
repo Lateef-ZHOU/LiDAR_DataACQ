@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-23：逐轴误差收回模型基类（用户定）
+
+- `GimbalModel::distance` 改为 `axisDistances`，返回逐轴 `std::array<double, N>`，基类只计算误差，不合并或判定容差。
+- `GMBCollector` 直接消费逐轴误差，分别使用 `panTolerance_`、`tiltTolerance_`；测试与探针按各自需要取 `std::ranges::max`，不再以测试兼容性保留旧生产接口。
+- 验证：DeviceCore 6/6、FamilyCore 16/16、cdl5 4/4、Hfnl 1/1、LidarQ 1/1、SimCard 4/4；主程序 CTest 8/8、生命周期 8/8；simonly CTest 11/11。
+
 ## 2026-11-23：DeviceCore 与 FamilyCore 生产头文件审查（用户定）
 
 - 逐文件读完 DeviceCore 的 `DeviceBase.h`、`DeviceCoro.h`、`FamilyBase.h`、`RunBase.h`，以及 FamilyCore 的 DAQ/GMB 全部生产头和 `TaskBase.h`。
