@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-23：FamilyBase 归入 DeviceCore（用户定）
+
+- `FamilyBase.h` 从 FamilyCore 移到 DeviceCore，与 `DeviceCoro`、`RunAwaiter` 同属机制层；`FamilyLike` 和 `FamilyDevice` 一并迁移。
+- 删除 `AwaitableDevice` 结构约束，`RunAwaiter` 直接要求 `FamilyLike`；DeviceCore 测试端点改为真正继承 `FamilyBase`。
+- 验证：DeviceCore 6/6、FamilyCore 16/16、cdl5 4/4、Hfnl 1/1、LidarQ 1/1、SimCard 4/4；主程序 CTest 8/8、设备生命周期 8/8；simonly CTest 11/11。
+
 ## 2026-11-23：锁令牌直传并删除 HeldLock（用户定）
 
 - 删除 `LockRequest` 和 `HeldLock`。调用方创建 `DeviceLock`，协程直接接收令牌与设备名单；`promise_type::engage()` 仍负责加锁、失败回滚和最终释放。
