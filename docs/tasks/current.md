@@ -2,12 +2,11 @@
 
 ## 已完成
 
-- `FamilyBase` 不再提供返回 `DeviceBase&` 的 `device()`；族侧统一通过 `FamilyDeviceBase` 的具体代理函数访问设备机制面。
-- `DeviceCoro` 的设备名单改为 `FamilyDeviceBase` 引用，加锁/放锁分别走 `tryDeviceLock()` / `releaseDeviceLock()`。
-- `TaskBase`、三个任务、`SimCardDevice` 和 `GMBFamily::setMounting()` 已全部改为使用具体代理函数，不再取得 `DeviceBase&`。
+- `FamilyBase` 重新提供纯虚 `device()`，`FamilyDevice` 以 `final` 覆写并直接返回 `*this`，不做运行期交叉转换。
+- `DeviceCoro` 的设备名单恢复为 `DeviceBase` 引用，锁的获取与释放继续走 `tryLock()` / `releaseLock()`。
+- `TaskBase`、三个任务、`SimCardDevice` 和 `GMBFamily::setMounting()` 恢复经 `device()` 访问 `DeviceBase` 机制面。
 - 设备生命周期与 simonly 回归恢复通过；主程序 Release 构建与 CTest 通过。
 - `SimCardParams::sourceKey` 改为对象地址，仅比较连接身份；`SimCardDevice` 删除 `objectOf` 与 C++ `destroyed` 注销链，新增 `removeGimbal`，两个 QML 页面按连接阶段注册/注销云台。
-- `FamilyBase::device()` 改为非虚交叉转换，直接在同一对象上取 `DeviceBase&`；`FamilyDevice` 不再覆写该接口。
 - `GMBFamily` 直接持有安装标定并实现 `setMounting()` / `mounting()`，`mounting()` 按值返回；`GMBDevice` 不再保存标定或覆写这两个接口，失败日志仍保持原提示。
 - 设备生命周期探针的 QML 夹具改为 `property var gimbalWatcher: Connections`，修复 `QtObject` 内不能直接声明 `Connections` 的语法问题；生命周期专项恢复 8/8。
 - `DeviceCoro::held()` 改为按值返回 `std::shared_ptr<const DeviceLock>`；`DeviceLock::holder()` 改为按值返回 `std::string`，删除 `const &` / `const &&` 重载。

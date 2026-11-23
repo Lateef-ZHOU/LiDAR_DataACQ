@@ -1189,9 +1189,9 @@ void staleAttemptDoesNotConsume(bool replaceOnline = false)
 struct GroupAudit {
     std::weak_ptr<const DeviceLock> requestLock;
     bool returned = false, success = false;
-    DeviceCoro run(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<FamilyDeviceBase>>, RoutingDAQ &a, RoutingDAQ &b);
+    DeviceCoro run(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<DeviceBase>>, RoutingDAQ &a, RoutingDAQ &b);
 };
-DeviceCoro GroupAudit::run(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<FamilyDeviceBase>>, RoutingDAQ &a, RoutingDAQ &b)
+DeviceCoro GroupAudit::run(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<DeviceBase>>, RoutingDAQ &a, RoutingDAQ &b)
 {
     if (!lock) co_return;
     require(lock != nullptr, "pair lock failed");
@@ -1232,7 +1232,7 @@ struct RejectedRequestAudit
     int returns = 0;
     bool success = true;
     template <typename FamilyT>
-    DeviceCoro run(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<FamilyDeviceBase>>, typename RunAwaiter<FamilyT>::Orders orders)
+    DeviceCoro run(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<DeviceBase>>, typename RunAwaiter<FamilyT>::Orders orders)
     {
         if (!lock) co_return;
         require(lock != nullptr, "rejected request fixture failed to lock");
@@ -1292,7 +1292,7 @@ struct CoroContractAudit
     std::weak_ptr<const DeviceLock> requestLock;
     std::vector<std::shared_ptr<const DAQCollector>> results;
 
-    DeviceCoro run(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<FamilyDeviceBase>>, RunAwaiter<DAQFamily>::Orders orders)
+    DeviceCoro run(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<DeviceBase>>, RunAwaiter<DAQFamily>::Orders orders)
     {
         if (!lock) { ++returns; co_return; }
         require(lock->holder() == "coro contracts", "moved request lost its holder name");
@@ -1310,7 +1310,7 @@ struct SingleAwaiterAudit
     bool success = false;
     std::weak_ptr<const DeviceLock> requestLock;
 
-    DeviceCoro run(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<FamilyDeviceBase>>, RoutingDAQ &card, DAQParameters request)
+    DeviceCoro run(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<DeviceBase>>, RoutingDAQ &card, DAQParameters request)
     {
         // 保留取锁等待器到函数末尾，确认它已交出份额；只有设备、promise 和此局部量持锁。
         if (!lock) { ++returns; co_return; }

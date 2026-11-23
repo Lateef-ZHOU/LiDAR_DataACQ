@@ -2,11 +2,11 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
-## 2026-11-23：族设备代理函数替代 device()（用户定）
+## 2026-11-23：族基虚 device 与静态实现（用户定）
 
-- `FamilyBase` 删除返回 `DeviceBase&` 的 `device()`，改为继承 `FamilyDeviceBase` 并提供具体代理函数。
-- `DeviceCoro` 设备名单改为 `FamilyDeviceBase` 引用，锁的获取与释放分别走 `tryDeviceLock()` / `releaseDeviceLock()`。
-- `TaskBase`、`FixedTask`、`CycleTask`、`SnakeTask`、`SimCardDevice` 和 `GMBFamily::setMounting()` 已全部改为具体代理函数或具体设备方法。
+- `FamilyBase` 重新提供纯虚 `device()`，返回 `DeviceBase&`；`FamilyDevice` 以 `final` 覆写该接口并直接返回 `*this`，不做运行期交叉转换。
+- `DeviceCoro` 的设备名单恢复为 `DeviceBase` 引用，锁的获取与释放继续走 `tryLock()` / `releaseLock()`。
+- `TaskBase`、`FixedTask`、`CycleTask`、`SnakeTask`、`SimCardDevice` 和 `GMBFamily::setMounting()` 恢复经 `device()` 访问 `DeviceBase` 机制面。
 - 验证：DeviceCore CTest 6/6；FamilyCore CTest 16/16；SimCardDevice CTest 4/4；主程序 CTest 8/8；设备生命周期 8/8；simonly CTest 11/11。
 
 ## 2026-11-23：仿真卡连接身份与 QML 云台注册（用户定）
