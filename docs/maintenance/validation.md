@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-25 JSON 对象共享成员，成员独占字段值（用户定）
+
+FamilyCore `4e4657c` 的 Windows Release 构建、公开头编译及 CTest 16/16 通过。保存专项验证值节点移动前后地址一致、两个对象共享成员直至最后释放，以及省略空成员和写出带键的 `null`。用同一份四槽模拟输入回放 CDL5，采集 JSON（2,845,244 字节）和风廓线 JSON（43,532 字节）分别与基线逐字节一致。
+
+主程序通过本地源码覆盖构建 Windows Release，qmllint 和 CTest 8/8 通过。原入口离屏运行 8 秒，标准错误与上一版逐字节一致。
+
 ## 2026-11-25 JsonNumber 共享持有原帧的定长数组（用户定）
 
 ChartCore `4edc19c`、FamilyCore `4bc6db1` 在 Windows Release 独立构建并通过公开头编译，CTest 分别为 4/4、16/16。ChartCore 验证了数组地址、共享控制块、原帧保活与释放及空份额。FamilyCore 保存专项覆盖径向风缺测值、缺失结果的空数组和 Collector 释放后的写出。使用相同四槽模拟输入回放 CDL5，采集 JSON（2,845,244 字节）与风廓线 JSON（43,532 字节）分别与基线逐字节一致。

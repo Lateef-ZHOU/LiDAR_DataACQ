@@ -2,7 +2,7 @@
 
 ## 已完成
 
-- FamilyCore 的采集帧和风廓线保存共用 `JsonDocument::write`。`JsonMember<Value>` 按值持有字段名和具体节点，`JsonArray<N>` 用共享指针持有固定数量的异构节点。采集帧的通道数组使用 `JsonArray<N>`。径向风与 CNR 由 `AcqSaver::JsonNumber` 共享原始定长数组写出，谱行、坐标和风层直接从本帧遍历。
+- FamilyCore 的采集帧和风廓线保存共用 `JsonDocument::write`。`JsonMember` 独占值节点，`JsonObject<N>` 按顺序共享持有成员，采集帧的通道数组使用 `JsonArray<N>`。径向风与 CNR 由 `AcqSaver::JsonNumber` 共享原始定长数组写出，谱行、坐标和风层直接从本帧遍历。
 
 - 采集卡与三个任务统一传递 `RxTime`。保存时按本地时区生成目录、文件名和 JSON 帧时间。
 
