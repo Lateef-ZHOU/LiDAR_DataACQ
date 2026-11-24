@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-25 采集与风廓线 JSON 直接写入最终文件（用户定）
+
+FamilyCore `c17ac21` 通过 Windows Release 构建、公开头编译和 CTest 17/17。Windows 与 Linux x86_64 运行同一文件测试，确认覆盖写入中途抛错后，最终文件精确保留已写的 JSON 前缀，再次保存得到完整内容。CDL5 四槽模拟帧回放生成的采集 JSON（2,845,244 字节）和风廓线 JSON（43,532 字节）均与原基线逐字节一致。
+
+主程序使用本地 FamilyCore 完成 Windows Release 增量构建、CTest 8/8、qmllint 及 8 秒离屏冒烟。启动标准错误与上一版基线逐字节一致。
+
 ## 2026-11-25 JsonDocument 交出独占文件句柄，AcqSaver 持锁发布（用户定）
 
 FamilyCore `ce046bc` 通过 Windows Release 构建、公开头编译和 CTest 17/17。Windows 和 Linux x86_64 均执行了同一份文件句柄专项，验证文档销毁后仍可持锁读回、拒绝第二次独占打开、跨目录改名替换、改名失败后的重试，以及写出异常后再次保存。Windows 的采集保存专项还验证了目标文件被占用时保留旧内容、清理暂存，并在释放目标后成功发布。
