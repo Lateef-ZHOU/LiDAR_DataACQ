@@ -1,7 +1,7 @@
 #include <string>
 #include "CallbackHandle.h"
 #include "ChartTypes.h"
-#include "DAQFamily/DAQFrames.h"
+#include "DAQFamily/AcqSaver.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -629,7 +629,7 @@ void liveDevices()
         DeviceFixture hub;
         auto &gimbal = dynamic_cast<SimGimbalDevice &>(hub.gimbals().back().get());
         auto &card = dynamic_cast<SimCardDevice &>(hub.cards().back().get());
-        QObject::connect(&card, &SimCardDevice::channelsReady, &card, [&](const SimCardDevice::Channels &channels) {
+        QObject::connect(&card, &SimCardDevice::channelsReady, &card, [&](const SimCardChannels &channels) {
             const auto &values = std::get<0>(*channels).spectrum;
             using Frame = std::remove_cvref_t<decltype(*values)>;
             require(values && Frame::rowAxis.count == SimCardConfig::geometry.row
@@ -661,60 +661,28 @@ void liveDevices()
 
 // 完成/取消次序由屏障控制，整个断言经过真实 Device、begin、收包线程和主线程交付。
 struct FeedGate { QSemaphore entered, proceed; };
-// 机制专项的最小通道规格：一门 × 四频点。
-using RoutingRange = LinearMapping<0.0, 1.0, 1>;
-using RoutingFrequency = LinearMapping<0.0, 1.0, 4>;
-using RoutingWind = LinearMapping<-1.1625, 0.775, 4>;
-using RoutingFrame = Grid2D<RoutingRange, RoutingFrequency, RoutingWind>;
-struct RoutingChannel
-{
-    using RangeType = RoutingRange;
-    const char *name = nullptr;
-    std::shared_ptr<const RoutingFrame> spectrum;
-    std::shared_ptr<const RoutingFrame> denoised;
-    [[nodiscard]] const std::shared_ptr<const RoutingFrame> &displaySpectrum() const noexcept { return spectrum; }
-    std::shared_ptr<const Array1D<RoutingRange>> radialWind;
-    std::shared_ptr<const Array1D<RoutingRange>> cnr;
-};
-
-[[nodiscard]] RoutingChannel makeRoutingChannel(std::unique_ptr<RoutingFrame> values)
-{
-    auto radial = RadialWindCalculation::Calc(*values);
-    return {nullptr, std::move(values), nullptr, std::move(radial.ws), std::move(radial.cnr)};
-}
-
 class RoutingCollector final : public DAQCollector
 {
 public:
-    using Frame = std::tuple<RoutingChannel>;
-    [[nodiscard]] const Frame &channels() const noexcept { return *frame_; }
     [[nodiscard]] bool settled() const override { return frame_.has_value(); }
     explicit RoutingCollector(const DAQParameters &parameters) : DAQCollector(parameters) {}
-    const QByteArray &constFrame() const { return buf_; }
+    const QByteArray &constFrame() const { return *frame_; }
     std::vector<std::vector<unsigned char>> buildStart() const override { return {{'s', 't', 'a', 'r', 't'}}; }
     std::vector<std::vector<unsigned char>> buildStop() const override { return {{'s', 't', 'o', 'p'}}; }
     int timeoutMs() const override { return NoWatchdogMs; } // 测试型号常量：不设看门狗
 private:
-    std::optional<Frame> frame_;
-    void onFeed(const Feed &item, const RxTime at) override { frame_ = assemble(item, at); }
-
-    // 每包即一整帧；机制专项只审计完成次序，最小的一路通道（一门 × 四频点）即可判齐。
-    std::optional<Frame> assemble(std::span<const unsigned char> item, RxTime at)
+    std::optional<QByteArray> frame_;
+    void onFeed(const Feed &item, const RxTime at) override
     {
-        buf_ = QByteArray(reinterpret_cast<const char *>(item.data()), static_cast<qsizetype>(item.size()));
+        frame_.emplace(reinterpret_cast<const char *>(item.data()), static_cast<qsizetype>(item.size()));
         frameTime_ = at;
-        auto values = std::make_unique<RoutingFrame>();
-        (*values)[0] = 1; (*values)[1] = 2; (*values)[2] = 9; (*values)[3] = 2;
-        return Frame{makeRoutingChannel(std::move(values))};
     }
-    QByteArray buf_;
 };
 Q_DECLARE_METATYPE(std::shared_ptr<const RoutingCollector>)
 
 // 接入约束检查实际声明来源：正常继承及 using 均可，同名隐藏和追加重载不可；且必须能由本族参数构造。
 struct InheritedFeed : DAQCollector
 {
-    using Frame = std::tuple<RoutingChannel>;
     explicit InheritedFeed(const DAQParameters &);
     std::vector<std::vector<unsigned char>> buildStart() const override;
     int timeoutMs() const override;
@@ -742,12 +710,13 @@ struct MissingConstructor : InheritedFeed
 {
     MissingConstructor();
 };
-static_assert(CollectorLike<InheritedFeed>);
+static_assert(DAQCollectorLike<InheritedFeed>);
 static_assert(CollectorLike<UsingFeed>);
 static_assert(!CollectorLike<HiddenFeed> && !CollectorLike<OverloadedFeed>);
 static_assert(!CollectorLike<int>);
 static_assert(!DAQCollectorLike<DAQCollector> && !DAQCollectorLike<MissingConstructor>);
 static_assert(DAQCollectorLike<RoutingCollector>);
+static_assert(!SavableDAQCollector<RoutingCollector>);
 static_assert(DAQCollectorLike<HfnlCollector> && DAQCollectorLike<SimCardCollector>);
 static_assert(DAQCollectorLike<LidarQ450x200Collector> && DAQCollectorLike<LidarQ640x128Collector>);
 static_assert(!std::same_as<LidarQ450x200Collector, LidarQ640x128Collector>);
@@ -766,13 +735,11 @@ struct FrameAudit
     }
 };
 using ConsumeAudit = FrameAudit<RoutingCollector>;
-// 机制专项的观测型号：直接继承族模板；为审计设备层的完成次序，覆写 onConsume 换下族层消费（显示、落盘、
-// 风廓线由 FamilyCore 的 processing_contract 覆盖）。完成帧在主线程先入账、再发 submitted。
+// 此测试设备只审计原始字节的交付次序，完成帧在主线程先入账、再发 submitted。
 class RoutingDAQ final : public DAQDevice<ProbeHandle, RoutingCollector>
 {
     Q_OBJECT
 public:
-    using Profiles = std::tuple<std::shared_ptr<const WindProfileFrame<RoutingRange>>>;
     explicit RoutingDAQ(std::shared_ptr<ConsumeAudit> audit)
         : DAQDevice({}, {}, nullptr), audit_(std::move(audit)) {}
     ~RoutingDAQ() override { PreDestruction(); }
@@ -788,8 +755,6 @@ public:
 Q_SIGNALS:
     void submitted(const std::shared_ptr<const RoutingCollector> &frame);
     void lockChanged(HandleCore::ResourcePhase) override;
-    void channelsReady(const Channels &) override;
-    void profilesReady(const Profiles &);
 private:
     void PreDestruction() noexcept final
     {
