@@ -2,7 +2,7 @@
 
 ## 已完成
 
-- FamilyCore 的采集帧和风廓线保存共用 `JsonDocument::write`。对象、成员、数组和标量递归写入同一个 Writer，谱行和风层直接从本帧的只读数据遍历。
+- FamilyCore 的采集帧和风廓线保存共用 `JsonDocument::write`。对象、数组、各类标量和定宽测量值公开继承 `JsonValue`，按纯虚 `write(Writer&) const` 递归写入同一个 Writer，谱行和风层直接从本帧的只读数据遍历。
 
 - 采集卡与三个任务统一传递 `RxTime`。保存时按本地时区生成目录、文件名和 JSON 帧时间。
 
