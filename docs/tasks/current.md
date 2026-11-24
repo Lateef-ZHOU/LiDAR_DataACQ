@@ -1,6 +1,8 @@
-# 当前进度（2026-11-21）
+# 当前进度（2026-11-24）
 
 ## 已完成
+
+- 本地开发版各云台统一通过 `worldOf` 将实测位形换算为世界角，实时回显与任务、落盘口径一致。天顶附近及越顶后的角度连续性已列入[待办](../maintenance/backlog.md)。
 
 - `DeviceBase` 新增嵌套 `HandleView` 和纯虚 `handle()`；两个 `Device` 特化各持一个同对象视图，`logMessage()` 转发到继承的 Handle 信号。
 - `GMBFamily::setMounting()` 的失败日志改为 `device().handle().logMessage()`，删除族层 `logMountingFailure()` 纯虚口和 `GMBDevice` 的同名覆写。

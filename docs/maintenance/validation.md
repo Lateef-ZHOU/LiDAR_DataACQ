@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-24：云台实测位形统一换算世界角（用户定）
+
+FamilyCore `1c8ab9e` 和 McztDevice `c6c9cd3` 已移除型号专用回显入口。核查各仓生产调用，云台实时回调与任务采集上下文均通过 `worldOf` 换算。天顶附近及越顶后的角度连续性见[待办](backlog.md)。
+
+两库 Release 构建通过。铭辰离屏专项 1/1 通过，覆盖天顶带内代表角、带外姿态及非零安装标定。FamilyCore 首轮 CTest 14/16 通过，另两项分别受旧增量测试副本与临时目录不可用影响，改用独立临时目录后原用例分别通过。主程序采用相邻源码增量构建，离屏运行满 8 秒，启用 Qt 标准错误输出后与既有基线逐字节一致。
+
 ## 2026-11-23：DeviceBase HandleView 日志视图（用户定）
 
 - `DeviceBase` 新增嵌套 `HandleView` 接口和纯虚 `handle()`；两个 `Device` 特化各持一个同对象视图，`logMessage()` 直接转发到继承的 Handle 信号。
