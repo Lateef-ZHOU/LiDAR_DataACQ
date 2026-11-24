@@ -4,6 +4,8 @@
 #include "DAQFamily/AcqSaver.h"
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <format>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -1970,6 +1972,7 @@ void acquisitionTaskContext()
     auto audit = std::make_shared<ConsumeAudit>();
     RoutingDAQ card(audit);
     FixedTask task(nullptr);
+    require(!task.startedAt() && task.property("sinceText").toString() == QStringLiteral("—"), "idle task reports a start time");
     task.addGimbal(&gimbal); task.addCard(&card);
     card.setObjectName("RoutingCard");
     gimbal.open();
@@ -1981,7 +1984,7 @@ void acquisitionTaskContext()
     require(spinUntil([&] { return !task.running() && audit->snapshot().size() == 1; }), "task stop lost completed frame");
     const auto frame = audit->snapshot().front();
     require(frame->parameters.pose && frame->parameters.saveRoot && !frame->parameters.sync
-            && frame->parameters.sessionDir == AcqSaver::sessionDir(task.startedAt(), card.objectName().toStdString()),
+            && task.startedAt() && frame->parameters.sessionDir == AcqSaver::sessionDir(*task.startedAt(), card.objectName().toStdString()),
             "TaskBase did not snapshot consume context before acquisition");
 }
 
@@ -2037,7 +2040,13 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
     accum = 11;
     folder = QUrl::fromLocalFile(QDir::temp().filePath(QStringLiteral("任务 快照+#%/下轮")));
     selected = {&b};
-    std::string session = task.startedAt().toString("yyyyMMdd_HHmmss").toStdString();
+    const auto localSecond = [](RxTime at) {
+        return std::chrono::current_zone()->to_local(std::chrono::floor<std::chrono::seconds>(at));
+    };
+    require(task.startedAt().has_value(), "running task lacks a start time");
+    require(task.property("sinceText").toString().toStdString() == std::format("{:%F %T}", localSecond(*task.startedAt())),
+            "displayed task start time differs");
+    std::string session = std::format("{:%Y%m%d_%H%M%S}", localSecond(*task.startedAt()));
     std::string nextSessionMin, nextSessionMax;
     for (std::size_t i = 0; i < expected.size(); ++i)
     {
@@ -2065,13 +2074,13 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
             session = currentSession;
         }
         else require(currentSession == session, "session changed before endpoint group completed");
-        nextSessionMin = QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss").toStdString();
+        nextSessionMin = std::format("{:%Y%m%d_%H%M%S}", localSecond(std::chrono::system_clock::now()));
         sb->allowData.release(); acquire(sb->afterData);
         require(spinUntil([&] {
             return ab->snapshot().size() == i + 1
                 && (std::is_same_v<Task, FixedTask> ? acquired.size() == i + 2 : moved.size() == i + 2);
         }), "task did not advance after whole group completed");
-        nextSessionMax = QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss").toStdString();
+        nextSessionMax = std::format("{:%Y%m%d_%H%M%S}", localSecond(std::chrono::system_clock::now()));
         const auto frameB = ab->snapshot().back();
         require(frameB->parameters.sync == syncs[i] && frameB->parameters.sessionDir == session + "_B",
                 "cards disagree about sync or session");
