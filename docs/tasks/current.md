@@ -2,7 +2,7 @@
 
 ## 已完成
 
-- FamilyCore 的采集帧和风廓线文件使用 `JsonDocument<2>` 保存 `frame` 和 `channels`。文档继承根 `JsonObject<2>`，持有目标路径、文件流和 Writer。AcqSaver 传入目录、文件名及成员后调用 `save()`。`JsonMember` 独占值节点，`JsonObject<N>` 按顺序共享持有成员，采集帧的通道数组使用 `JsonArray<N>`。径向风与 CNR 由 `AcqSaver::JsonNumber` 共享原始定长数组写出，谱行、坐标和风层直接从本帧遍历。
+- FamilyCore 的采集帧和风廓线文件使用 `JsonDocument<2>` 保存 `frame` 和 `channels`。文档继承根 `JsonObject<2>`，持有传入的临时文件路径和 Writer。`AcqSaver` 选择暂存位置，接收 `save()` 交出的独占读写句柄，持锁改名并清理暂存。`JsonMember` 独占值节点，`JsonObject<N>` 按顺序共享持有成员，采集帧的通道数组使用 `JsonArray<N>`。径向风与 CNR 由 `AcqSaver::JsonNumber` 共享原始定长数组写出，谱行、坐标和风层直接从本帧遍历。
 
 - 采集卡与三个任务统一传递 `RxTime`。保存时按本地时区生成目录、文件名和 JSON 帧时间。
 
