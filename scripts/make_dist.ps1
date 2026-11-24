@@ -82,6 +82,10 @@ Copy-Item "$repo\scripts\start_windows.cmd" "$Out\启动.cmd"
 $licenses = "$repo\build\release-sources-$ver\licenses"
 if (-not (Test-Path -LiteralPath $licenses)) { throw "缺少本版第三方许可材料：$licenses" }
 Copy-Item -LiteralPath $licenses -Destination "$Out\licenses" -Recurse
+$rapidJsonLicense = Join-Path $BuildDir 'licenses/RapidJSON.txt'
+if (Test-Path -LiteralPath $rapidJsonLicense -PathType Leaf) {
+    Copy-Item -LiteralPath $rapidJsonLicense -Destination "$Out\licenses\RapidJSON.txt"
+}
 
 "LiDAR 数据采集系统 $ver；首次运行请阅读 README.md，再运行 启动.cmd。" | Set-Content -Encoding UTF8 "$Out\说明.txt"
 
