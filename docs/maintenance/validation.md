@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-25 JsonDocument 在 save 内管理文件流（用户定）
+
+FamilyCore `f1cf21d` 的 Windows Release 构建和 CTest 17/17 通过。Windows 与 Linux x86_64 的文件测试验证了写出中断后保留原始错误和已写前缀，正常保存和异常返回后都可立即改名，同一文档可重试或改用另一条路径。CDL5 四槽模拟帧生成的采集 JSON（2,845,244 字节）和风廓线 JSON（43,532 字节）与基线逐字节一致。
+
+主程序使用本地 FamilyCore 完成 Windows Release 增量构建，通过 CTest 8/8 和 qmllint。原入口离屏运行 8 秒，标准错误与上一版逐字节一致。
+
 ## 2026-11-25 保存时传入目标路径和输出文件流（用户定）
 
 FamilyCore `d350804` 通过 Windows Release 构建、公开头编译和 CTest 17/17。Windows 和 Linux x86_64 用同一测试验证写出中断后文件流已关闭，可用原流重试。原流销毁后，同一文档可改用另一条流和路径保存；误传已打开的流会被拒绝，原流仍可用。CDL5 四槽模拟帧的采集 JSON（2,845,244 字节）和风廓线 JSON（43,532 字节）与原基线逐字节一致。
