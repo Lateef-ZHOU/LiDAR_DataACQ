@@ -1981,7 +1981,7 @@ void acquisitionTaskContext()
     require(spinUntil([&] { return !task.running() && audit->snapshot().size() == 1; }), "task stop lost completed frame");
     const auto frame = audit->snapshot().front();
     require(frame->parameters.pose && frame->parameters.saveRoot && !frame->parameters.sync
-            && frame->parameters.sessionDir == AcqSaver::sessionDir(task.startedAt(), card.objectName()),
+            && frame->parameters.sessionDir == AcqSaver::sessionDir(task.startedAt(), card.objectName().toStdString()),
             "TaskBase did not snapshot consume context before acquisition");
 }
 
