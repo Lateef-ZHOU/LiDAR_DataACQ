@@ -1,8 +1,8 @@
-# 当前进度（2026-11-24）
+# 当前进度（2026-11-25）
 
 ## 已完成
 
-- FamilyCore 的采集帧和风廓线保存共用 `JsonDocument::write`。`JsonMember<Value>` 按值持有字段名和具体的 `JsonValue` 子类节点。各节点通过 `write(Writer&) const` 写入同一个 Writer，谱行和风层直接从本帧的只读数据遍历。
+- FamilyCore 的采集帧和风廓线保存共用 `JsonDocument::write`。`JsonMember<Value>` 按值持有字段名和具体节点，`JsonArray<N>` 用共享指针持有固定数量的异构节点。采集帧的通道数组使用 `JsonArray<N>`，谱行和风层仍直接从本帧的只读数据遍历。
 
 - 采集卡与三个任务统一传递 `RxTime`。保存时按本地时区生成目录、文件名和 JSON 帧时间。
 
