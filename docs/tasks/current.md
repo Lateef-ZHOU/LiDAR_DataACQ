@@ -2,6 +2,8 @@
 
 ## 已完成
 
+- `AcqSaver` 用 `std::string` 转义 JSON 的 UTF-8 字段。浮点数继续按原有效位数写出，非有限值写为 `null`。
+
 - 本地开发版各云台统一通过 `worldOf` 将实测位形换算为世界角，实时回显与任务、落盘口径一致。天顶附近及越顶后的角度连续性已列入[待办](../maintenance/backlog.md)。
 
 - `DeviceBase` 新增嵌套 `HandleView` 和纯虚 `handle()`；两个 `Device` 特化各持一个同对象视图，`logMessage()` 转发到继承的 Handle 信号。
