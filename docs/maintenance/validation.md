@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-25 Writer 只在本次文档保存期间存在（用户定）
+
+FamilyCore `c129061` 通过 Windows Release 构建和 CTest 17/17。Windows 与 Linux x86_64 使用同一份常量文档验证写入中断后原异常和已写前缀可见，随后原路径重试及改路径保存均成功。CDL5 四槽模拟帧的采集 JSON 和风廓线 JSON 与基线逐字节一致。
+
+主程序 Windows Release 增量构建、CTest 8/8 和 qmllint 通过。原启动入口离屏运行 8 秒，标准错误与上一轮基线逐字节一致。
+
 ## 2026-11-25 JSON 对象按值持有成员（用户定）
 
 FamilyCore `e596ecc` 通过 Windows Release 构建和 CTest 17/17。保存测试覆盖成员值的所有权转移、空指针省略字段、显式 `JsonNull` 写出字段以及数组空项保留索引。Linux x86_64 通过文档写入中断和重试测试。CDL5 四槽模拟帧的采集 JSON（2,845,244 字节）和风廓线 JSON（43,532 字节）与基线逐字节一致。
