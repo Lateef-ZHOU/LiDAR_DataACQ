@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-25 JSON 对象按值持有成员（用户定）
+
+FamilyCore `e596ecc` 通过 Windows Release 构建和 CTest 17/17。保存测试覆盖成员值的所有权转移、空指针省略字段、显式 `JsonNull` 写出字段以及数组空项保留索引。Linux x86_64 通过文档写入中断和重试测试。CDL5 四槽模拟帧的采集 JSON（2,845,244 字节）和风廓线 JSON（43,532 字节）与基线逐字节一致。
+
+主程序使用本地 FamilyCore 完成 Windows Release 增量构建，CTest 8/8 和 qmllint 通过。原入口离屏运行 8 秒，标准错误与上一版基线逐字节一致。
+
 ## 2026-11-25 JsonDocument 在 save 内管理文件流（用户定）
 
 FamilyCore `f1cf21d` 的 Windows Release 构建和 CTest 17/17 通过。Windows 与 Linux x86_64 的文件测试验证了写出中断后保留原始错误和已写前缀，正常保存和异常返回后都可立即改名，同一文档可重试或改用另一条路径。CDL5 四槽模拟帧生成的采集 JSON（2,845,244 字节）和风廓线 JSON（43,532 字节）与基线逐字节一致。
