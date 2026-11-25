@@ -4,7 +4,7 @@
 
 - FamilyCore 的采集帧和风廓线文件使用 `JsonDocument<2>` 保存 `frame` 和 `channels`。文档继承根 `JsonObject<2>`，构造时只接收成员。`AcqSaver` 创建会话目录并将最终路径传给 `save(path)`。文件流在 `save` 内部打开、写入并关闭。节点写出失败时逐层返回 `false`，停止写入后续字段和数组元素。`save` 确认文件关闭且流状态正常后返回 `true`，失败返回 `false`，中断时文件可只含部分 JSON。`JsonObject<N>` 按值持有 `JsonMember` 数组。各成员独占多态值，空指针省略该字段，显式 `JsonNull` 写为 `null`。`saveWind` 和 `saveProfile` 分别显式接收 WindChannel 和 ProfileChannel。同规格公共通道可直接传数组，异构元组按原顺序展开为通道引用，另传帧时间、设备名和采集参数。两种 JSON 均写入 `frame.card`。径向风与 CNR 由 `AcqSaver::JsonNumber` 共享原始定长数组写出，谱行、坐标和风层直接从本帧遍历。
 
-- 采集卡与三个任务统一传递 `RxTime`。保存时按本地时区生成目录、文件名和 JSON 帧时间。
+- 采集卡与三个任务统一传递 `RxTime`。保存路径统一为 `<根>/<设备_会话时间>/<类型_帧时间>.json`，采集帧用 `wind`，风廓线用 `profile`。会话时间取本地开始时间到秒，文件名和 JSON 帧时间取本地帧时间到毫秒。
 
 - `JsonDocument::save(path) const` 在每次保存时创建局部 RapidJSON Writer，向目标文件逐段写入 UTF-8 JSON。后台线程在建目录失败时记录目录、路径和原因，文档保存失败时记录目标路径。功率谱、径向风以及风廓线的水平风向、水平风速和垂直风速均按 12 列对齐。非零有限值写六位整数尾数和三位有符号指数，零与缺测分别写为右对齐的 `0` 和 `null`。CNR 使用六位有效数字的通用格式，逐点轴坐标保留 17 位。
 

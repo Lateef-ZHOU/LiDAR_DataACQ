@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-26 单层设备会话目录与帧文件前缀（用户定）
+
+FamilyCore `a74beaf` 将文件命名入口收为 `sessionDir(RxTime)` 与 `fileName(prefix, RxTime)`。库内保存专项实际写入跨午夜的两类文件，核对同毫秒的两张卡各自拥有 `wind_` 和 `profile_` 文件。任务序列专项逐卡核对设备标识在前、各束沿用原会话及同步结束后换会话。固定会话上下文的 CDL5 四槽模拟帧回放中，两种新文件名对应的 JSON 字节均与旧版一致。
+
+Windows Release 下 FamilyCore 17/17、CDL5 4/4、HFNL 1/1、LidarQ 1/1、SimCard 4/4、主程序 8/8、设备生命周期与任务序列专项 8/8 通过。主程序使用本地依赖构建，qmllint、8 秒离屏冒烟与九个图页装配均通过。
+
 ## 2026-11-26 保存入口显式接收通道类型（用户定）
 
 FamilyCore `cddae5b` 的签名直接区分采集与风廓线通道。编译期验证同规格数组、不同规格的参数组合、带不可复制附加字段的型号通道，以及两类通道混传时的拒绝。Windows Release 验证通过：FamilyCore 17/17、CDL5 4/4、HFNL 1/1、LidarQ 1/1、SimCard 4/4、主程序 8/8。主程序以本地依赖完成 qmllint、8 秒离屏冒烟和九个图页装配。复用同一份 CDL5 四槽模拟帧，采集 JSON（2,845,244 字节）与风廓线 JSON（43,549 字节）分别与上版逐字节一致。

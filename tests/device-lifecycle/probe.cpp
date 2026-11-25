@@ -1983,7 +1983,7 @@ void acquisitionTaskContext()
     require(spinUntil([&] { return !task.running() && audit->snapshot().size() == 1; }), "task stop lost completed frame");
     const auto frame = audit->snapshot().front();
     require(frame->parameters.pose && frame->parameters.saveRoot && !frame->parameters.sync
-            && task.startedAt() && frame->parameters.sessionDir == AcqSaver::sessionDir(*task.startedAt(), card.objectName().toStdString()),
+            && task.startedAt() && frame->parameters.sessionDir == "RoutingCard_" + AcqSaver::sessionDir(*task.startedAt()),
             "TaskBase did not snapshot consume context before acquisition");
 }
 
@@ -2064,8 +2064,8 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
         require(std::ranges::max(PanTiltModel::axisDistances(gimbal.gimbalOf(*frameA->parameters.pose),
                                       PanTiltModel(expected[i], 0))) < 0.1, "wrong beam pose in consumed frame");
         const auto &sessionA = frameA->parameters.sessionDir;
-        require(sessionA.ends_with("_A"), "A session did not retain its device tag");
-        const auto currentSession = sessionA.substr(0, sessionA.size() - 2);
+        require(sessionA.starts_with("A_"), "A session did not retain its device tag");
+        const auto currentSession = sessionA.substr(2);
         if (i != 0 && syncs[i - 1])
         {
             require(currentSession != session && currentSession >= nextSessionMin && currentSession <= nextSessionMax,
@@ -2081,7 +2081,7 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
         }), "task did not advance after whole group completed");
         nextSessionMax = std::format("{:%Y%m%d_%H%M%S}", localSecond(std::chrono::system_clock::now()));
         const auto frameB = ab->snapshot().back();
-        require(frameB->parameters.sync == syncs[i] && frameB->parameters.sessionDir == session + "_B",
+        require(frameB->parameters.sync == syncs[i] && frameB->parameters.sessionDir == "B_" + session,
                 "cards disagree about sync or session");
     }
     if (std::is_same_v<Task, FixedTask>)

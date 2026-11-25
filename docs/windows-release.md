@@ -25,6 +25,6 @@ CDL5、温控和激光器走板端桥接服务。Npcap 直接在所选网卡上�
 
 **温控测试。** 连接后自动查询型号、温度、输出状态和风扇信息，可先查看回报及趋势。设定和保存由操作员在设备页提交。
 
-**任务与保存。** 单轴、环形四轴、蛇形四轴均可选择已连接的铭辰转台和 CDL5 采集卡。勾选保存并选择目录后再启动任务。同一次任务写入一个会话目录 `年月日_时分秒_标签`；每帧一个 `年月日_时分秒_毫秒.json`，含 `ADC0_6m`、`ADC0_30m`、`ADC0_15m` 的三条轴、功率谱、径向风速和 CNR。线性轴记录 `startRange`/`rangeStep`、`startFreq`/`freqStep`、`startWind`/`windStep`，非线性轴改写 `ranges`/`freqs`/`winds` 数组。四束齐后另写 `profile_年月日_时分秒_毫秒.json`，线性高度轴记录 `startHeight`/`heightStep`，非线性写 `heights`。数值保留 6 位有效数字，缺测写 null。设备页有独立的保存选项。
+**任务与保存。** 单轴、环形四轴、蛇形四轴均可选择已连接的铭辰转台和 CDL5 采集卡。勾选保存并选择目录后再启动任务。每张卡的每个会话写入一个 `设备_年月日_时分秒` 目录，每帧一个 `wind_年月日_时分秒_毫秒.json`，含 `ADC0_6m`、`ADC0_30m`、`ADC0_15m` 的三条轴、功率谱、径向风速和 CNR。线性轴记录 `startRange`/`rangeStep`、`startFreq`/`freqStep`、`startWind`/`windStep`，非线性轴改写 `ranges`/`freqs`/`winds` 数组。四束齐后另写 `profile_年月日_时分秒_毫秒.json`，线性高度轴记录 `startHeight`/`heightStep`，非线性写 `heights`。数值保留 6 位有效数字，缺测写 null。设备页有独立的保存选项。
 
 若启动失败，先确认完整解压、系统已安装 Npcap，并从包内“启动.cmd”启动。保留 licenses 目录。对应第三方源码和校验清单在同一 GitHub Release 可下载。
