@@ -2,6 +2,10 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-26 集中生成完整会话目录名（用户定）
+
+FamilyCore `908140a` 的 `AcqSaver::sessionDir(deviceName, sessionTime)` 返回完整目录名。任务与四个型号的单卡测试直接使用返回值。Windows Release 测试共 43/43 通过，覆盖跨午夜、同毫秒双卡独立落盘和任务序列。CDL5 四槽模拟帧的两份回放 JSON 均与旧输出逐字节相同。主程序 qmllint、8 秒离屏冒烟和九图页装配通过。
+
 ## 2026-11-26 单层设备会话目录与帧文件前缀（用户定）
 
 FamilyCore `a74beaf` 将文件命名入口收为 `sessionDir(RxTime)` 与 `fileName(prefix, RxTime)`。库内保存专项实际写入跨午夜的两类文件，核对同毫秒的两张卡各自拥有 `wind_` 和 `profile_` 文件。任务序列专项逐卡核对设备标识在前、各束沿用原会话及同步结束后换会话。固定会话上下文的 CDL5 四槽模拟帧回放中，两种新文件名对应的 JSON 字节均与旧版一致。
