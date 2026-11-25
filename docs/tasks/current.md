@@ -26,9 +26,9 @@
 - `FamilyBase.h` 移到 DeviceCore，`DeviceCoro` 和 `RunAwaiter` 直接依赖 `FamilyLike`；删除 `AwaitableDevice` 结构约束，FamilyCore 保留具体族与算法。
 - 删除 `LockRequest` 和 `HeldLock`；调用方创建 `DeviceLock` 并直接交给协程，`promise_type` 继续负责加锁、失败回滚与释放，异步协程按值持有令牌。
 - `startTest` 的保存目录改用 `std::filesystem::path`；官邸 Qt 槽仍接收 `QUrl`，只在边界转换为标准路径，族层不再依赖 `QUrl` 或 `QDir`。
-- `onConsume` 从 `DAQDevice` 迁入四个官邸，删除 `profileTypes` 和族级四束历史；各官邸定义自己的通道结果与风廓线信号。族层提供单卡测试与收包入口，通道读取约束归保存入口。
+- `onConsume` 从 `DAQDevice` 迁入四个官邸，删除 `profileTypes` 和族级四束历史；各官邸定义具体结果元组与风廓线信号。族层提供单卡测试与收包入口，通道读取约束归保存入口。
 - `DAQFrames.h` 统一风廓线帧、径向风/CNR 和风廓线反演入口，删除 `RadialWind.h` 与 `WindProfile.h`，行为不变。
-- 删除 `DAQChannel`/`TypedDAQCollector`，四个官邸直接持有自有通道结果和 Frame 收集状态；风廓线继续按 `RangeType` 静态展开，迁移后评审未重新抽基。
+- 删除 `DAQChannel`/`TypedDAQCollector`，四个官邸持有具体 Frame 的收集状态。采集结果复用 `AcqSaver::WindChannel` 的通道名、原谱、径向风和 CNR。实物型号另持去本底谱供绘图。反演结果用 `AcqSaver::ProfileChannel` 将通道名与风廓线配对后交给绘图和落盘。
 - `windAt`/`hasValidGrid` 从 FamilyCore 迁入 `LidarForward`，风场读取归仿真官邸，族层 `WindProfile` 只保留多波束反演。
 - 单调 Mapping 新增 `indexAt` 逆映射；风廓线查询统一按高度和运行时缩放反查分数下标，支持递减轴与负缩放，非单调 `TableMapping` 不参与反查。
 - 三种 Mapping 统一支持分数下标插值；径向风直接使用 `Wind::interpolate`，删除独立 `windAtBin` 辅助函数。

@@ -31,7 +31,7 @@ Cdl5Channels sampleChannels(double x)
             }
         std::shared_ptr<const Frame> shared = std::move(spectrum);
         auto radial = RadialWindCalculation::Calc(*shared);
-        return Cdl5Channel<Range>{nullptr, shared, shared, std::move(radial.ws), std::move(radial.cnr)};
+        return Cdl5Channel<Range>{{"probe", shared, std::move(radial.ws), std::move(radial.cnr)}, shared};
     };
     return std::make_shared<Cdl5Channels::element_type>(channel.operator()<Cdl5SixFrame>(0),
         channel.operator()<Cdl5ThirtyFrame>(1), channel.operator()<Cdl5MixedFrame>(2));
@@ -89,9 +89,10 @@ int main(int argc, char **argv)
                 auto *plot = qobject_cast<Wind2DItem *>(radial->property(QByteArray(name) == "windSpeed" ? "windPlot" : "cnrPlot").value<QObject *>());
                 if (!plot) return 16;
                 // 混合图的视口直接使用斜距，均匀图沿用门格。查拼接缝两边。
-                for (int gate : {0, 238, 239, mixed ? 240 : 239, mixed ? 419 : 239}) {
-                    const auto distance = mixed ? Cdl5MixedRange::at(gate) : gate * step;
-                    plot->applyHover(mixed ? distance + 0.5 : gate + 0.5);
+                const int firstGate = Cdl5MirrorM / step;
+                for (int gate : {firstGate, 238, 239, mixed ? 240 : 239, mixed ? 419 : 239}) {
+                    const auto distance = (mixed ? Cdl5MixedRange::at(gate) : gate * step) - Cdl5MirrorM;
+                    plot->applyHover(mixed ? distance + 0.5 : gate - firstGate + 0.5);
                     if (!plot->hover() || !plot->hover()->text.contains(QStringLiteral("%1 m").arg(distance, 0, 'f', 0))
                         || !plot->hover()->text.contains("0.000")) return 17;
                 }
@@ -101,7 +102,7 @@ int main(int argc, char **argv)
     }
     auto *cdlPage = devices.at(1);
     auto *cdl5 = qobject_cast<Cdl5Device *>(qmlAttachedPropertiesObject<Cdl5Device>(cdlPage));
-    if (!cdl5 || cdl5->parent() != cdlPage || cards.at(0) != cdl5 || !cdl5->isOpen()) return 9;
+    if (!cdl5 || cdl5->parent() != cdlPage || cards.at(0) != cdl5 || cdl5->isOpen()) return 9;
     for (int t = 0; t < tasks.count(); ++t) {
         QQmlListReference registered(tasks.at(t), "cards"), turns(tasks.at(t), "gimbals");
         if (registered.count() != cards.count() || turns.count() != gimbals.count()) return 11;
@@ -125,7 +126,7 @@ int main(int argc, char **argv)
         auto *plot = qobject_cast<Wind2DItem *>(mixedPage->property(role).value<QObject *>());
         const bool wind = QByteArray(role) == "windPlot";
         for (const int gate : {239, 240, 419}) {
-            const auto distance = Cdl5MixedRange::at(gate);
+            const auto distance = Cdl5MixedRange::at(gate) - Cdl5MirrorM;
             const double value = wind ? (*mixed.radialWind)[gate] : (*mixed.cnr)[gate];
             plot->applyHover(distance);
             if (!plot->hover() || !plot->hover()->text.contains(QStringLiteral("%1 m").arg(distance, 0, 'f', 0))
@@ -135,8 +136,8 @@ int main(int argc, char **argv)
     }
     Cdl5Profiles profiles;
     std::apply([](auto &...column) {
-        ((column = [] {
-            using Frame = std::remove_const_t<typename std::remove_reference_t<decltype(column)>::element_type>;
+        ((column.profile = [] {
+            using Frame = std::remove_const_t<typename decltype(column.profile)::element_type>;
             auto frame = std::make_shared<Frame>(std::chrono::system_clock::now(), 30.0);
             frame->fill(LinAlg::Vec3{3, 4, 1});
             return frame;
@@ -144,7 +145,7 @@ int main(int argc, char **argv)
     }, profiles);
     Q_EMIT cdl5->profilesReady(profiles);
     engine.collectGarbage();
-    if (!std::apply([](const auto &...column) { return ((column.use_count() == 2) && ...); }, profiles)) return 15;
+    if (!std::apply([](const auto &...column) { return ((column.profile.use_count() == 2) && ...); }, profiles)) return 15;
     // 每张风廓线图只在历史中持有自己的通道帧。
 
     for (auto *view : windows) { view->setWidth(1440); view->setHeight(900); }
