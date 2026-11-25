@@ -2,7 +2,7 @@
 
 ## 已完成
 
-- FamilyCore 的采集帧和风廓线文件使用 `JsonDocument<2>` 保存 `frame` 和 `channels`。文档继承根 `JsonObject<2>`，构造时只接收成员。`AcqSaver` 创建会话目录并将最终路径传给 `save(path)`。文件流在 `save` 内部打开、写入并关闭。节点写出失败时逐层返回 `false`，停止写入后续字段和数组元素。`save` 确认文件关闭且流状态正常后返回 `true`，失败返回 `false`，中断时文件可只含部分 JSON。`JsonObject<N>` 按值持有 `JsonMember` 数组。各成员独占多态值，空指针省略该字段，显式 `JsonNull` 写为 `null`。`saveWind` 和 `saveProfile` 分别接受固定长度的通道数组，另传帧时间、设备名和采集参数。两种 JSON 均写入 `frame.card`。径向风与 CNR 由 `AcqSaver::JsonNumber` 共享原始定长数组写出，谱行、坐标和风层直接从本帧遍历。
+- FamilyCore 的采集帧和风廓线文件使用 `JsonDocument<2>` 保存 `frame` 和 `channels`。文档继承根 `JsonObject<2>`，构造时只接收成员。`AcqSaver` 创建会话目录并将最终路径传给 `save(path)`。文件流在 `save` 内部打开、写入并关闭。节点写出失败时逐层返回 `false`，停止写入后续字段和数组元素。`save` 确认文件关闭且流状态正常后返回 `true`，失败返回 `false`，中断时文件可只含部分 JSON。`JsonObject<N>` 按值持有 `JsonMember` 数组。各成员独占多态值，空指针省略该字段，显式 `JsonNull` 写为 `null`。`saveWind` 和 `saveProfile` 直接读取同规格通道数组或不同规格通道元组，另传帧时间、设备名和采集参数。两种 JSON 均写入 `frame.card`。径向风与 CNR 由 `AcqSaver::JsonNumber` 共享原始定长数组写出，谱行、坐标和风层直接从本帧遍历。
 
 - 采集卡与三个任务统一传递 `RxTime`。保存时按本地时区生成目录、文件名和 JSON 帧时间。
 
@@ -28,7 +28,7 @@
 - `startTest` 的保存目录改用 `std::filesystem::path`；官邸 Qt 槽仍接收 `QUrl`，只在边界转换为标准路径，族层不再依赖 `QUrl` 或 `QDir`。
 - `onConsume` 从 `DAQDevice` 迁入四个官邸，删除 `profileTypes` 和族级四束历史；各官邸定义具体结果元组与风廓线信号。族层提供单卡测试与收包入口，官邸从收集器取结果交给绘图和保存。
 - `DAQFrames.h` 统一风廓线帧、径向风/CNR 和风廓线反演入口，删除 `RadialWind.h` 与 `WindProfile.h`，行为不变。
-- 删除 `DAQChannel`/`TypedDAQCollector`，四个官邸持有具体 Frame 的收集状态。采集结果复用 `AcqSaver::WindChannel::Data` 的通道名、原谱、径向风和 CNR。实物型号另持去本底谱供绘图。反演结果用 `AcqSaver::ProfileChannel::Data` 将通道名与风廓线配对后交给绘图和落盘。
+- 删除 `DAQChannel`/`TypedDAQCollector`，四个官邸持有具体 Frame 的收集状态。采集结果复用 `AcqSaver::WindChannel` 的通道名、原谱、径向风和 CNR。实物型号另持去本底谱供绘图。反演结果用 `AcqSaver::ProfileChannel` 将通道名与风廓线配对后交给绘图和落盘。
 - `windAt`/`hasValidGrid` 从 FamilyCore 迁入 `LidarForward`，风场读取归仿真官邸，族层 `WindProfile` 只保留多波束反演。
 - 单调 Mapping 新增 `indexAt` 逆映射；风廓线查询统一按高度和运行时缩放反查分数下标，支持递减轴与负缩放，非单调 `TableMapping` 不参与反查。
 - 三种 Mapping 统一支持分数下标插值；径向风直接使用 `Wind::interpolate`，删除独立 `windAtBin` 辅助函数。
