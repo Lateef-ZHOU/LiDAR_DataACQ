@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-25 JSON 节点和保存入口用返回值传递失败（用户定）
+
+FamilyCore `739c053` 通过 Windows Release 构建和 CTest 17/17。Windows 和 Linux x86_64 验证了打开目录或缺失父目录时返回 `false`，嵌套数组节点返回 `false` 后只留下已写前缀，同一文档可重试并保存完整内容。Linux 使用 `/dev/full` 核对了实际输出失败的返回值。CDL5 四槽模拟帧生成的采集 JSON（2,845,244 字节）和风廓线 JSON（43,532 字节）与基线逐字节一致。
+
+主程序 Windows Release 增量构建、CTest 8/8 和 qmllint 通过，8 秒离屏启动的标准错误与上一轮基线逐字节一致。
+
 ## 2026-11-25 Writer 只在本次文档保存期间存在（用户定）
 
 FamilyCore `c129061` 通过 Windows Release 构建和 CTest 17/17。Windows 与 Linux x86_64 使用同一份常量文档验证写入中断后原异常和已写前缀可见，随后原路径重试及改路径保存均成功。CDL5 四槽模拟帧的采集 JSON 和风廓线 JSON 与基线逐字节一致。
