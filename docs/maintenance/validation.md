@@ -2,6 +2,10 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-25 通道对象按轴映射推导成员数（用户定）
+
+FamilyCore `b70fa49` 按实际生成的字段构造 `JsonObject<N>`。MSVC 编译验证覆盖距离、频率、风速三轴的八种组合（7～10 项）和两种高度轴（5 或 6 项）。将全均匀通道误写成 9 项时，编译在该类型检查处失败。Windows Release 下 FamilyCore 17/17、CDL5 4/4 通过。同一四槽模拟帧的采集 JSON（2,845,244 字节）和风廓线 JSON（43,549 字节）均与改动前逐字节相同。主程序 Windows Release 构建、CTest 8/8、qmllint 和 8 秒离屏冒烟通过。
+
 ## 2026-11-25 保存入口直接接收通道数组（用户定）
 
 FamilyCore `9cee2cf` 的 `saveWind` 和 `saveProfile` 显式接收通道数组、帧时间、设备名和采集参数。Windows Release 的 17/17 项测试通过，覆盖释放 Collector 后再保存、不同网格混排以及 UTF-8 设备名写入风廓线。四个官邸的独立测试通过，CDL5 4/4、HFNL 1/1、LidarQ 1/1、SimCard 4/4。
