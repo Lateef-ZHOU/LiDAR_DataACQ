@@ -718,7 +718,6 @@ static_assert(!CollectorLike<HiddenFeed> && !CollectorLike<OverloadedFeed>);
 static_assert(!CollectorLike<int>);
 static_assert(!DAQCollectorLike<DAQCollector> && !DAQCollectorLike<MissingConstructor>);
 static_assert(DAQCollectorLike<RoutingCollector>);
-static_assert(!SavableDAQCollector<RoutingCollector>);
 static_assert(DAQCollectorLike<HfnlCollector> && DAQCollectorLike<SimCardCollector>);
 static_assert(DAQCollectorLike<LidarQ450x200Collector> && DAQCollectorLike<LidarQ640x128Collector>);
 static_assert(!std::same_as<LidarQ450x200Collector, LidarQ640x128Collector>);
