@@ -13,11 +13,8 @@
 
 - 本地开发版各云台统一通过 `worldOf` 将实测位形换算为世界角，实时回显与任务、落盘口径一致。天顶附近及越顶后的角度连续性已列入[待办](../maintenance/backlog.md)。
 
-- `DeviceBase` 新增嵌套 `HandleView` 和纯虚 `handle()`；两个 `Device` 特化各持一个同对象视图，`logMessage()` 转发到继承的 Handle 信号。
-- `GMBFamily::setMounting()` 的失败日志改为 `device().handle().logMessage()`，删除族层 `logMountingFailure()` 纯虚口和 `GMBDevice` 的同名覆写。
-- `FamilyBase` 重新提供纯虚 `device()`，`FamilyDevice` 以 `final` 覆写并直接返回 `*this`，不做运行期交叉转换。
-- `DeviceCoro` 的设备名单恢复为 `DeviceBase` 引用，锁的获取与释放继续走 `tryLock()` / `releaseLock()`。
-- `TaskBase`、三个任务、`SimCardDevice` 和 `GMBFamily::setMounting()` 恢复经 `device()` 访问 `DeviceBase` 机制面。
+- 两种 `Device` 特化的 `handleView()` 都从左值设备直接借出 `const HandleBase&`。安装标定经 `deviceView().handleView().logMessage(...)` 发出失败日志。
+- `FamilyDevice::deviceView()` 从非 const 左值族对象借出 `DeviceBase&`。`TaskBase` 据此构建协程的设备名单，协程经 `tryLock()` 和 `releaseLock()` 管理锁。仿真卡也经此入口读取挂载云台的身份与连接状态。
 - 设备生命周期与 simonly 回归恢复通过；主程序 Release 构建与 CTest 通过。
 - `SimCardParams::sourceKey` 改为对象地址，仅比较连接身份；`SimCardDevice` 删除 `objectOf` 与 C++ `destroyed` 注销链，新增 `removeGimbal`，两个 QML 页面按连接阶段注册/注销云台。
 - `GMBFamily` 直接持有安装标定并实现 `setMounting()` / `mounting()`，`mounting()` 按值返回；`GMBDevice` 不再保存标定或覆写这两个接口，失败日志仍保持原提示。
