@@ -4,6 +4,8 @@
 
 `probe.cpp` 的少量组合对象和流回调仅用于注入受控收包、阻塞屏障和销毁审计，不代表生产官邸仍持有独立 Core 或回调成员。`family_contracts.cpp` 检查 GMBFamily / DAQFamily 为非 QObject 的族接口，以及生产官邸的继承关系。
 
+任务专项直接消费 `runChanged(TaskRunState)` 的参数，按阶段、束号和交付数检查三种编排。停止并立即重启后，定向分派任务对象上遗留的排队刷新，逐条检查当时发出的阶段、束号和会话时间；设备断开后再核对空闲快照。
+
 ## 运行入口
 
 在主程序根目录使用已配置的 `build/virtual-lifecycle`；首次配置、Qt 路径及本地模块覆盖见 [维护操作](../../docs/maintenance/validation.md)。库处于本地未推送状态时，沿用相邻仓库源码覆盖，不把固定提交解释为已可从远端拉取。

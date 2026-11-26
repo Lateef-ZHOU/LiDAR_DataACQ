@@ -77,6 +77,16 @@ void require(bool ok, const char *message)
     if (!ok) { std::fprintf(stderr, "FAIL: %s\n", message); qFatal("%s", message); }
 }
 
+// 与任务页一样，仅消费信号携带的快照；首次通知前为空闲。
+struct ObservedRun final : QObject
+{
+    explicit ObservedRun(TaskBase &task)
+    {
+        connect(&task, &TaskBase::runChanged, this, [this](TaskRunState state) { latest = std::move(state); });
+    }
+    TaskRunState latest;
+};
+
 void acquire(QSemaphore &semaphore)
 {
     require(semaphore.tryAcquire(1, 5000), "barrier timed out");
@@ -961,6 +971,7 @@ void borrowedDeviceDestruction()
         module->setProperty("simCard", QVariant::fromValue(card.get()));
         module->setProperty("gimbalDevice", QVariant::fromValue(gimbal.get()));
         FixedTask task(nullptr);
+        ObservedRun progress(task);
         auto *mountIdentity = gimbal.get();
         auto *cardIdentity = card.get();
         task.addGimbal(gimbal.get());
@@ -976,18 +987,18 @@ void borrowedDeviceDestruction()
             return card->isOpen()
                 && bool(history.worldHistory(now - std::chrono::seconds(1), now));
         }), "device destruction fixtures did not connect");
-        require(task.start(mountIdentity, {cardIdentity}, {17.0}, 60.0, 1, 2, false, {}, 0, 0) && task.running(), "device destruction task did not start");
+        require(task.start(mountIdentity, {cardIdentity}, {17.0}, 60.0, 1, 2, false, {}, 0, 0) && progress.latest.running(), "device destruction task did not start");
         if (removeGimbal)
         {
             gimbal.reset();
-            require(!task.running() && removed.count() == 1 && removed[0][0].value<QObject *>() == mountIdentity
+            require(!progress.latest.running() && removed.count() == 1 && removed[0][0].value<QObject *>() == mountIdentity
                     && !task.start(mountIdentity, {cardIdentity}, {17.0}, 60.0, 1, 2, false, {}, 0, 0), "task retained destroyed gimbal");
             require(!card->isOpen() && card->mountOptions().isEmpty(), "simulator retained destroyed mount");
         }
         else
         {
             card.reset();
-            require(!task.running() && removed.count() == 1 && removed[0][0].value<QObject *>() == cardIdentity
+            require(!progress.latest.running() && removed.count() == 1 && removed[0][0].value<QObject *>() == cardIdentity
                     && !task.start(mountIdentity, {cardIdentity}, {17.0}, 60.0, 1, 2, false, {}, 0, 0), "task retained destroyed card");
             require(!gimbal->holder().has_value(), "surviving gimbal remained locked");
         }
@@ -1880,25 +1891,41 @@ void taskPageIsolation()
     require(card.open(ProbeParams{state}) && spinUntil([&] { return card.isOpen() && gimbal.isOpen(); }), "page devices not connected");
     for (auto *owner : pages)
     {
+        ObservedRun ownerProgress(*owner);
         owner->start(&gimbal, {&card}, QList<double>(owner->beamCount(), 0.0), 0.0, 1, 2, false, {}, 0, 0);
-        require(owner->running() && gimbal.holder() == owner->displayName().toStdString() && card.holder() == owner->displayName().toStdString(),
+        require(ownerProgress.latest.running() && gimbal.holder() == owner->displayName().toStdString() && card.holder() == owner->displayName().toStdString(),
                 "page did not start with its own lock identity");
         for (auto *peer : pages)
         {
             if (peer == owner) continue;
+            ObservedRun peerProgress(*peer);
             peer->start(&gimbal, {&card}, QList<double>(peer->beamCount(), 0.0), 0.0, 1, 2, false, {}, 0, 0);
-            require(!peer->running() && owner->running(), "page conflict disrupted existing task");
+            require(!peerProgress.latest.running() && ownerProgress.latest.running(), "page conflict disrupted existing task");
             peer->stop();
-            require(owner->running(), "stopping an idle page canceled another page");
+            require(ownerProgress.latest.running(), "stopping an idle page canceled another page");
         }
         owner->stop();
-        require(!owner->running() && !card.holder().has_value() && !gimbal.holder().has_value(), "page stop did not release devices");
+        require(!ownerProgress.latest.running() && !card.holder().has_value() && !gimbal.holder().has_value(), "page stop did not release devices");
         require(owner->start(&gimbal, {&card}, QList<double>(owner->beamCount(), 0.0), 0.0, 1, 2, false, {}, 0, 0),
                 "page restart for device cancellation failed");
+        // 上一轮结束刷新仍在队列里。只分派该任务的排队调用，逐条检查实际发出的状态。
+        const auto restartedAt = ownerProgress.latest.startedAt;
+        QSignalSpy refreshed(owner, &TaskBase::runChanged);
+        QCoreApplication::sendPostedEvents(owner, QEvent::MetaCall);
+        require(!refreshed.empty(), "previous completion did not refresh after restart");
+        for (const auto &args : refreshed)
+        {
+            const auto reported = args.at(0).value<TaskRunState>();
+            require(reported.phase == TaskRunState::Phase::Moving && reported.currentBeam == 0
+                    && restartedAt && reported.startedAt == restartedAt,
+                    "queued completion published the previous run after restart");
+        }
         QSignalSpy finished(owner, &TaskBase::runChanged);
         card.close();
-        require(!owner->running() && spinUntil([&] { return finished.count() > 0; })
-                && owner->property("phaseText").toString() == QStringLiteral("空闲"),
+        require(spinUntil([&] { return !finished.empty() && !ownerProgress.latest.running(); })
+                && ownerProgress.latest.phaseText() == QStringLiteral("空闲") && ownerProgress.latest.currentBeam == -1
+                && ownerProgress.latest.delivered == 0 && ownerProgress.latest.scopeText == QStringLiteral("—")
+                && ownerProgress.latest.sinceText() == QStringLiteral("—"),
                 "coroutine cancellation did not notify the task UI without device status forwarding");
         require(card.open(ProbeParams{state}) && spinUntil([&] { return card.isOpen(); }),
                 "page cancellation fixture did not reopen");
@@ -1921,6 +1948,7 @@ void taskPreflight()
     for (TaskBase *task : std::array<TaskBase *, 3>{&fixed, &cycle, &snake})
     {
         task->addGimbal(&gimbal); task->addCard(&card);
+        ObservedRun progress(*task);
         SimGimbalDevice unknownMount(nullptr);
         RoutingDAQ unknownCard(std::make_shared<ConsumeAudit>());
         static_assert(!std::is_convertible_v<QObject *, GMBFamily *>);
@@ -1945,7 +1973,7 @@ void taskPreflight()
                 "rejected launch acquired devices or issued acquisition");
         QList<double> world(task->beamCount(), 180.0);
         world.back() = 0.0;
-        require(!task->start(&gimbal, {&card}, world, 10.0, 1, 2, false, {}, 0, 0) && !task->running() && !gimbal.holder().has_value() && !card.holder().has_value(),
+        require(!task->start(&gimbal, {&card}, world, 10.0, 1, 2, false, {}, 0, 0) && !progress.latest.running() && !gimbal.holder().has_value() && !card.holder().has_value(),
                 "out-of-travel task was not rejected before running");
         require(receive->starts == 0, "preflight dispatched acquisition before checking all beams");
         require(!task->start(&gimbal, {&card}, {}, 10.0, 1, 2, false, {}, 0, 0) && !task->start(&gimbal, {&card}, world, std::numeric_limits<double>::quiet_NaN(), 1, 2, false, {}, 0, 0),
@@ -1965,10 +1993,11 @@ void taskDestruction(bool acquiring)
     auto concrete = std::make_unique<Task>(nullptr);
     concrete->addGimbal(&gimbal); concrete->addCard(&card);
     std::unique_ptr<TaskBase> task = std::move(concrete);
+    ObservedRun progress(*task);
     gimbal.open();
     require(card.open(ProbeParams{receive}) && spinUntil([&] { return card.isOpen() && gimbal.isOpen(); }),
             "destruction test devices not connected");
-    require(task->start(&gimbal, {&card}, QList<double>(task->beamCount(), 0.0), 0.0, 1, 2, false, {}, 0, 0) && task->running(), "destruction test did not start");
+    require(task->start(&gimbal, {&card}, QList<double>(task->beamCount(), 0.0), 0.0, 1, 2, false, {}, 0, 0) && progress.latest.running(), "destruction test did not start");
     if (acquiring)
         require(spinUntil([&] { return receive->starts == 1; }), "destruction test did not reach acquisition");
     QPointer<TaskBase> weak(task.get());
@@ -1986,7 +2015,8 @@ void acquisitionTaskContext()
     auto audit = std::make_shared<ConsumeAudit>();
     RoutingDAQ card(audit);
     FixedTask task(nullptr);
-    require(!task.startedAt() && task.property("sinceText").toString() == QStringLiteral("—"), "idle task reports a start time");
+    ObservedRun progress(task);
+    require(!progress.latest.startedAt && progress.latest.sinceText() == QStringLiteral("—"), "idle task reports a start time");
     task.addGimbal(&gimbal); task.addCard(&card);
     card.setObjectName("RoutingCard");
     gimbal.open();
@@ -1994,11 +2024,12 @@ void acquisitionTaskContext()
     QObject::connect(&card, &RoutingDAQ::submitted, &task, [&](const auto &) { task.stop(); });
     require(task.start(&gimbal, {&card}, {0.0}, 0.0, 1, 2, true, QUrl::fromLocalFile(QDir::currentPath()), 0, 0), "real TaskBase rejected valid plan");
     require(spinUntil([&] { return receive->starts == 1; }), "real TaskBase did not reach acquisition");
+    const auto sessionStart = progress.latest.startedAt;
     receive->allowData.release(); acquire(receive->afterData);
-    require(spinUntil([&] { return !task.running() && audit->snapshot().size() == 1; }), "task stop lost completed frame");
+    require(spinUntil([&] { return !progress.latest.running() && audit->snapshot().size() == 1; }), "task stop lost completed frame");
     const auto frame = audit->snapshot().front();
     require(frame->parameters.pose && frame->parameters.saveRoot && !frame->parameters.sync
-            && task.startedAt() && frame->parameters.sessionDir == AcqSaver::sessionDir("RoutingCard", *task.startedAt()),
+            && sessionStart && frame->parameters.sessionDir == AcqSaver::sessionDir("RoutingCard", *sessionStart),
             "TaskBase did not snapshot consume context before acquisition");
 }
 
@@ -2015,17 +2046,20 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
     Task task(nullptr), contender(nullptr);
     a.setObjectName("A"); b.setObjectName("B");
     std::vector<int> moved, acquired, delivered;
-    QString lastPhase;
-    int lastBeam = -2, lastCount = -1;
-    QObject::connect(&task, &TaskBase::runChanged, &task, [&] {
-        if (!task.running()) return;
-        const auto phase = task.property("phaseText").toString();
-        const int beam = task.property("currentBeam").toInt();
-        const int count = task.property("deliveredText").toString().section(' ', 0, 0).toInt();
-        if (phase == lastPhase && beam == lastBeam && count == lastCount) return;
-        lastPhase = phase; lastBeam = beam; lastCount = count;
-        if (phase == QStringLiteral("转台前往")) moved.push_back(beam);
-        if (phase == QStringLiteral("采集中")) { acquired.push_back(beam); delivered.push_back(count); }
+    TaskRunState latest;
+    ObservedRun other(contender);
+    QObject receiver;
+    QObject::connect(&task, &TaskBase::runChanged, &receiver, [&](const TaskRunState &state) {
+        const bool sameStep = state.phase == latest.phase && state.currentBeam == latest.currentBeam
+            && state.delivered == latest.delivered;
+        latest = state;
+        if (sameStep) return;
+        if (state.phase == TaskRunState::Phase::Moving) moved.push_back(state.currentBeam);
+        if (state.phase == TaskRunState::Phase::Acquiring)
+        {
+            acquired.push_back(state.currentBeam);
+            delivered.push_back(state.delivered);
+        }
     });
     gimbal.open();
     require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.isOpen() && b.isOpen() && gimbal.isOpen(); }),
@@ -2048,11 +2082,11 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
     std::vector<std::string> contenderLogs;
     const auto logConnection = QObject::connect(&contender, &TaskBase::logMessage, &contender,
         [&](const std::string &message) { contenderLogs.push_back(message); });
-    require(!contender.start(&gimbal, {&a, &b}, worldAzimuths, worldElevation, 1, 2, false, {}, 30, 20) && !contender.running(), "competing task acquired occupied devices");
+    require(!contender.start(&gimbal, {&a, &b}, worldAzimuths, worldElevation, 1, 2, false, {}, 30, 20) && !other.latest.running(), "competing task acquired occupied devices");
     QObject::disconnect(logConnection);
     require(contenderLogs == std::vector<std::string>{"设备被占用或未连接，任务未启动"},
             "competing task ran business or lost its rejection log");
-    require(task.running() && a.holder().has_value(), "rejected contender disrupted running task");
+    require(latest.running() && a.holder().has_value(), "rejected contender disrupted running task");
     // 运行期间修改下次参数，当前协程仍须沿开始时的计划/保存快照采集。
     worldAzimuths[0] = 47.0;
     worldElevation = 5.0;
@@ -2063,10 +2097,10 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
     const auto localSecond = [](RxTime at) {
         return std::chrono::current_zone()->to_local(std::chrono::floor<std::chrono::seconds>(at));
     };
-    require(task.startedAt().has_value(), "running task lacks a start time");
-    require(task.property("sinceText").toString().toStdString() == std::format("{:%F %T}", localSecond(*task.startedAt())),
+    require(latest.startedAt.has_value(), "running task lacks a start time");
+    require(latest.sinceText().toStdString() == std::format("{:%F %T}", localSecond(*latest.startedAt)),
             "displayed task start time differs");
-    std::string session = std::format("{:%Y%m%d_%H%M%S}", localSecond(*task.startedAt()));
+    std::string session = std::format("{:%Y%m%d_%H%M%S}", localSecond(*latest.startedAt));
     std::string nextSessionMin, nextSessionMax;
     for (std::size_t i = 0; i < expected.size(); ++i)
     {
@@ -2076,7 +2110,7 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
                 "beam sequence or successful delivery count differs");
         sa->allowData.release(); acquire(sa->afterData);
         require(spinUntil([&] { return aa->snapshot().size() == i + 1; }), "completed A was not consumed");
-        require(ab->snapshot().size() == i && acquired.size() == i + 1 && task.running(),
+        require(ab->snapshot().size() == i && acquired.size() == i + 1 && latest.running(),
                 "task advanced before all cards completed");
         const auto frameA = aa->snapshot().back();
         require(frameA->parameters.pose && frameA->parameters.saveRoot
@@ -2111,14 +2145,13 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
         require(std::equal(expected.begin(), expected.end(), moved.begin()), "move order differs from acquisition order");
     // 定点此时在等下一次采集，另外两种在移动；停止不得提交未完成的下一束。
     task.stop();
-    require(!task.running() && !a.holder().has_value() && b.holder() == std::nullopt && gimbal.holder() == std::nullopt,
+    require(!latest.running() && !a.holder().has_value() && b.holder() == std::nullopt && gimbal.holder() == std::nullopt,
             "stop did not cancel current wait and release every lock");
     const auto completed = expected.size();
     require(aa->snapshot().size() == completed && ab->snapshot().size() == completed, "stop consumed unfinished beam");
 
     // 同一对象重启必须重新从 0 开始，初始 0 不同步；A 已完成但 GUI 未收报时取消/失败仍需消费。
     moved.clear(); acquired.clear(); delivered.clear();
-    lastPhase.clear(); lastBeam = -2; lastCount = -1;
     worldAzimuths[0] = 30.0;
     worldElevation = 0.0;
     save = true;
@@ -2133,7 +2166,7 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
         b.close(); // 断开 B：整组失败，但 A 已完成。
     else
         task.stop();
-    require(spinUntil([&] { return !task.running() && aa->snapshot().size() == completed + 1; }),
+    require(spinUntil([&] { return !latest.running() && aa->snapshot().size() == completed + 1; }),
             "cancel/failure lost completed A");
     require(aa->snapshot().back()->parameters.accumSec == 11 && aa->snapshot().back()->parameters.saveRoot
             && QDir(*aa->snapshot().back()->parameters.saveRoot).absolutePath() == folder.toLocalFile(),

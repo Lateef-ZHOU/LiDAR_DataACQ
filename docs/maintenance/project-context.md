@@ -99,7 +99,7 @@ AcqSaver::saveWind 显式接收 WindChannel，saveProfile 显式接收 ProfileCh
 
 设备所有权与公开入口由 QML 官邸承担。ModulePage 统一持有左侧 TabPane、右侧收缩栏与末尾日志。末端内部以只读精确类型属性拥有唯一 final C++ 后端。Qt 元对象登记：最近的元对象基类实际是 DeviceBase。
 
-任务开始时快照设备名单、波束计划、时间与保存设置，并取得一台云台及多张采集卡的锁。运行中改设置只影响下次启动。TaskBase 是抽象族基，FixedTask / CycleTask / SnakeTask 直接继承它。
+任务开始时快照设备名单、波束计划、时间与保存设置，并取得一台云台及多张采集卡的锁。运行中改设置只影响下次启动。TaskBase 是抽象族基，FixedTask / CycleTask / SnakeTask 直接继承它。状态通过 `runChanged(TaskRunState)` 按值送入 QML 官邸，罗盘、计划表和按钮读取同一次通知的快照。结束回调在主线程出队时发布当前状态，覆盖停止后立即启动下一轮的情形。
 
 ## 历史裁定
 
