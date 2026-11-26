@@ -1183,7 +1183,7 @@ DeviceCoro GroupAudit::run(std::shared_ptr<DeviceLock> lock, std::vector<std::re
     require(lock != nullptr, "pair lock failed");
     requestLock = lock;
     using Wait = RunAwaiter<DAQFamily>;
-    const auto frames = co_await Wait(lock, Wait::Orders{{a, daqParams(1, std::nullopt, std::nullopt, "A")},
+    const auto frames = co_await Wait(lock, Wait::Params{{a, daqParams(1, std::nullopt, std::nullopt, "A")},
                                                         {b, daqParams(1, std::nullopt, std::nullopt, "B")}});
     returned = true;
     success = !frames.empty();
@@ -1219,10 +1219,10 @@ struct RejectedRequestAudit
     int returns = 0;
     bool success = true;
     template <typename FamilyT>
-    DeviceCoro run(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<DeviceBase>>, typename RunAwaiter<FamilyT>::Orders orders)
+    DeviceCoro run(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<DeviceBase>>, typename RunAwaiter<FamilyT>::Params params)
     {
         require(lock != nullptr, "rejected request fixture failed to lock");
-        const auto frames = co_await RunAwaiter<FamilyT>(lock, std::move(orders));
+        const auto frames = co_await RunAwaiter<FamilyT>(lock, std::move(params));
         ++returns;
         success = !frames.empty();
     }
@@ -1278,11 +1278,11 @@ struct CoroContractAudit
     std::weak_ptr<const DeviceLock> requestLock;
     std::vector<std::shared_ptr<const DAQCollector>> results;
 
-    DeviceCoro run(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<DeviceBase>>, RunAwaiter<DAQFamily>::Orders orders)
+    DeviceCoro run(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<DeviceBase>>, RunAwaiter<DAQFamily>::Params params)
     {
         require(lock->holder() == "coro contracts", "moved request lost its holder name");
         requestLock = lock;
-        const auto frames = co_await RunAwaiter<DAQFamily>(lock, std::move(orders));
+        const auto frames = co_await RunAwaiter<DAQFamily>(lock, std::move(params));
         ++returns;
         success = !frames.empty();
         for (const auto &frame : frames) results.push_back(frame.result);
@@ -1448,10 +1448,10 @@ void coroutineContracts()
         RoutingDAQ card(consumed);
         require(card.open(ProbeParams{state}) && spinUntil([&] { return card.isOpen(); }), "coro fixture did not open");
         CoroContractAudit audit;
-        RunAwaiter<DAQFamily>::Orders orders;
-        if (mode != 2) orders.push_back({card, daqParams(1)});
+        RunAwaiter<DAQFamily>::Params params;
+        if (mode != 2) params.push_back({card, daqParams(1)});
         auto group = std::unique_ptr<DeviceCoro>(new DeviceCoro(
-            audit.run(std::make_unique<DeviceLock>("coro contracts"), {card}, std::move(orders))));
+            audit.run(std::make_unique<DeviceLock>("coro contracts"), {card}, std::move(params))));
         require(group->start(), "fixture coroutine failed to start");
         if (mode == 2)
         {
@@ -1521,17 +1521,17 @@ void rejectedRequestCleanup()
                 "rejected request fixture failed to open");
         const auto foreign = std::make_shared<DeviceLock>("other task");
         require(b.tryLock(foreign), "foreign owner could not occupy B");
-        Wait::Orders orders;
-        if (mode == 0) orders.push_back({b, daqParams(1)});
+        Wait::Params params;
+        if (mode == 0) params.push_back({b, daqParams(1)});
         else
         {
-            if (mode == 2) orders.push_back({b, daqParams(1)});
-            orders.push_back({a, daqParams(1)});
-            if (mode == 1) orders.push_back({b, daqParams(1)});
+            if (mode == 2) params.push_back({b, daqParams(1)});
+            params.push_back({a, daqParams(1)});
+            if (mode == 1) params.push_back({b, daqParams(1)});
         }
         RejectedRequestAudit audit;
         {
-            DeviceCoro group(audit.run<DAQFamily>(std::make_unique<DeviceLock>("rejected request"), {a}, std::move(orders)));
+            DeviceCoro group(audit.run<DAQFamily>(std::make_unique<DeviceLock>("rejected request"), {a}, std::move(params)));
             require(group.start(), "fixture coroutine failed to start");
             require(group.done() && audit.returns == 1 && !audit.success,
                     "request rejection did not return failure exactly once");
