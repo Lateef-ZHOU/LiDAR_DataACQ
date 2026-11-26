@@ -80,7 +80,7 @@ makeSelf 的实现必须只读取不可变配置，不访问 worker 正在写入
 
 2026-10-25 用户定：DeviceLock 以对象身份作为令牌，禁止对象复制、移动及赋值，允许共享其 shared_ptr 份额；ring 的局部回调副本用于同步恢复协程期间保活，不删除。CollectorLike 通过成员指针类型检查 feed 的声明来源，要求具体 Collector 沿用 Collector<Feed> 的入口，不以同名声明或重载绕过完成检查。型号仍实现 onFeed/settled；不新增完成状态、调用转发或验锁层。删除特殊成员不限制对象位于堆或栈，生产共享所有权与语言约束须分开表述。
 
-2026-10-25 用户定：DeviceLock 的 arm/ring 均在主线程调用，ring 同步执行回调，const 不提供线程安全。安装者负责依赖寿命或安全失效、同步重入和重复触发，不向撤单/析构路径抛异常；现有 AwaiterBase 通过弱引用观测 Cell，不能把这一实现保证推广到任意 std::function。RunAwaiter 析构须同时接住空 Collector 与未完成 Collector，统一通过现有族 stop 出示原锁撤单，不新增状态、锁、线程转发或第二条收尾路径。
+2026-11-27 用户定：DeviceLock 的 arm/ring 均在主线程调用。ring 先取走回调再同步执行，每次安装只消费一次。执行中的回调可以安装下一支，旧回调存活到本次调用返回。安装者负责捕获对象的寿命或安全失效，回调不得向撤单或析构路径抛异常。AwaiterBase 通过弱引用观测 Cell。RunAwaiter 析构对空 Collector 和未完成 Collector 均通过族 stop 出示原锁撤单。
 
 Device 的 open(params)、start、send、stop 是组合所有者使用的 C++ 机制入口，不注册为 Qt 槽或 QML 命令。官邸公开型号命令，族基公开 begin/stop；不增加逐方法转发层。
 

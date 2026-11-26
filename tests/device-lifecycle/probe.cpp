@@ -1818,8 +1818,8 @@ void lockHolderOwnership()
     require(qmlHolder() == QStringLiteral("free"), "unnamed lock release did not clear QML holder");
     b.close();
     QCoreApplication::sendPostedEvents(&b, QEvent::MetaCall);
-    require(!b.holder().has_value() && rings == 2
-                && held->holder() == "共享任务·风场",
+    require(rings == 1, "closing the second device repeated an already consumed callback");
+    require(!b.holder().has_value() && held->holder() == "共享任务·风场",
             "closing a device changed the surviving token's holder");
     held.reset();
     require(observed.expired(), "token survived its final owning share");
