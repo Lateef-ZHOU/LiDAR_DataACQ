@@ -101,16 +101,18 @@ int main(int argc, char **argv)
         std::shared_ptr<const Frame> retained;
         std::weak_ptr<const Frame> expired;
         {
-            WallClockHistory<std::shared_ptr<const Frame>,
-                [](const std::shared_ptr<const Frame> &profile) -> const RxTime & { return *profile; }> history(3);
+            WallClockHistory<WallClockElement<std::shared_ptr<const Frame>>> history(3);
             auto first = frameAt(at, 1);
             expired = first;
             const auto *data = first->data();
-            history.append(first);
+            history.append({at, first});
             require(history.back().get() == first.get() && history.back()->data() == data, "history copied profile payload");
             retained = history.back();
             first.reset();
-            for (int i = 2; i <= 5; ++i) history.append(frameAt(at + std::chrono::seconds(i), i));
+            for (int i = 2; i <= 5; ++i) {
+                const auto next = at + std::chrono::seconds(i);
+                history.append({next, frameAt(next, i)});
+            }
             require(history.size() == 3 && (*history.at(0))[0]->x() == 3
                 && (*history.at(2))[0]->x() == 5, "ring overwrite order wrong");
             require(retained->data() == data && (*retained)[0]->x() == 1, "overwriting slot modified retained frame");
