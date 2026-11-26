@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-26 风廓线帧共用墙钟基类（用户定）
+
+Windows/MSVC Release 使用本地依赖源码。Algorithm 4/4、ChartCore 4/4、FamilyCore 17/17、SimCardDevice 4/4、cdl5Device 4/4、主程序 8/8，以及风廓线和后端边界专项各 1/1，共 43/43 通过。覆盖四束反演、缺测和静风、非均匀高度插值、排队绘图的帧身份与历史覆盖后的释放。保存用例让测量与同步时刻相差 10 秒，核对文件名、JSON 时间和风层数值。主程序 qmllint 通过，8 秒离屏冒烟的标准错误与既有 215 字节字体提示基线逐字节一致。
+
+独立后端边界探针显式提供了 ChartCore 的数据头目录，使用单位缩放验证 100 m 起点。CDL5 离线流水线在默认临时目录创建失败后，将 TEMP/TMP 指向构建目录并重跑通过。
+
 ## 2026-11-26 集中生成完整会话目录名（用户定）
 
 FamilyCore `908140a` 的 `AcqSaver::sessionDir(deviceName, sessionTime)` 返回完整目录名。任务与四个型号的单卡测试直接使用返回值。Windows Release 测试共 43/43 通过，覆盖跨午夜、同毫秒双卡独立落盘和任务序列。CDL5 四槽模拟帧的两份回放 JSON 均与旧输出逐字节相同。主程序 qmllint、8 秒离屏冒烟和九图页装配通过。

@@ -45,7 +45,7 @@ int main(int argc, char **argv)
             beams[i] = {direction, std::move(speeds)};
         }
         const auto real = WindProfile::Calc<ProfileRange>(beams, at);
-        require(real && real->at == at && real->values().size() == 3, "real product lost type, shape or exact timestamp");
+        require(real && *real == at && real->values().size() == 3, "real product lost type, shape or exact timestamp");
         for (std::size_t i = 0; i < real->values().size(); ++i) {
             const auto &wind = real->values()[i];
             require(close((real->start() + i * real->step()), static_cast<double>(i) * 60 * std::sin(std::numbers::pi / 3)), "height grid changed");
@@ -102,7 +102,7 @@ int main(int argc, char **argv)
         std::weak_ptr<const Frame> expired;
         {
             WallClockHistory<std::shared_ptr<const Frame>,
-                [](const std::shared_ptr<const Frame> &profile) { return profile->at; }> history(3);
+                [](const std::shared_ptr<const Frame> &profile) -> const RxTime & { return *profile; }> history(3);
             auto first = frameAt(at, 1);
             expired = first;
             const auto *data = first->data();
@@ -115,7 +115,7 @@ int main(int argc, char **argv)
                 && (*history.at(2))[0]->x() == 5, "ring overwrite order wrong");
             require(retained->data() == data && (*retained)[0]->x() == 1, "overwriting slot modified retained frame");
         }
-        require(!expired.expired() && retained->at == at, "frame did not outlive history");
+        require(!expired.expired() && *retained == at, "frame did not outlive history");
         retained.reset();
         require(expired.expired(), "discarded frame still retained");
 
