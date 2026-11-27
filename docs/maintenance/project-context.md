@@ -72,7 +72,7 @@ Algorithm 的 ObjectPolicy.h 提供 DISABLE_COPY、DISABLE_MOVE、DISABLE_COPY_M
 
 一个协程内任一参与设备被外部促停，会沿现有锁/完成链结束整个协程。末端官邸经 GMBDevice / DAQDevice、FamilyDevice 继承 Device 与纯 C++ 的 GMBFamily / DAQFamily；Device 继承 Handle 和 DeviceBase，唯一 QObject 来自 Handle。onStream/onConsume 是虚函数；族对象不另持 Core，也没有 DAQ 处理线程。
 
-官邸 paramsFor 生成不可变请求，FamilyDevice::begin 交 Device::start 按参数构造 Collector，重试同样构造新实例。Collector 的模板入口禁止引用类型 Params，按值持有 const parameters。begin/stop 只在主线程调用。
+官邸 paramsFor 签发含只读型号预参的请求。协程通过族基类逐束填写 DAQ 实参，FamilyDevice::begin 核对型号并交 Device::start 按本次快照构造 Collector，重试用同一快照构造新实例。Collector 的模板入口禁止引用类型 Params，按值持有 const parameters。begin/stop 只在主线程调用。
 
 DAQ 型号在 assemble 中凑帧并解析为通道元组，DAQChannel<Spec> 构造时在收包线程计算径向风/CNR；主线程消费时发信号、提交独立线程保存、维护四束环并反演风廓线。
 

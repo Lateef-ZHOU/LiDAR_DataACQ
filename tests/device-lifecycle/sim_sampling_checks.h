@@ -156,7 +156,7 @@ inline void mainThreadSampling()
 inline void samplingShutdownAndStaleFrame()
 {
     QSemaphore entered, release, completed;
-    auto active = std::make_shared<SimCardCollector>(daqParams(1));
+    auto active = std::make_shared<SimCardCollector>(DAQSnapshot{1, {}});
     std::atomic<std::shared_ptr<SimCardCollector>> receiving(active);
     std::atomic<bool> accepted = false;
     int queries = 0;
