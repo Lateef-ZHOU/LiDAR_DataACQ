@@ -2,13 +2,13 @@
 
 ## 已完成
 
-- promise 逐台查重并试锁。重复或拒锁时立即归还已通过试锁的前缀，`start()` 返回 `false`。批量采集的输入 `Params` 只含本轮参数，等待器通过 `const DeviceList&` 借用持锁名单，按族和顺序匹配设备。三个任务共用此入口，`co_await` 返回的 `Orders` 在编译期无法作为下一轮的输入。
+- promise 逐台查重并试锁。重复或拒锁时立即归还已通过试锁的前缀，`accepted()` 返回 `false`。批量采集的输入 `Params` 只含本轮参数，等待器通过 `const DeviceList&` 借用持锁名单，按族和顺序匹配设备。三个任务共用此入口，`co_await` 返回的 `Orders` 在编译期无法作为下一轮的输入。
 
 - 设备锁的取消回调每次安装只响一次。`ring()` 在主线程取走回调再同步执行，回调内安装的下一支铃留给下一次响铃。
 
 - 三个任务的全功能页和仿真页共用 `runChanged(TaskRunState)` 的进度快照。定位、采集同步上报已知进度；结束刷新在出队时发布当前任务状态。
 
-- 任务与单卡测试先由 promise 试锁，再经 `DeviceCoro::start()` 首次执行业务。试锁失败时启动入口清槽并记录原因，整组零下单。
+- 任务与单卡测试由 promise 试锁，业务首句通过 `co_await DeviceCoro::Current{}` 读取本帧令牌和名单。获锁即同步提交，拒锁时留在入口，调用方清槽并记录原因，整组零下单。
 
 - 风廓线帧仅以距离映射为模板参数。风羽与仿真场景入环时把测量时刻和原帧份额存为墙钟元素；历史按元素时刻排序和抽取。反演和仿真填完逐层风矢量后发布只读共享指针。保存仍由调用方传入同步帧时间，原帧的测量时刻可与文件时间不同。
 - FamilyCore 的采集帧和风廓线文件使用 `JsonDocument<2>` 保存 `frame` 和 `channels`。文档继承根 `JsonObject<2>`，构造时只接收成员。`AcqSaver` 创建会话目录并将最终路径传给 `save(path)`。文件流在 `save` 内部打开、写入并关闭。节点写出失败时逐层返回 `false`，停止写入后续字段和数组元素。`save` 确认文件关闭且流状态正常后返回 `true`，失败返回 `false`，中断时文件可只含部分 JSON。`JsonObject<N>` 按值持有 `JsonMember` 数组。`JsonMember` 是值对象，字段名按值复制，多态节点以只读份额共享。空指针省略该字段，显式 `JsonNull` 写为 `null`。`saveWind` 和 `saveProfile` 分别显式接收 WindChannel 和 ProfileChannel。型号元组按原顺序展开为通道引用，另传帧时间、设备名和采集参数。两种 JSON 均写入 `frame.card`。径向风与 CNR 由 `AcqSaver::JsonNumber` 共享原始定长数组写出，谱行、坐标和风层直接从本帧遍历。
