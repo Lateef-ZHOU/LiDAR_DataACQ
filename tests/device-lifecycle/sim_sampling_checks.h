@@ -156,7 +156,9 @@ inline void mainThreadSampling()
 inline void samplingShutdownAndStaleFrame()
 {
     QSemaphore entered, release, completed;
-    auto active = std::make_shared<SimCardCollector>(DAQSnapshot{1, {}});
+    struct Key : DAQParamsKey { Key() {} };
+    const SimCardCollector prototype(Key{}, 1);
+    auto active = prototype.makeSelf();
     std::atomic<std::shared_ptr<SimCardCollector>> receiving(active);
     std::atomic<bool> accepted = false;
     int queries = 0;
@@ -180,7 +182,7 @@ inline void samplingShutdownAndStaleFrame()
     require(spinUntil([&] { return entered.available() > 0; }), "worker did not reach delivery barrier");
     // 旧结果已经算好但尚未喂斗，主线程取消并开始新一轮；旧结果随后必须被新斗拒绝。
     require(handle->send(active->buildStop().front()), "in-flight cancel failed");
-    auto retry = std::make_shared<SimCardCollector>(active->parameters); receiving.store(retry);
+    auto retry = active->makeSelf(); receiving.store(retry);
     require(handle->send(retry->buildStart().front()), "in-flight retry failed");
     std::jthread unblock([&] { QThread::msleep(60); release.release(); });
     QElapsedTimer elapsed; elapsed.start();

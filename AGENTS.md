@@ -41,8 +41,8 @@
 - 分层：Handle（传输与协议，HandleCore）→ Device（锁、运行槽、看门狗，DeviceCore）→ 设备族 GMB/DAQ（FamilyCore）→ 具体官邸（各设备仓库）；任务以协程编排。UICore 管公共界面，ChartCore 管绘图。Algorithm 仅提供通用矩阵、旋转、拟合、数组、墙钟历史与对象约束；LidarForward 归 SimCardDevice。
 - `Lidar::FamilyModels` 是 FamilyCore 内 `models/` 的轻量入口，只传递 Algorithm；完整 `Lidar::FamilyCore` 入口再引入 DeviceCore、Qt Core 和 OpenMP。两个入口须固定同一版本。
 - 唯一 QObject 来自 Handle；Device 继承具体 Handle 与纯 C++ DeviceBase，直接实现 `onData`。官邸 QML 页通过 attached 属性唯一创建并拥有 final 后端。
-- 云台族：末端官邸直接继承 `GMBDevice<HandleT, CollectorT>`，官邸 `paramsFor` 按束校验目标、停稳和两轴速度，返回具体型号参数的族基份额；接单时核对型号并保存快照。收集器归官邸，族层只保留公共到位/驻留判据。
-- 采集卡族：收包线程同步借用 `std::span<const unsigned char>` 进料，跨包留存由官邸 Collector 的自有缓冲负责。功率谱、径向风和 CNR 通过只读共享份额交付。
+- 云台族：官邸 paramsFor 按束校验目标、驻留和速度，签发持有只读运动预参的型号 Collector 原型。接单验型号，驻留与到位判据由族层共用。
+- 采集卡族：协程逐束填写原型时参，Device 下单时 makeSelf，重试从当前尝试取快照。分包采集卡在首个有效包到达后分配整帧缓冲，收齐后向绘图、保存和任务交付只读份额。
 - 连接阶段统一为 `ResourcePhase`：主动 close 在所属线程促断前同步发 `AboutToRelease`；`Acquired`/`Released` 只用于回读事实。
 - 末端析构首句执行私有 `PreDestruction`：先停访问源并等待，再清本层状态，最后接续父层。
 - 一次采集 = 一只 Collector；运行槽单槽 CAS 决定交付权。普通取消保留已完成帧；退出只保证生命周期安全，不排空保存。

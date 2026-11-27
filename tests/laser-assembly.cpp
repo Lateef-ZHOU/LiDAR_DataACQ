@@ -111,8 +111,8 @@ int main(int argc, char **argv)
         for (int g = 0; g < gimbals.count(); ++g)
             if (turns.at(g) != gimbals.at(g)) return 11;
     }
-    const auto request = std::dynamic_pointer_cast<DAQModelParameters<Cdl5Collector>>(cdl5->paramsFor(1));
-    if (!dynamic_cast<DAQFamily *>(cdl5) || !request || Cdl5Collector(request->snapshot()).settled()) return 12;
+    const auto request = std::dynamic_pointer_cast<Cdl5Collector>(cdl5->paramsFor(1));
+    if (!dynamic_cast<DAQFamily *>(cdl5) || !request || request->makeSelf()->settled()) return 12;
     for (int channel = 0; channel < 3; ++channel) {
         auto *radial = cdlPage->findChild<QObject *>(QString("radialADC%1").arg(channel));
         auto *barbs = cdlPage->findChild<WindBarbChart *>(QString("barbsADC%1").arg(channel));

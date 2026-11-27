@@ -229,10 +229,12 @@ private:
 
 // 探针请求：只带本次的停机命令表。
 struct ProbeRequest { std::vector<std::vector<unsigned char>> stopCommands; };
-class ProbeCollector final : public Collector<QByteArray, ProbeRequest>
+class ProbeCollector final : public Collector<QByteArray>
 {
 public:
-    explicit ProbeCollector(const ProbeRequest &request = {}) : Collector(request) {}
+    ProbeCollector(const ProbeRequest &request = {}) : parameters(request) {}
+    const ProbeRequest parameters;
+    std::shared_ptr<ProbeCollector> makeSelf() const { return std::make_shared<ProbeCollector>(parameters); }
     bool settled() const override { return false; }
     std::vector<std::vector<unsigned char>> buildStart() const override { return {}; }
     std::vector<std::vector<unsigned char>> buildStop() const override { return parameters.stopCommands; }
@@ -308,7 +310,7 @@ public:
     std::vector<std::vector<unsigned char>> stopCommands() const override { return SimGimbalVocab::stopOf(); }
 private:
 public:
-    std::shared_ptr<GMBParameters> paramsFor(const PanTiltModel &target, std::chrono::milliseconds hold,
+    std::shared_ptr<GMBCollector> paramsFor(const PanTiltModel &target, std::chrono::milliseconds hold,
         const double panSpeed, const double tiltSpeed) const override { return this->parametersForModel(target, hold, panSpeed, tiltSpeed); }
 private:
 };
@@ -669,7 +671,14 @@ class RoutingCollector final : public DAQCollector
 {
 public:
     [[nodiscard]] bool settled() const override { return frame_.has_value(); }
-    explicit RoutingCollector(const DAQSnapshot &parameters) : DAQCollector(parameters) {}
+    RoutingCollector(const DAQParamsKey &, int seconds, Runtime timing = {})
+        : DAQCollector(std::move(timing)), accumSec(seconds) {}
+    const int accumSec;
+    [[nodiscard]] std::shared_ptr<RoutingCollector> makeSelf() const
+    {
+        return std::make_shared<RoutingCollector>(static_cast<const DAQParamsKey &>(*this), accumSec, runtime);
+    }
+
     const QByteArray &constFrame() const { return *frame_; }
     std::vector<std::vector<unsigned char>> buildStart() const override { return {{'s', 't', 'a', 'r', 't'}}; }
     std::vector<std::vector<unsigned char>> buildStop() const override { return {{'s', 't', 'o', 'p'}}; }
@@ -686,10 +695,10 @@ Q_DECLARE_METATYPE(std::shared_ptr<const RoutingCollector>)
 
 // 机制专项不经型号造参数：自行派生通行证（通行证只防误用，不防刻意派生）。
 struct TestDaqKey : DAQParamsKey { TestDaqKey() {} };
-std::shared_ptr<DAQModelParameters<RoutingCollector>> daqParams(const int accumSec = 0, std::optional<WorldModel> pose = std::nullopt,
+std::shared_ptr<RoutingCollector> daqParams(const int accumSec = 0, std::optional<WorldModel> pose = std::nullopt,
                         std::optional<std::filesystem::path> saveRoot = std::nullopt, std::string sessionDir = {}, const bool sync = false)
 {
-    auto request = std::make_shared<DAQModelParameters<RoutingCollector>>(TestDaqKey{}, accumSec);
+    auto request = std::make_shared<RoutingCollector>(TestDaqKey{}, accumSec);
     request->runtime = {std::move(pose), std::move(saveRoot), std::move(sessionDir), sync};
     return request;
 }
@@ -697,7 +706,7 @@ std::shared_ptr<DAQModelParameters<RoutingCollector>> daqParams(const int accumS
 // 接入约束检查实际声明来源：正常继承及 using 均可，同名隐藏和追加重载不可；且必须能由本族参数构造。
 struct InheritedFeed : DAQCollector
 {
-    explicit InheritedFeed(const DAQSnapshot &);
+    std::shared_ptr<InheritedFeed> makeSelf() const;
     std::vector<std::vector<unsigned char>> buildStart() const override;
     int timeoutMs() const override;
     bool settled() const override;
@@ -706,29 +715,32 @@ private:
 };
 struct UsingFeed : InheritedFeed
 {
+    std::shared_ptr<UsingFeed> makeSelf() const;
     using InheritedFeed::InheritedFeed;
     using InheritedFeed::feed;
 };
 struct HiddenFeed : InheritedFeed
 {
+    std::shared_ptr<HiddenFeed> makeSelf() const;
     using InheritedFeed::InheritedFeed;
     bool feed(const Feed &, RxTime);
 };
 struct OverloadedFeed : InheritedFeed
 {
+    std::shared_ptr<OverloadedFeed> makeSelf() const;
     using InheritedFeed::InheritedFeed;
     using InheritedFeed::feed;
     bool feed(Feed &&, RxTime);
 };
-struct MissingConstructor : InheritedFeed
+struct MissingTypedClone : InheritedFeed
 {
-    MissingConstructor();
+    MissingTypedClone();
 };
 static_assert(DAQCollectorLike<InheritedFeed>);
 static_assert(CollectorLike<UsingFeed>);
 static_assert(!CollectorLike<HiddenFeed> && !CollectorLike<OverloadedFeed>);
 static_assert(!CollectorLike<int>);
-static_assert(!DAQCollectorLike<DAQCollector> && !DAQCollectorLike<MissingConstructor>);
+static_assert(!DAQCollectorLike<DAQCollector> && !DAQCollectorLike<MissingTypedClone>);
 static_assert(DAQCollectorLike<RoutingCollector>);
 static_assert(DAQCollectorLike<HfnlCollector> && DAQCollectorLike<SimCardCollector>);
 static_assert(DAQCollectorLike<LidarQ450x200Collector> && DAQCollectorLike<LidarQ640x128Collector>);
@@ -757,7 +769,7 @@ public:
         : DAQDevice({}, {}, nullptr), audit_(std::move(audit)) {}
     ~RoutingDAQ() override { PreDestruction(); }
     // 测试型号约定：累积时间为负即参数不合本型号，paramsFor 拒绝。
-    std::shared_ptr<DAQParameters> paramsFor(int accumSec) const override
+    std::shared_ptr<DAQCollector> paramsFor(int accumSec) const override
     {
         if (accumSec < 0) return {};
         return this->parametersForModel(accumSec);
@@ -798,10 +810,12 @@ struct TimedRequest
 TimedRequest timed(const int timeoutMs, TimedRequest request) { request.timeoutMs = timeoutMs; return request; }
 
 // 每口即一整帧；闸门在收包线程进料处阻塞，供专项卡住某次尝试。
-class TimedCollector final : public Collector<QByteArray, TimedRequest>
+class TimedCollector final : public Collector<QByteArray>
 {
 public:
-    explicit TimedCollector(const TimedRequest &request) : Collector(request) {}
+    TimedCollector(const TimedRequest &request) : parameters(request) {}
+    TimedRequest parameters;
+    std::shared_ptr<TimedCollector> makeSelf() const { return std::make_shared<TimedCollector>(parameters); }
     bool settled() const override { return frame_.has_value(); }
     const QByteArray &constFrame() const { return *frame_; }
     std::vector<std::vector<unsigned char>> buildStart() const override { return {{'s', 't', 'a', 'r', 't'}}; }
@@ -942,9 +956,9 @@ void acquisitionStartAndSaveSnapshot()
             acquire(state->afterData);
             require(spinUntil([&] { return audit->snapshot().size() == count + 1; }), "test frame not consumed");
             const auto frame = audit->snapshot().back();
-            require(frame->parameters.accumSec == expectedAccumulation && frame->parameters.runtime.sessionDir == expectedSession
-                    && frame->parameters.runtime.saveRoot.has_value() == save
-                    && (!save || *frame->parameters.runtime.saveRoot == expectedDirectory),
+            require(frame->accumSec == expectedAccumulation && frame->runtime.sessionDir == expectedSession
+                    && frame->runtime.saveRoot.has_value() == save
+                    && (!save || *frame->runtime.saveRoot == expectedDirectory),
                     "test loop did not retain clicked accumulation and save snapshot");
         }
         card.cancelTest();
@@ -1014,26 +1028,28 @@ void collectorParameterContracts()
 {
     // 型号公开构造按请求参数造出完整、可写、带上下文的新斗；看门狗以同一参数另造独立的重试斗。
     const auto checkConstruction = []<typename C>() {
-        const auto request = daqParams(3, WorldModel(10, 20), std::filesystem::path("."), "request-context", true);
-        const auto &context = request->runtime;
-        const auto frame = std::make_shared<C>(request->snapshot());
+        auto prototype = std::make_shared<C>(TestDaqKey{}, 3);
+        prototype->runtime = {WorldModel(10, 20), std::filesystem::path("."), "request-context", true};
+        const auto context = prototype->runtime;
+        const auto frame = prototype->makeSelf();
+        prototype->runtime = {};
         require(frame && !frame->settled(), "request parameters did not construct a fresh collector");
-        const auto &received = frame->parameters.runtime;
+        const auto &received = frame->runtime;
         require(received.pose && received.pose->azimuth() == 10 && received.pose->elevation() == 20
                 && received.saveRoot == context.saveRoot && received.sessionDir == context.sessionDir && received.sync,
                 "collector construction lost acquisition context");
-        const auto runtime = std::make_shared<C>(frame->parameters);
+        const auto runtime = frame->makeSelf();
         require(runtime && runtime.get() != frame.get() && !runtime->settled()
-                && runtime->parameters.runtime.sessionDir == context.sessionDir,
+                && runtime->runtime.sessionDir == context.sessionDir,
                 "request parameters did not construct an independent retry collector");
     };
     checkConstruction.template operator()<HfnlCollector>();
     checkConstruction.template operator()<LidarQ450x200Collector>();
     checkConstruction.template operator()<LidarQ640x128Collector>();
     checkConstruction.template operator()<SimCardCollector>();
-    // 族入口接收参数基类；接单时检查具体型号，随后按当次快照造斗。
-    static_assert(requires(DAQFamily &d, const DAQParameters &p) { d.begin(p, DoneFn<DAQCollector>{}, {}); });
-    static_assert(requires(GMBFamily &g, const GMBParameters &p) { g.begin(p, DoneFn<GMBCollector>{}, {}); });
+    // 族入口接收 Collector 原型；接单时检查型号并创建本次尝试。
+    static_assert(requires(DAQFamily &d, const DAQCollector &p) { d.begin(p, DoneFn<DAQCollector>{}, {}); });
+    static_assert(requires(GMBFamily &g, const GMBCollector &p) { g.begin(p, DoneFn<GMBCollector>{}, {}); });
 }
 
 // 在线替换只由准入权限决定；未完成的旧请求不交付，定时策略完全取新请求。
@@ -1058,14 +1074,22 @@ void onlineReplacement()
     require(core.start(requestFor(200), [&](auto) { ++oldDone; }, lock), "first request failed");
     require(!core.start(TimedRequest{}, [](auto) {}, other) && failure.contains(QStringLiteral("占用")), "foreign lock bypassed admission");
     require(state->starts == 1, "rejected replacement sent commands");
-    require(core.start(requestFor(1000), [&](auto) { ++nextDone; }, lock), "same lock replacement rejected");
+    TimedCollector prototype(requestFor(1000));
+    prototype.parameters.sessionDir = "submitted";
+    require(core.start(prototype, [&](std::shared_ptr<const TimedCollector> completed) {
+        require(completed && completed.get() != &prototype && completed->parameters.sessionDir == "submitted",
+                "watchdog used a later prototype or delivered the prototype itself");
+        ++nextDone;
+    }, lock), "same lock replacement rejected");
+    prototype.parameters.sessionDir = "next-beam";
     QElapsedTimer elapsed; elapsed.start();
     while (elapsed.elapsed() < 350) { QCoreApplication::processEvents(); QThread::msleep(1); }
     require(state->starts == 2 && oldDone == 0, "old timed request survived replacement");
     require(spinUntil([&] { return state->starts >= 3; }), "new timeout did not retry");
     state->allowData.release(); acquire(state->afterData);
     require(spinUntil([&] { return nextDone == 1 && audit->snapshot().size() == 1; }), "replacement result not delivered");
-    require(oldDone == 0, "superseded request was delivered");
+    require(oldDone == 0 && !prototype.settled() && prototype.parameters.sessionDir == "next-beam",
+            "superseded request delivered or worker fed the prototype");
     core.releaseLock(lock);
     for (const bool sendSucceeds : {true, false})
     {
@@ -1203,7 +1227,7 @@ void partialGroupCompletion(int mode)
     require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.isOpen() && b.isOpen(); }), "pair open failed");
     GroupAudit audit;
     std::unique_ptr<DeviceCoro> group(new DeviceCoro(audit.run(std::make_unique<DeviceLock>("pair"), {a, b},
-        {{a, daqParams(1, std::nullopt, std::nullopt, "A")}, {b, daqParams(1, std::nullopt, std::nullopt, "B")}})));
+        {{a, {daqParams(1, std::nullopt, std::nullopt, "A")}}, {b, {daqParams(1, std::nullopt, std::nullopt, "B")}}})));
     require(!group->done(), "pair finished before its first frame");
     sa->allowData.release(); acquire(sa->afterData); // A 已完成但消息未送达。
     if (mode == 0) { sb->allowData.release(); acquire(sb->afterData); }
@@ -1246,7 +1270,7 @@ constexpr bool fixedAwaiterIdentity = !std::is_copy_constructible_v<T> && !std::
     && !std::is_copy_assignable_v<T> && !std::is_move_assignable_v<T>;
 static_assert(fixedAwaiterIdentity<RunAwaiter<DAQFamily>>);
 static_assert(fixedAwaiterIdentity<RunAwaiter<GMBFamily>>);
-static_assert(!std::is_constructible_v<RunAwaiter<GMBFamily>, std::shared_ptr<DeviceLock>, DAQFamily &, std::shared_ptr<GMBParameters>>);
+static_assert(!std::is_constructible_v<RunAwaiter<GMBFamily>, std::shared_ptr<DeviceLock>, DAQFamily &, std::shared_ptr<GMBCollector>>);
 static_assert(!std::is_constructible_v<RunAwaiter<DAQFamily>, std::shared_ptr<DeviceLock>,
                                        RunAwaiter<GMBFamily>::Requests>);
 
@@ -1315,12 +1339,12 @@ struct SingleAwaiterAudit
     bool success = false;
     std::weak_ptr<const DeviceLock> requestLock;
 
-    DeviceCoro run(std::shared_ptr<DeviceLock> lock, DeviceCoro::DeviceList, DAQFamily &card, std::shared_ptr<DAQParameters> request)
+    DeviceCoro run(std::shared_ptr<DeviceLock> lock, DeviceCoro::DeviceList, DAQFamily &card, std::shared_ptr<DAQCollector> request)
     {
         if (!lock) co_return;
         require(lock != nullptr, "single handoff lock missing");
         requestLock = lock;
-        const auto frames = co_await RunAwaiter<DAQFamily>(lock, card, std::move(request));
+        const auto frames = co_await RunAwaiter<DAQFamily>(lock, Request<DAQFamily, 1>{card, {std::move(request)}});
         ++returns;
         success = !frames.empty();
         if (success)
@@ -1375,7 +1399,7 @@ void awaiterHandoffs()
     bool submittedA = false;
     QObject::connect(&a, &RoutingDAQ::submitted, &a, [&](auto) { submittedA = true; });
     CoroContractAudit audit;
-    DeviceCoro group(audit.run(std::make_unique<DeviceLock>("coro contracts"), {a, b}, {{a, daqParams()}, {b, daqParams()}}));
+    DeviceCoro group(audit.run(std::make_unique<DeviceLock>("coro contracts"), {a, b}, {{a, {daqParams()}}, {b, {daqParams()}}}));
     require(!group.done(), "batch finished before its first frame");
     sa->allowData.release(); acquire(sa->afterData);
     require(spinUntil([&] { return submittedA; }), "first completion was not delivered");
@@ -1398,7 +1422,7 @@ void requestResubmission()
         const auto request = daqParams(1);
         CoroContractAudit audit;
         auto group = std::unique_ptr<DeviceCoro>(new DeviceCoro(audit.run(
-            std::make_unique<DeviceLock>("coro contracts"), {card}, {{card, request}})));
+            std::make_unique<DeviceLock>("coro contracts"), {card}, {{card, {request}}})));
         require(!group->done() && state->starts == 1, "reuse request did not suspend");
         const auto token = audit.requestLock.lock();
         group.reset();
@@ -1420,7 +1444,7 @@ void requestResubmission()
                 "reuse pair open failed");
         CoroContractAudit audit;
         auto group = std::unique_ptr<DeviceCoro>(new DeviceCoro(audit.run(
-            std::make_unique<DeviceLock>("coro contracts"), {a, b}, {{a, daqParams()}, {b, daqParams()}})));
+            std::make_unique<DeviceLock>("coro contracts"), {a, b}, {{a, {daqParams()}}, {b, {daqParams()}}})));
         sb->allowData.release(); acquire(sb->afterData);
         QCoreApplication::sendPostedEvents(&b, QEvent::MetaCall);
         require(!group->done() && audit.returns == 0 && a.holder().has_value() && b.holder().has_value() && ca->snapshot().empty(),
@@ -1446,7 +1470,7 @@ void requestResubmission()
     require(b.tryLock(foreign), "foreign owner could not occupy B");
     CoroContractAudit audit;
     DeviceCoro rejected(audit.run(std::make_unique<DeviceLock>("coro contracts"), {a},
-                                  {{a, daqParams()}, {b, nullptr}}));
+                                  {{a, {daqParams()}}, {b, {nullptr}}}));
     require(rejected.done() && audit.returns == 1 && !audit.success && sa->starts == 0 && sa->stops == 0
                 && sb->starts == 0 && !a.holder().has_value() && b.holder() == foreign->holder(),
             "a null parameter touched a device");
@@ -1467,7 +1491,7 @@ void coroutineContracts()
         require(card.open(ProbeParams{state}) && spinUntil([&] { return card.isOpen(); }), "coro fixture did not open");
         CoroContractAudit audit;
         RunAwaiter<DAQFamily>::Requests requests;
-        if (mode != 2) requests.emplace_back(card, daqParams(1));
+        if (mode != 2) requests.push_back({card, {daqParams(1)}});
         auto group = std::unique_ptr<DeviceCoro>(new DeviceCoro(
             audit.run(std::make_unique<DeviceLock>("coro contracts"), {card}, std::move(requests))));
         if (mode == 2)
@@ -1512,7 +1536,7 @@ void coroutineContracts()
     require(b.tryLock(owner), "partial-lock fixture did not reserve B");
     CoroContractAudit audit;
     {
-        DeviceCoro rejected(audit.run(std::make_unique<DeviceLock>("coro contracts"), {a, b}, {{a, daqParams()}, {b, daqParams()}}));
+        DeviceCoro rejected(audit.run(std::make_unique<DeviceLock>("coro contracts"), {a, b}, {{a, {daqParams()}}, {b, {daqParams()}}}));
         require(rejected.done() && audit.requestLock.expired() && audit.returns == 0 && !a.holder().has_value()
                     && b.holder().has_value() && b.holder() == owner->holder() && sa->starts == 0 && sb->starts == 0,
                 "moved request failed to roll back only its own partial locks");
@@ -1537,9 +1561,9 @@ void rejectedRequestCleanup()
                 "rejected request fixture failed to open");
         const auto foreign = std::make_shared<DeviceLock>("other task");
         Wait::Requests requests;
-        if (mode == 1) requests.emplace_back(a, daqParams(1));
-        requests.emplace_back(b, daqParams(1));
-        if (mode == 2) requests.emplace_back(a, daqParams(1));
+        if (mode == 1) requests.push_back({a, {daqParams(1)}});
+        requests.push_back({b, {daqParams(1)}});
+        if (mode == 2) requests.push_back({a, {daqParams(1)}});
         DeviceCoro::DeviceList lockDevices;
         for (const auto &request : requests) lockDevices.emplace_back(request.device.deviceView());
         RejectedRequestAudit audit;
@@ -1584,7 +1608,7 @@ void rejectedRequestCleanup()
     }, owner), "foreign lock fixture failed to start");
     RejectedRequestAudit foreignAudit;
     {
-        DeviceCoro rejected(foreignAudit.run<DAQFamily>(std::make_unique<DeviceLock>("other owner"), {b}, {{a, daqParams()}}));
+        DeviceCoro rejected(foreignAudit.run<DAQFamily>(std::make_unique<DeviceLock>("other owner"), {b}, {{a, {daqParams()}}}));
         require(rejected.done() && foreignAudit.returns == 1 && !foreignAudit.success,
                 "foreign lock request failed to return rejection");
     }
@@ -2072,8 +2096,8 @@ void acquisitionTaskContext()
     receive->allowData.release(); acquire(receive->afterData);
     require(spinUntil([&] { return !progress.latest.running() && audit->snapshot().size() == 1; }), "task stop lost completed frame");
     const auto frame = audit->snapshot().front();
-    require(frame->parameters.runtime.pose && frame->parameters.runtime.saveRoot && !frame->parameters.runtime.sync
-            && sessionStart && frame->parameters.runtime.sessionDir == AcqSaver::sessionDir("RoutingCard", *sessionStart),
+    require(frame->runtime.pose && frame->runtime.saveRoot && !frame->runtime.sync
+            && sessionStart && frame->runtime.sessionDir == AcqSaver::sessionDir("RoutingCard", *sessionStart),
             "TaskBase did not snapshot consume context before acquisition");
 }
 
@@ -2157,12 +2181,12 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
         require(ab->snapshot().size() == i && acquired.size() == i + 1 && latest.running(),
                 "task advanced before all cards completed");
         const auto frameA = aa->snapshot().back();
-        require(frameA->parameters.runtime.pose && frameA->parameters.runtime.saveRoot
-                && frameA->parameters.runtime.sync == syncs[i] && frameA->parameters.accumSec == 7
-                && QDir(*frameA->parameters.runtime.saveRoot).absolutePath() == originalFolder, "A lost launch snapshot context");
-        require(std::ranges::max(PanTiltModel::axisDistances(gimbal.gimbalOf(*frameA->parameters.runtime.pose),
+        require(frameA->runtime.pose && frameA->runtime.saveRoot
+                && frameA->runtime.sync == syncs[i] && frameA->accumSec == 7
+                && QDir(*frameA->runtime.saveRoot).absolutePath() == originalFolder, "A lost launch snapshot context");
+        require(std::ranges::max(PanTiltModel::axisDistances(gimbal.gimbalOf(*frameA->runtime.pose),
                                       PanTiltModel(expected[i], 0))) < 0.1, "wrong beam pose in consumed frame");
-        const auto &sessionA = frameA->parameters.runtime.sessionDir;
+        const auto &sessionA = frameA->runtime.sessionDir;
         require(sessionA.starts_with("A_"), "A session did not retain its device tag");
         const auto currentSession = sessionA.substr(2);
         if (i != 0 && syncs[i - 1])
@@ -2180,7 +2204,7 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
         }), "task did not advance after whole group completed");
         nextSessionMax = std::format("{:%Y%m%d_%H%M%S}", localSecond(std::chrono::system_clock::now()));
         const auto frameB = ab->snapshot().back();
-        require(frameB->parameters.runtime.sync == syncs[i] && frameB->parameters.runtime.sessionDir == "B_" + session,
+        require(frameB->runtime.sync == syncs[i] && frameB->runtime.sessionDir == "B_" + session,
                 "cards disagree about sync or session");
     }
     if (std::is_same_v<Task, FixedTask>)
@@ -2212,10 +2236,10 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
         task.stop();
     require(spinUntil([&] { return !latest.running() && aa->snapshot().size() == completed + 1; }),
             "cancel/failure lost completed A");
-    require(aa->snapshot().back()->parameters.accumSec == 11 && aa->snapshot().back()->parameters.runtime.saveRoot
-            && QDir(*aa->snapshot().back()->parameters.runtime.saveRoot).absolutePath() == folder.toLocalFile(),
+    require(aa->snapshot().back()->accumSec == 11 && aa->snapshot().back()->runtime.saveRoot
+            && QDir(*aa->snapshot().back()->runtime.saveRoot).absolutePath() == folder.toLocalFile(),
             "restart did not adopt the new accumulation and folder snapshot");
-    require(!aa->snapshot().back()->parameters.runtime.sync && ab->snapshot().size() == completed,
+    require(!aa->snapshot().back()->runtime.sync && ab->snapshot().size() == completed,
             "restart initial beam synced or unfinished B was consumed");
     require(a.holder() == std::nullopt && b.holder() == std::nullopt && gimbal.holder() == std::nullopt, "failure left device locks held");
     qInfo("PASS: task type %s, %zu beams, sync/session boundaries, lock rejection, cancel and restart",
@@ -2227,8 +2251,8 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
 std::shared_ptr<McztCollector> mcztCollector(const McztDevice &model, const PanTiltModel &target, const std::chrono::milliseconds hold,
                                              const double panSpeed, const double tiltSpeed)
 {
-    const auto p = std::dynamic_pointer_cast<GMBModelParameters<McztCollector>>(model.paramsFor(target, hold, panSpeed, tiltSpeed));
-    return p ? std::make_shared<McztCollector>(*p) : nullptr;
+    const auto p = std::dynamic_pointer_cast<McztCollector>(model.paramsFor(target, hold, panSpeed, tiltSpeed));
+    return p;
 }
 class SnapshotGimbal final : public GMBDevice<ProbeHandle, McztCollector>
 {
@@ -2254,7 +2278,7 @@ private:
     mutable McztDevice builder_{nullptr};
 public:
     // 协程发令前对每束预验一次：在此记录真实成帧，检验启动快照逐束一致。
-    std::shared_ptr<GMBParameters> paramsFor(const PanTiltModel &target, std::chrono::milliseconds hold,
+    std::shared_ptr<GMBCollector> paramsFor(const PanTiltModel &target, std::chrono::milliseconds hold,
         const double panSpeed, const double tiltSpeed) const override
     {
         if (const auto result = mcztCollector(builder_, target, hold, panSpeed, tiltSpeed))
@@ -2290,7 +2314,7 @@ void mcztParameterSnapshot()
     require(original && hasSpeedCodes(original->buildStart().front(), 123, 13), "speed quantization differs");
     const auto changed = mcztCollector(gimbal, target, hold, -100.0, 100.0);
     require(changed && hasSpeedCodes(changed->buildStart().front(), 1, 20), "speed bounds not applied before encoding");
-    const auto retry = std::make_shared<McztCollector>(original->parameters);
+    const auto retry = original->makeSelf();
     require(retry->buildStart() == original->buildStart() && hasSpeedCodes(retry->buildStart().front(), 123, 13),
             "retry rebuilt commands from later settings");
 

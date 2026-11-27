@@ -2,6 +2,10 @@
 
 带日期裁定见[技术说明](project-context.md)。删除的旧条目原文见[归档](../archive/working-agreements-2026-11-19.md)。
 
+## 2026-11-27：原型与本次尝试（用户定）
+
+Collector 仅以进料类型为模板参数。型号子类持只读预参，协程可更新族原型的时参。CollectorLike 要求沿用基类 feed，且 const 实例的 makeSelf 返回同型号的可写新实例。makeSelf 只读配置，避免与收包线程争用收集区。
+
 ## 2026-11-20：冻结库简化管理
 
 HandleCore 和 DeviceCore 为冻结库：修改须用户显式确认。原冻结机制（检查器、钩子、状态文件）已删除。
