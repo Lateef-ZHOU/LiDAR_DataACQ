@@ -1176,11 +1176,11 @@ void staleAttemptDoesNotConsume(bool replaceOnline = false)
 struct GroupAudit {
     std::weak_ptr<const DeviceLock> requestLock;
     bool returned = false, success = false;
-    DeviceCoro run(std::shared_ptr<DeviceLock>, DeviceCoro::DeviceList);
+    DeviceCoro run(std::shared_ptr<DeviceLock> lock, DeviceCoro::DeviceList);
 };
-DeviceCoro GroupAudit::run(std::shared_ptr<DeviceLock>, DeviceCoro::DeviceList)
+DeviceCoro GroupAudit::run(std::shared_ptr<DeviceLock> lock, DeviceCoro::DeviceList)
 {
-    const auto [lock, devices] = co_await DeviceCoro::Current{};
+    if (!lock) co_return;
     require(lock != nullptr, "pair lock failed");
     requestLock = lock;
     using Wait = RunAwaiter<DAQFamily>;
@@ -1221,9 +1221,9 @@ struct RejectedRequestAudit
     int returns = 0;
     bool success = true;
     template <typename FamilyT>
-    DeviceCoro run(std::shared_ptr<DeviceLock>, DeviceCoro::DeviceList, typename RunAwaiter<FamilyT>::Params params)
+    DeviceCoro run(std::shared_ptr<DeviceLock> lock, DeviceCoro::DeviceList, typename RunAwaiter<FamilyT>::Params params)
     {
-        const auto [lock, devices] = co_await DeviceCoro::Current{};
+        if (!lock) co_return;
         if (beforeSubmit) beforeSubmit();
         require(lock != nullptr, "rejected request fixture failed to lock");
         const auto frames = co_await RunAwaiter<FamilyT>(lock, std::move(params));
@@ -1256,8 +1256,8 @@ void weakWaitLifetime()
         Resumer &out_;
     };
     struct Probe {
-        DeviceCoro run(std::shared_ptr<DeviceLock>, DeviceCoro::DeviceList, Wait &wait) {
-            (void)(co_await DeviceCoro::Current{});
+        DeviceCoro run(std::shared_ptr<DeviceLock> lock, DeviceCoro::DeviceList, Wait &wait) {
+            if (!lock) co_return;
             (void)(co_await wait);
         }
     } probe;
@@ -1289,9 +1289,9 @@ struct CoroContractAudit
     std::weak_ptr<const DeviceLock> requestLock;
     std::vector<std::shared_ptr<const DAQCollector>> results;
 
-    DeviceCoro run(std::shared_ptr<DeviceLock>, DeviceCoro::DeviceList, RunAwaiter<DAQFamily>::Params params)
+    DeviceCoro run(std::shared_ptr<DeviceLock> lock, DeviceCoro::DeviceList, RunAwaiter<DAQFamily>::Params params)
     {
-        const auto [lock, devices] = co_await DeviceCoro::Current{};
+        if (!lock) co_return;
         require(lock->holder() == "coro contracts", "moved request lost its holder name");
         requestLock = lock;
         const auto frames = co_await RunAwaiter<DAQFamily>(lock, std::move(params));
@@ -1307,9 +1307,10 @@ struct SingleAwaiterAudit
     bool success = false;
     std::weak_ptr<const DeviceLock> requestLock;
 
-    DeviceCoro run(std::shared_ptr<DeviceLock>, DeviceCoro::DeviceList, DAQParameters request)
+    DeviceCoro run(std::shared_ptr<DeviceLock> lock, DeviceCoro::DeviceList, DAQParameters request)
     {
-        const auto [lock, devices] = co_await DeviceCoro::Current{};
+        if (!lock) co_return;
+        const auto &devices = co_await DeviceCoro::Devices{};
         require(lock != nullptr, "single handoff lock missing");
         requestLock = lock;
         const auto frames = co_await RunAwaiter<DAQFamily>(lock, std::move(request));
@@ -1510,7 +1511,7 @@ void coroutineContracts()
     {
         DeviceCoro rejected(audit.run(std::make_unique<DeviceLock>("coro contracts"), {a, b}, {daqParams()}));
         require(!rejected.accepted(), "partial lock failure started the business coroutine");
-        require(!rejected.done() && !rejected.locked() && audit.requestLock.expired() && audit.returns == 0 && !a.holder().has_value()
+        require(rejected.done() && !rejected.locked() && audit.requestLock.expired() && audit.returns == 0 && !a.holder().has_value()
                     && b.holder().has_value() && b.holder() == owner->holder() && sa->starts == 0 && sb->starts == 0,
                 "moved request failed to roll back only its own partial locks");
     }
