@@ -1176,15 +1176,15 @@ void staleAttemptDoesNotConsume(bool replaceOnline = false)
 struct GroupAudit {
     std::weak_ptr<const DeviceLock> requestLock;
     bool returned = false, success = false;
-    DeviceCoro run(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<DeviceBase>>, RoutingDAQ &a, RoutingDAQ &b);
+    DeviceCoro run(std::shared_ptr<DeviceLock> lock, DeviceCoro::DeviceList);
 };
-DeviceCoro GroupAudit::run(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<DeviceBase>>, RoutingDAQ &a, RoutingDAQ &b)
+DeviceCoro GroupAudit::run(std::shared_ptr<DeviceLock> lock, DeviceCoro::DeviceList)
 {
     require(lock != nullptr, "pair lock failed");
     requestLock = lock;
     using Wait = RunAwaiter<DAQFamily>;
-    const auto frames = co_await Wait(lock, Wait::Params{{a, daqParams(1, std::nullopt, std::nullopt, "A")},
-                                                        {b, daqParams(1, std::nullopt, std::nullopt, "B")}});
+    const auto frames = co_await Wait(lock, Wait::Params{daqParams(1, std::nullopt, std::nullopt, "A"),
+                                                        daqParams(1, std::nullopt, std::nullopt, "B")});
     returned = true;
     success = !frames.empty();
 }
@@ -1197,7 +1197,7 @@ void partialGroupCompletion(int mode)
     RoutingDAQ a(aa), b(ab);
     require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.isOpen() && b.isOpen(); }), "pair open failed");
     GroupAudit audit;
-    std::unique_ptr<DeviceCoro> group(new DeviceCoro(audit.run(std::make_unique<DeviceLock>("pair"), {a, b}, a, b)));
+    std::unique_ptr<DeviceCoro> group(new DeviceCoro(audit.run(std::make_unique<DeviceLock>("pair"), {a, b})));
     require(group->start(), "fixture coroutine failed to start");
     sa->allowData.release(); acquire(sa->afterData); // A 已完成但消息未送达。
     if (mode == 0) { sb->allowData.release(); acquire(sb->afterData); }
@@ -1248,15 +1248,21 @@ void weakWaitLifetime()
     public:
         explicit Wait(Resumer &out) : Base({}), out_(out) {}
     private:
-        bool onSuspend(const Resumer &resume) override { out_ = resume; return false; }
+        bool onSuspend(const Resumer &resume, DeviceCoro::DeviceSpan) override { out_ = resume; return false; }
         Resumer &out_;
     };
+    struct Probe {
+        DeviceCoro run(std::shared_ptr<DeviceLock>, DeviceCoro::DeviceList, Wait &wait) {
+            (void)(co_await wait);
+        }
+    } probe;
     static_assert(fixedAwaiterIdentity<Wait>);
     Base::Resumer retained;
     std::weak_ptr<int> observed;
     {
         Wait wait(retained);
-        require(!wait.await_suspend({}), "weak lifetime fixture unexpectedly suspended");
+        auto coro = probe.run(std::make_shared<DeviceLock>("weak wait"), {}, wait);
+        require(coro.start() && coro.done(), "weak lifetime fixture unexpectedly suspended");
         auto data = std::make_shared<int>(42);
         observed = data;
         retained(std::move(data));
@@ -1299,7 +1305,7 @@ struct SingleAwaiterAudit
     {
         require(lock != nullptr, "single handoff lock missing");
         requestLock = lock;
-        const auto frames = co_await RunAwaiter<DAQFamily>(lock, card, std::move(request));
+        const auto frames = co_await RunAwaiter<DAQFamily>(lock, std::move(request));
         ++returns;
         success = !frames.empty();
         if (success)
@@ -1353,8 +1359,8 @@ void awaiterHandoffs()
     QObject::connect(&a, &RoutingDAQ::submitted, &a, [&](auto) { submittedA = true; });
     CoroContractAudit audit;
     DeviceCoro group(audit.run(std::make_unique<DeviceLock>("coro contracts"), {a, b}, {
-        {a, daqParams()},
-        {b, daqParams()}}));
+        daqParams(),
+        daqParams()}));
     require(group.start(), "fixture coroutine failed to start");
     sa->allowData.release(); acquire(sa->afterData);
     require(spinUntil([&] { return submittedA; }), "first completion was not delivered");
@@ -1377,7 +1383,7 @@ void requestResubmission()
         const auto request = daqParams(1);
         CoroContractAudit audit;
         auto group = std::unique_ptr<DeviceCoro>(new DeviceCoro(audit.run(
-            std::make_unique<DeviceLock>("coro contracts"), {card}, {{card, request}})));
+            std::make_unique<DeviceLock>("coro contracts"), {card}, {request})));
         require(group->start(), "fixture coroutine failed to start");
         require(!group->done() && state->starts == 1, "reuse request did not suspend");
         const auto token = audit.requestLock.lock();
@@ -1400,7 +1406,7 @@ void requestResubmission()
                 "reuse pair open failed");
         CoroContractAudit audit;
         auto group = std::unique_ptr<DeviceCoro>(new DeviceCoro(audit.run(
-            std::make_unique<DeviceLock>("coro contracts"), {a, b}, {{a, daqParams()}, {b, daqParams()}})));
+            std::make_unique<DeviceLock>("coro contracts"), {a, b}, {daqParams(), daqParams()})));
         require(group->start(), "fixture coroutine failed to start");
         sb->allowData.release(); acquire(sb->afterData);
         QCoreApplication::sendPostedEvents(&b, QEvent::MetaCall);
@@ -1416,7 +1422,7 @@ void requestResubmission()
         require(sa->stops == 0 && sb->stops == 0, "normal completion sent an unnecessary stop");
     }
 
-    // 启动 A 后 B 拒收，仍须撤掉 A 的新请求。
+    // 只有 A 在本帧名单中；两份请求须在首次下单前拒绝。
     auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
     sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
     RoutingDAQ a(std::make_shared<ConsumeAudit>()), b(std::make_shared<ConsumeAudit>());
@@ -1427,13 +1433,13 @@ void requestResubmission()
     require(b.tryLock(foreign), "foreign owner could not occupy B");
     CoroContractAudit audit;
     DeviceCoro rejected(audit.run(std::make_unique<DeviceLock>("coro contracts"), {a},
-                                  {{a, daqParams()}, {b, daqParams()}}));
+                                  {daqParams(), daqParams()}));
     require(rejected.start(), "fixture coroutine failed to start");
-    require(rejected.done() && audit.returns == 1 && !audit.success && sa->starts == 1 && sa->stops == 1
+    require(rejected.done() && audit.returns == 1 && !audit.success && sa->starts == 0 && sa->stops == 0
                 && sb->starts == 0 && !a.holder().has_value() && b.holder() == foreign->holder(),
-            "partial rejection did not cancel A");
+            "extra parameters touched a device");
     b.releaseLock(foreign);
-    qInfo("PASS: request cancellation, batch completion order, new-result identity and partial rejection");
+    qInfo("PASS: request cancellation, batch completion order, new-result identity and parameter count mismatch");
 }
 
 void coroutineContracts()
@@ -1449,7 +1455,7 @@ void coroutineContracts()
         require(card.open(ProbeParams{state}) && spinUntil([&] { return card.isOpen(); }), "coro fixture did not open");
         CoroContractAudit audit;
         RunAwaiter<DAQFamily>::Params params;
-        if (mode != 2) params.push_back({card, daqParams(1)});
+        if (mode != 2) params.push_back(daqParams(1));
         auto group = std::unique_ptr<DeviceCoro>(new DeviceCoro(
             audit.run(std::make_unique<DeviceLock>("coro contracts"), {card}, std::move(params))));
         require(group->start(), "fixture coroutine failed to start");
@@ -1495,7 +1501,7 @@ void coroutineContracts()
     require(b.tryLock(owner), "partial-lock fixture did not reserve B");
     CoroContractAudit audit;
     {
-        DeviceCoro rejected(audit.run(std::make_unique<DeviceLock>("coro contracts"), {a, b}, {{a, daqParams()}}));
+        DeviceCoro rejected(audit.run(std::make_unique<DeviceLock>("coro contracts"), {a, b}, {daqParams()}));
         require(!rejected.start(), "partial lock failure started the business coroutine");
         require(!rejected.done() && !rejected.locked() && audit.requestLock.expired() && audit.returns == 0 && !a.holder().has_value()
                     && b.holder().has_value() && b.holder() == owner->holder() && sa->starts == 0 && sb->starts == 0,
@@ -1509,7 +1515,7 @@ void coroutineContracts()
 void rejectedRequestCleanup()
 {
     using Wait = RunAwaiter<DAQFamily>;
-    // 单个被他人占用的设备、先启动 A 再拒收 B、先拒收 B 因而不启动 A（B 由他人占用，本任务只锁 A）。
+    // 单个被他人占用的设备、先启动 A 再拒收 B、先拒收 B 因而不启动 A（首次下单前 B 已易主）。
     for (int mode = 0; mode < 3; ++mode)
     {
         auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
@@ -1520,18 +1526,19 @@ void rejectedRequestCleanup()
         require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.isOpen() && b.isOpen(); }),
                 "rejected request fixture failed to open");
         const auto foreign = std::make_shared<DeviceLock>("other task");
-        require(b.tryLock(foreign), "foreign owner could not occupy B");
-        Wait::Params params;
-        if (mode == 0) params.push_back({b, daqParams(1)});
-        else
-        {
-            if (mode == 2) params.push_back({b, daqParams(1)});
-            params.push_back({a, daqParams(1)});
-            if (mode == 1) params.push_back({b, daqParams(1)});
-        }
+        DeviceCoro::DeviceList devices;
+        if (mode == 1) devices.emplace_back(a);
+        devices.emplace_back(b);
+        if (mode == 2) devices.emplace_back(a);
+        Wait::Params params(devices.size(), daqParams(1));
         RejectedRequestAudit audit;
         {
-            DeviceCoro group(audit.run<DAQFamily>(std::make_unique<DeviceLock>("rejected request"), {a}, std::move(params)));
+            const auto token = std::make_shared<DeviceLock>("rejected request");
+            DeviceCoro group(audit.run<DAQFamily>(token, std::move(devices), std::move(params)));
+            require(group.locked(), "fixture did not reserve the group");
+            // 在首次下单前让 B 易主，真实 begin 拒收；撤单必须沿用本帧令牌。
+            b.releaseLock(token);
+            require(b.tryLock(foreign), "foreign owner could not occupy B");
             require(group.start(), "fixture coroutine failed to start");
             require(group.done() && audit.returns == 1 && !audit.success,
                     "request rejection did not return failure exactly once");
@@ -1566,7 +1573,7 @@ void rejectedRequestCleanup()
     }, owner), "foreign lock fixture failed to start");
     RejectedRequestAudit foreignAudit;
     {
-        DeviceCoro rejected(foreignAudit.run<DAQFamily>(std::make_unique<DeviceLock>("other owner"), {b}, {{a, daqParams()}}));
+        DeviceCoro rejected(foreignAudit.run<DAQFamily>(std::make_unique<DeviceLock>("other owner"), {b}, {daqParams(), daqParams()}));
         require(rejected.start(), "fixture coroutine failed to start");
         require(rejected.done() && foreignAudit.returns == 1 && !foreignAudit.success,
                 "foreign lock request failed to return rejection");

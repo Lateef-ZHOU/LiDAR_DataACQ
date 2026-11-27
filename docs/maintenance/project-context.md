@@ -76,7 +76,7 @@ Algorithm 的 ObjectPolicy.h 提供 DISABLE_COPY、DISABLE_MOVE、DISABLE_COPY_M
 
 DAQ 型号在 assemble 中凑帧并解析为通道元组，DAQChannel<Spec> 构造时在收包线程计算径向风/CNR；主线程消费时发信号、提交独立线程保存、维护四束环并反演风廓线。
 
-AcqSaver::saveWind 显式接收 WindChannel，saveProfile 显式接收 ProfileChannel。官邸展开异构元组，按原顺序传各通道的只读引用，另传帧时间、设备名和采集参数。RunAwaiter 成功汇总会复制设备引用、按值请求参数和只读 Collector 份额。末端析构体先执行预析构。
+AcqSaver::saveWind 显式接收 WindChannel，saveProfile 显式接收 ProfileChannel。官邸展开异构元组，按原顺序传各通道的只读引用，另传帧时间、设备名和采集参数。设备名单在 promise 构造时按设备身份查重，查重通过才开始试锁。RunAwaiter 按持锁顺序匹配本族设备和逐台参数，数量相符才提交。成功汇总会复制设备引用、按值请求参数和只读 Collector 份额。末端析构体先执行预析构。
 
 ## 程序与目录
 
