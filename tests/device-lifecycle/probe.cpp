@@ -1298,15 +1298,15 @@ struct CoroContractAudit
         if (!lock) co_return;
         require(lock->holder() == "coro contracts", "moved request lost its holder name");
         requestLock = lock;
-        const auto frames = co_await RunAwaiter<DAQFamily>(lock, devices, std::move(params));
+        results = co_await RunAwaiter<DAQFamily>(lock, devices, std::move(params));
         ++returns;
-        success = !frames.empty();
-        for (const auto &frame : frames) results.push_back(frame.result);
+        success = !results.empty();
     }
 };
 
 struct SingleAwaiterAudit
 {
+    std::weak_ptr<const DAQCollector> result;
     int returns = 0;
     bool success = false;
     std::weak_ptr<const DeviceLock> requestLock;
@@ -1320,8 +1320,10 @@ struct SingleAwaiterAudit
         ++returns;
         success = !frames.empty();
         if (success)
-            require(frames.size() == 1 && &frames.front().dev.deviceView() == &devices.front().get() && frames.front().result,
-                    "single-device handoff lost the result or device association");
+        {
+            require(frames.size() == 1 && frames.front(), "single-device handoff lost the collector");
+            result = frames.front();
+        }
     }
 };
 
@@ -1349,6 +1351,7 @@ void awaiterHandoffs()
                 acquire(state->afterData);
                 require(spinUntil([&] { return audit.returns == 1 && consumed->snapshot().size() == 1; }),
                         "single handoff did not deliver completion");
+                require(audit.result.lock() == consumed->snapshot().front(), "device and waiter returned different collectors");
             }
             require(audit.returns == 1 && audit.success == !cancel && !card.holder().has_value(), "single handoff exit changed");
             require(state->stops == (cancel ? 1 : 0), "single handoff stopped wrong request");
