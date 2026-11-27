@@ -8,7 +8,7 @@
 
 - 三个任务的全功能页和仿真页共用 `runChanged(TaskRunState)` 的进度快照。定位、采集同步上报已知进度；结束刷新在出队时发布当前任务状态。
 
-- 任务与单卡测试按值接收 `lock`，promise 按引用改写帧内指针。拒锁时先回滚，业务以 `if (!lock) co_return;` 结束，调用方清槽并记录原因；获锁时同步提交。需遍历设备的任务从 promise 借用名单。
+- 任务与单卡测试按值接收 `lock`，promise 按引用改写帧内指针。拒锁时先回滚，业务以 `if (!lock) co_return;` 结束，调用方清槽并记录原因；获锁时同步提交。协程按值持有设备名单，业务直接读取形参，promise 借用同一份名单直到释锁。
 
 - 风廓线帧仅以距离映射为模板参数。风羽与仿真场景入环时把测量时刻和原帧份额存为墙钟元素；历史按元素时刻排序和抽取。反演和仿真填完逐层风矢量后发布只读共享指针。保存仍由调用方传入同步帧时间，原帧的测量时刻可与文件时间不同。
 - FamilyCore 的采集帧和风廓线文件使用 `JsonDocument<2>` 保存 `frame` 和 `channels`。文档继承根 `JsonObject<2>`，构造时只接收成员。`AcqSaver` 创建会话目录并将最终路径传给 `save(path)`。文件流在 `save` 内部打开、写入并关闭。节点写出失败时逐层返回 `false`，停止写入后续字段和数组元素。`save` 确认文件关闭且流状态正常后返回 `true`，失败返回 `false`，中断时文件可只含部分 JSON。`JsonObject<N>` 按值持有 `JsonMember` 数组。`JsonMember` 是值对象，字段名按值复制，多态节点以只读份额共享。空指针省略该字段，显式 `JsonNull` 写为 `null`。`saveWind` 和 `saveProfile` 分别显式接收 WindChannel 和 ProfileChannel。型号元组按原顺序展开为通道引用，另传帧时间、设备名和采集参数。两种 JSON 均写入 `frame.card`。径向风与 CNR 由 `AcqSaver::JsonNumber` 共享原始定长数组写出，谱行、坐标和风层直接从本帧遍历。

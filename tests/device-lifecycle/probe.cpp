@@ -1307,10 +1307,9 @@ struct SingleAwaiterAudit
     bool success = false;
     std::weak_ptr<const DeviceLock> requestLock;
 
-    DeviceCoro run(std::shared_ptr<DeviceLock> lock, DeviceCoro::DeviceList, DAQParameters request)
+    DeviceCoro run(std::shared_ptr<DeviceLock> lock, const DeviceCoro::DeviceList devices, DAQParameters request)
     {
         if (!lock) co_return;
-        const auto &devices = co_await DeviceCoro::Devices{};
         require(lock != nullptr, "single handoff lock missing");
         requestLock = lock;
         const auto frames = co_await RunAwaiter<DAQFamily>(lock, std::move(request));
