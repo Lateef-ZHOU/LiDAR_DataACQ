@@ -1248,7 +1248,7 @@ void weakWaitLifetime()
     public:
         explicit Wait(Resumer &out) : Base({}), out_(out) {}
     private:
-        bool onSuspend(const Resumer &resume, DeviceCoro::DeviceSpan) override { out_ = resume; return false; }
+        bool onSuspend(const Resumer &resume, const DeviceCoro::DeviceList &) override { out_ = resume; return false; }
         Resumer &out_;
     };
     struct Probe {
