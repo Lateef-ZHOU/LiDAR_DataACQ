@@ -914,8 +914,8 @@ void acquisitionStartAndSaveSnapshot()
         [&](const std::string &message) { startLogs.push_back(message); });
     card.startTest(1, false, {}, "ProbeTest");
     QObject::disconnect(logConnection);
-    require(startLogs == std::vector<std::string>{"设备已被占用或未连接"} && state->starts == 1
-            && card.holder() == owner->holder(), "busy card started a test or lost its rejection log");
+    require(startLogs.empty() && state->starts == 1
+            && card.holder() == owner->holder(), "busy card issued a request, changed owners or reported a guessed cause");
     card.releaseLock(owner);
     int accumSec = 3;
     std::string sessionDir = "ProbeTest";
@@ -928,6 +928,10 @@ void acquisitionStartAndSaveSnapshot()
         card.startTest(accumSec, save, folder, sessionDir);
         sessionDir = "NextTest";
         require(card.holder().has_value(), "test start did not own lock");
+        const int starts = state->starts;
+        card.startTest(accumSec, save, folder, sessionDir);
+        require(state->starts == starts && card.holder() == "设备控制",
+                "second start replaced a pending single-card acquisition");
         // 调用者继续编辑；协程不得回读调用者，也不得引用参数的临时对象。
         folder = std::filesystem::path(QDir::tempPath().toStdString()) / "下次采集";
         ++accumSec;
@@ -1199,7 +1203,7 @@ void partialGroupCompletion(int mode)
     require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.isOpen() && b.isOpen(); }), "pair open failed");
     GroupAudit audit;
     std::unique_ptr<DeviceCoro> group(new DeviceCoro(audit.run(std::make_unique<DeviceLock>("pair"), {a, b})));
-    require(group->accepted(), "fixture coroutine failed to start");
+    require(!group->done(), "pair finished before its first frame");
     sa->allowData.release(); acquire(sa->afterData); // A 已完成但消息未送达。
     if (mode == 0) { sb->allowData.release(); acquire(sb->afterData); }
     else if (mode == 1) b.stop(audit.requestLock.lock()); // B 失败，整组返回空。
@@ -1267,7 +1271,7 @@ void weakWaitLifetime()
     {
         Wait wait(retained);
         auto coro = probe.run(std::make_shared<DeviceLock>("weak wait"), {}, wait);
-        require(coro.accepted() && coro.done(), "weak lifetime fixture unexpectedly suspended");
+        require(coro.done(), "weak lifetime fixture unexpectedly suspended");
         auto data = std::make_shared<int>(42);
         observed = data;
         retained(std::move(data));
@@ -1334,7 +1338,6 @@ void awaiterHandoffs()
         SingleAwaiterAudit audit;
         auto group = std::unique_ptr<DeviceCoro>(new DeviceCoro(audit.run(
             std::make_unique<DeviceLock>("single handoff"), {card}, daqParams(1))));
-        require(group->accepted(), "fixture coroutine failed to start");
         require(!group->done(), "single handoff finished before completion");
         {
             const auto token = audit.requestLock.lock();
@@ -1368,7 +1371,7 @@ void awaiterHandoffs()
     DeviceCoro group(audit.run(std::make_unique<DeviceLock>("coro contracts"), {a, b}, {
         daqParams(),
         daqParams()}));
-    require(group.accepted(), "fixture coroutine failed to start");
+    require(!group.done(), "batch finished before its first frame");
     sa->allowData.release(); acquire(sa->afterData);
     require(spinUntil([&] { return submittedA; }), "first completion was not delivered");
     require(audit.returns == 0,
@@ -1391,7 +1394,6 @@ void requestResubmission()
         CoroContractAudit audit;
         auto group = std::unique_ptr<DeviceCoro>(new DeviceCoro(audit.run(
             std::make_unique<DeviceLock>("coro contracts"), {card}, {request})));
-        require(group->accepted(), "fixture coroutine failed to start");
         require(!group->done() && state->starts == 1, "reuse request did not suspend");
         const auto token = audit.requestLock.lock();
         group.reset();
@@ -1414,7 +1416,6 @@ void requestResubmission()
         CoroContractAudit audit;
         auto group = std::unique_ptr<DeviceCoro>(new DeviceCoro(audit.run(
             std::make_unique<DeviceLock>("coro contracts"), {a, b}, {daqParams(), daqParams()})));
-        require(group->accepted(), "fixture coroutine failed to start");
         sb->allowData.release(); acquire(sb->afterData);
         QCoreApplication::sendPostedEvents(&b, QEvent::MetaCall);
         require(!group->done() && audit.returns == 0 && a.holder().has_value() && b.holder().has_value() && ca->snapshot().empty(),
@@ -1441,7 +1442,6 @@ void requestResubmission()
     CoroContractAudit audit;
     DeviceCoro rejected(audit.run(std::make_unique<DeviceLock>("coro contracts"), {a},
                                   {daqParams(), daqParams()}));
-    require(rejected.accepted(), "fixture coroutine failed to start");
     require(rejected.done() && audit.returns == 1 && !audit.success && sa->starts == 0 && sa->stops == 0
                 && sb->starts == 0 && !a.holder().has_value() && b.holder() == foreign->holder(),
             "extra parameters touched a device");
@@ -1465,7 +1465,6 @@ void coroutineContracts()
         if (mode != 2) params.push_back(daqParams(1));
         auto group = std::unique_ptr<DeviceCoro>(new DeviceCoro(
             audit.run(std::make_unique<DeviceLock>("coro contracts"), {card}, std::move(params))));
-        require(group->accepted(), "fixture coroutine failed to start");
         if (mode == 2)
         {
             require(group->done() && audit.returns == 1 && !audit.success && state->starts == 0,
@@ -1509,8 +1508,7 @@ void coroutineContracts()
     CoroContractAudit audit;
     {
         DeviceCoro rejected(audit.run(std::make_unique<DeviceLock>("coro contracts"), {a, b}, {daqParams()}));
-        require(!rejected.accepted(), "partial lock failure started the business coroutine");
-        require(rejected.done() && !rejected.locked() && audit.requestLock.expired() && audit.returns == 0 && !a.holder().has_value()
+        require(rejected.done() && audit.requestLock.expired() && audit.returns == 0 && !a.holder().has_value()
                     && b.holder().has_value() && b.holder() == owner->holder() && sa->starts == 0 && sb->starts == 0,
                 "moved request failed to roll back only its own partial locks");
     }
@@ -1547,7 +1545,6 @@ void rejectedRequestCleanup()
                 require(b.tryLock(foreign), "foreign owner could not occupy B");
             };
             DeviceCoro group(audit.run<DAQFamily>(token, std::move(devices), std::move(params)));
-            require(group.accepted(), "fixture coroutine failed to start");
             require(group.done() && audit.returns == 1 && !audit.success,
                     "request rejection did not return failure exactly once");
             require(!a.holder().has_value() && b.holder() == foreign->holder(),
@@ -1582,7 +1579,6 @@ void rejectedRequestCleanup()
     RejectedRequestAudit foreignAudit;
     {
         DeviceCoro rejected(foreignAudit.run<DAQFamily>(std::make_unique<DeviceLock>("other owner"), {b}, {daqParams(), daqParams()}));
-        require(rejected.accepted(), "fixture coroutine failed to start");
         require(rejected.done() && foreignAudit.returns == 1 && !foreignAudit.success,
                 "foreign lock request failed to return rejection");
     }
@@ -1960,6 +1956,33 @@ void taskPreflight()
             "preflight fixture does not straddle physical travel");
     gimbal.open();
     require(card.open(ProbeParams{receive}) && spinUntil([&] { return gimbal.isOpen() && card.isOpen(); }), "preflight devices offline");
+    // 已获锁的任务也可在首次挂起前正常完成。帧内按值锁的最后一份随清槽释放。
+    struct ImmediateTask final : TaskBase {
+        QString displayName() const override { return QStringLiteral("同步任务"); }
+        QString subtitle() const override { return {}; }
+        int beamCount() const noexcept override { return 1; }
+        std::weak_ptr<DeviceLock> frameLock;
+        int completions = 0;
+        DeviceCoro run(std::shared_ptr<DeviceLock> lock, DeviceCoro::DeviceList,
+                       std::vector<GMBParameters>, int, std::optional<std::filesystem::path>) override
+        {
+            if (!lock) co_return;
+            frameLock = lock;
+            ++completions;
+            co_return;
+        }
+    } immediate;
+    immediate.addGimbal(&gimbal);
+    immediate.addCard(&card);
+    ObservedRun immediateProgress(immediate);
+    QSignalSpy immediateLogs(&immediate, &TaskBase::logMessage);
+    for (int attempt = 1; attempt <= 2; ++attempt) {
+        require(!immediate.start(&gimbal, {&card}, {180.0}, 10.0, 1, 2, false, {}, 0, 0)
+                && immediate.completions == attempt && immediate.frameLock.expired()
+                && !immediate.running() && !immediateProgress.latest.running() && immediateLogs.empty()
+                && !gimbal.holder() && !card.holder(), "synchronous completion retained its frame or reported failure");
+    }
+
     for (TaskBase *task : std::array<TaskBase *, 3>{&fixed, &cycle, &snake})
     {
         task->addGimbal(&gimbal); task->addCard(&card);
@@ -2099,8 +2122,8 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
         [&](const std::string &message) { contenderLogs.push_back(message); });
     require(!contender.start(&gimbal, {&a, &b}, worldAzimuths, worldElevation, 1, 2, false, {}, 30, 20) && !other.latest.running(), "competing task acquired occupied devices");
     QObject::disconnect(logConnection);
-    require(contenderLogs == std::vector<std::string>{"设备被占用或未连接，任务未启动"},
-            "competing task ran business or lost its rejection log");
+    require(contenderLogs.empty(),
+            "competing task emitted a log after synchronous lock failure");
     require(latest.running() && a.holder().has_value(), "rejected contender disrupted running task");
     // 运行期间修改下次参数，当前协程仍须沿开始时的计划/保存快照采集。
     worldAzimuths[0] = 47.0;
