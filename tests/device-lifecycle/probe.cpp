@@ -1178,13 +1178,13 @@ struct GroupAudit {
     bool returned = false, success = false;
     DeviceCoro run(std::shared_ptr<DeviceLock> lock, DeviceCoro::DeviceList);
 };
-DeviceCoro GroupAudit::run(std::shared_ptr<DeviceLock> lock, DeviceCoro::DeviceList)
+DeviceCoro GroupAudit::run(std::shared_ptr<DeviceLock> lock, const DeviceCoro::DeviceList devices)
 {
     if (!lock) co_return;
     require(lock != nullptr, "pair lock failed");
     requestLock = lock;
     using Wait = RunAwaiter<DAQFamily>;
-    const auto frames = co_await Wait(lock, Wait::Params{daqParams(1, std::nullopt, std::nullopt, "A"),
+    const auto frames = co_await Wait(lock, devices, Wait::Params{daqParams(1, std::nullopt, std::nullopt, "A"),
                                                         daqParams(1, std::nullopt, std::nullopt, "B")});
     returned = true;
     success = !frames.empty();
@@ -1221,12 +1221,12 @@ struct RejectedRequestAudit
     int returns = 0;
     bool success = true;
     template <typename FamilyT>
-    DeviceCoro run(std::shared_ptr<DeviceLock> lock, DeviceCoro::DeviceList, typename RunAwaiter<FamilyT>::Params params)
+    DeviceCoro run(std::shared_ptr<DeviceLock> lock, const DeviceCoro::DeviceList devices, typename RunAwaiter<FamilyT>::Params params)
     {
         if (!lock) co_return;
         if (beforeSubmit) beforeSubmit();
         require(lock != nullptr, "rejected request fixture failed to lock");
-        const auto frames = co_await RunAwaiter<FamilyT>(lock, std::move(params));
+        const auto frames = co_await RunAwaiter<FamilyT>(lock, devices, std::move(params));
         ++returns;
         success = !frames.empty();
     }
@@ -1252,7 +1252,7 @@ void weakWaitLifetime()
     public:
         explicit Wait(Resumer &out) : Base({}), out_(out) {}
     private:
-        bool onSuspend(const Resumer &resume, const DeviceCoro::DeviceList &) override { out_ = resume; return false; }
+        bool onSuspend(const Resumer &resume) override { out_ = resume; return false; }
         Resumer &out_;
     };
     struct Probe {
@@ -1289,12 +1289,12 @@ struct CoroContractAudit
     std::weak_ptr<const DeviceLock> requestLock;
     std::vector<std::shared_ptr<const DAQCollector>> results;
 
-    DeviceCoro run(std::shared_ptr<DeviceLock> lock, DeviceCoro::DeviceList, RunAwaiter<DAQFamily>::Params params)
+    DeviceCoro run(std::shared_ptr<DeviceLock> lock, const DeviceCoro::DeviceList devices, RunAwaiter<DAQFamily>::Params params)
     {
         if (!lock) co_return;
         require(lock->holder() == "coro contracts", "moved request lost its holder name");
         requestLock = lock;
-        const auto frames = co_await RunAwaiter<DAQFamily>(lock, std::move(params));
+        const auto frames = co_await RunAwaiter<DAQFamily>(lock, devices, std::move(params));
         ++returns;
         success = !frames.empty();
         for (const auto &frame : frames) results.push_back(frame.result);
@@ -1312,7 +1312,7 @@ struct SingleAwaiterAudit
         if (!lock) co_return;
         require(lock != nullptr, "single handoff lock missing");
         requestLock = lock;
-        const auto frames = co_await RunAwaiter<DAQFamily>(lock, std::move(request));
+        const auto frames = co_await RunAwaiter<DAQFamily>(lock, devices, std::move(request));
         ++returns;
         success = !frames.empty();
         if (success)
