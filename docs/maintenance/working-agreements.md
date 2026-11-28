@@ -88,7 +88,7 @@ makeSelf 的实现必须只读取不可变配置，不访问 worker 正在写入
 
 2026-10-25 用户定：DeviceLock 以对象身份作为令牌，禁止对象复制、移动及赋值，允许共享其 shared_ptr 份额。取消回调的执行约定见下条。CollectorLike 通过成员指针类型检查 feed 的声明来源，要求具体 Collector 沿用 Collector<Feed> 的入口，不以同名声明或重载绕过完成检查。型号仍实现 onFeed/settled；不新增完成状态、调用转发或验锁层。删除特殊成员不限制对象位于堆或栈，生产共享所有权与语言约束须分开表述。
 
-2026-11-28 用户定：DeviceLock 的 arm/dropLock 均在主线程调用。等待器及其传参链使用可写令牌；设备和 promise 保存只读令牌。每次归还非空锁槽都直接调用当前已安装的回调，回调返回后核对槽内令牌身份。整组交付前先清除 Cell 对结果表的观察，保证本轮只恢复一次。安装者负责捕获对象的寿命或安全失效，回调不得向撤单或析构路径抛异常。RunAwaiter 的回调通过弱引用观测 Cell。RunAwaiter 析构对空 Collector 和未完成 Collector 均通过族 stop 出示原锁撤单。
+2026-11-28 用户定：DeviceLock 的 arm/dropLock 均在主线程调用。等待器及其传参链使用可写令牌；设备和 promise 保存只读令牌。每次归还非空锁槽都直接调用当前已安装的回调，回调返回后核对槽内令牌身份。整组交付前先从 Cell 换回结果表，使所有回调看到空的 Cell，保证本轮只恢复一次。安装者负责捕获对象的寿命或安全失效，回调不得向撤单或析构路径抛异常。RunAwaiter 的回调通过弱引用观测 Cell。RunAwaiter 析构对空 Collector 和未完成 Collector 均通过族 stop 出示原锁撤单。
 
 Device 的 open(params)、start、send、stop 是组合所有者使用的 C++ 机制入口，不注册为 Qt 槽或 QML 命令。官邸公开型号命令，族基公开 begin/stop；不增加逐方法转发层。
 
