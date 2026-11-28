@@ -1426,6 +1426,18 @@ void requestResubmission()
         require(audit.results[0] == ca->snapshot()[0] && audit.results[1] == cb->snapshot()[0],
                 "awaiter results differ from the consumed frames");
         require(sa->stops == 0 && sb->stops == 0, "normal completion sent an unnecessary stop");
+        const auto previous = audit.results[1];
+        require(previous->settled(), "previous B frame must be complete");
+        CoroContractAudit single;
+        DeviceCoro refused(single.run(std::make_unique<DeviceLock>("coro contracts"), {b}, {{{previous}, b}}));
+        require(refused.done() && single.returns == 1 && single.results.empty() && sb->starts == 1,
+                "a settled prototype was submitted or returned as a fresh result");
+        CoroContractAudit partial;
+        DeviceCoro rejected(partial.run(std::make_unique<DeviceLock>("coro contracts"), {a, b},
+                                        {{{daqParams()}, a}, {{previous}, b}}));
+        require(rejected.done() && partial.returns == 1 && partial.results.empty() && sa->starts == 2
+                && sa->stops == 1 && sb->starts == 1 && !a.holder() && !b.holder(),
+                "settled B prototype did not reject and withdraw the new A request");
     }
 
     const std::array<std::shared_ptr<DAQCollector>, 2> invalid{nullptr, std::make_shared<SimCardCollector>(TestDaqKey{}, 1)};
