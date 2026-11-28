@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <coroutine>
 #include <format>
 #include <cstdio>
 #include <cstdlib>
@@ -1282,35 +1283,37 @@ void weakWaitLifetime()
     class Wait final : public Base
     {
     public:
-        explicit Wait(Resumer &out) : Base({}), out_(out) {}
+        Wait(Resumer &out, bool accept) : Base({}), out_(out), accept_(accept) {}
     private:
-        bool onSuspend(const Resumer &resume) override { out_ = resume; return false; }
+        bool onSuspend(const Resumer &resume) override { out_ = resume; return accept_; }
         Resumer &out_;
+        const bool accept_;
     };
-    struct Probe {
-        DeviceCoro run(std::shared_ptr<DeviceLock> lock, DeviceCoro::DeviceList, Wait &wait) {
-            if (!lock) co_return;
-            (void)(co_await wait);
-        }
-    } probe;
     static_assert(fixedAwaiterIdentity<Wait>);
-    Base::Resumer retained;
-    std::weak_ptr<int> observed;
-    {
-        Wait wait(retained);
-        auto coro = probe.run(std::make_shared<DeviceLock>("weak wait"), {}, wait);
-        require(coro.done(), "weak lifetime fixture unexpectedly suspended");
-        auto data = std::make_shared<int>(42);
-        observed = data;
-        retained(std::move(data));
-        require(!observed.expired(), "live wait did not retain its result");
+    for (const bool accept : {false, true}) {
+        Base::Resumer retained;
+        std::weak_ptr<int> observed;
+        {
+            Wait wait(retained, accept);
+            require(wait.await_suspend(std::noop_coroutine()) == accept, "unexpected wait admission");
+            auto data = std::make_shared<int>(42);
+            observed = data;
+            retained(std::move(data));
+            if (accept) {
+                require(!observed.expired(), "accepted wait lost its result");
+                retained({});
+                require(!observed.expired(), "late empty callback overwrote the accepted result");
+            } else {
+                require(observed.expired(), "rejected wait retained data without a continuation");
+            }
+        }
+        require(observed.expired(), "retained resumer kept the destroyed wait result alive");
+        auto late = std::make_shared<int>(43);
+        observed = late;
+        retained(std::move(late));
+        require(observed.expired(), "late callback retained data after wait destruction");
+        retained({});
     }
-    require(observed.expired(), "retained resumer kept the destroyed wait result alive");
-    auto late = std::make_shared<int>(43);
-    observed = late;
-    retained(std::move(late));
-    require(observed.expired(), "late callback retained data after wait destruction");
-    retained({});
     qInfo("PASS: non-copyable waiters, weak resumer lifetime and discarded late results");
 }
 
