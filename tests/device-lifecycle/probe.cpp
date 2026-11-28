@@ -1305,7 +1305,8 @@ struct SingleAwaiterAudit
         if (!lock) co_return;
         require(lock != nullptr, "single handoff lock missing");
         requestLock = lock;
-        const auto frames = co_await RunAwaiter<DAQFamily>(lock, Request<DAQFamily, 1>{card, {std::move(request)}});
+        RunAwaiter<DAQFamily>::Requests requests{{card, {std::move(request)}}};
+        const auto frames = co_await RunAwaiter<DAQFamily>(lock, std::move(requests));
         ++returns;
         success = !frames.empty();
         if (success)
