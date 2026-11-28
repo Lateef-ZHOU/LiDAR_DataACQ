@@ -1850,7 +1850,7 @@ void lockHolderOwnership()
     require(held != nullptr, "devices failed to retain their token");
     a.releaseLock(held);
     require(!a.holder().has_value() && b.holder() == held->holder() && rings == 1,
-            "returning one lock must consume the callback once and preserve the other device's holder");
+            "returning the first slot must notify and preserve the second device's holder");
     require(a.tryLock({}) && !a.holder().has_value(), "empty token created occupancy");
     require(qmlHolder() == QStringLiteral("free"), "released holder remained visible in QML");
     const auto unnamed = std::make_shared<DeviceLock>(std::string{});
@@ -1860,7 +1860,7 @@ void lockHolderOwnership()
     require(qmlHolder() == QStringLiteral("free"), "unnamed lock release did not clear QML holder");
     b.close();
     QCoreApplication::sendPostedEvents(&b, QEvent::MetaCall);
-    require(rings == 1, "closing the remaining device consumed the shared callback again");
+    require(rings == 2, "closing the second device must notify the same callback again");
     require(!b.holder().has_value() && held->holder() == "共享任务·风场",
             "closing a device changed the surviving token's holder");
     held.reset();

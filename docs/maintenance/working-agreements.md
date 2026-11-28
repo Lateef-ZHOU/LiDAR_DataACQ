@@ -82,9 +82,9 @@ Collector 在模板入口禁止引用类型 ParamsT，请求参数按值持有�
 
 makeSelf 的实现必须只读取不可变配置，不访问 worker 正在写入的收集区；正常返回必须交出非空、独立的新对象及初始收集区，不能返回原对象或用空份额报告失败。DoneFn 收到空结果表示取消/失败，与工厂返回值契约不同。const 允许读取对象的其他字段，不能证明上述并发安全；CollectorLike 对工厂仅检查 const 对象上的可调用性及精确返回类型，不能证明非空、独立性或函数体。实现须靠审查，注释不得将这些纪律写成语言或 concept 自动保证。
 
-2026-10-25 用户定：DeviceLock 以对象身份作为令牌，禁止对象复制、移动及赋值，允许共享其 shared_ptr 份额；ring 的局部回调副本用于同步恢复协程期间保活，不删除。CollectorLike 通过成员指针类型检查 feed 的声明来源，要求具体 Collector 沿用 Collector<Feed> 的入口，不以同名声明或重载绕过完成检查。型号仍实现 onFeed/settled；不新增完成状态、调用转发或验锁层。删除特殊成员不限制对象位于堆或栈，生产共享所有权与语言约束须分开表述。
+2026-10-25 用户定：DeviceLock 以对象身份作为令牌，禁止对象复制、移动及赋值，允许共享其 shared_ptr 份额。取消回调的执行约定见下条。CollectorLike 通过成员指针类型检查 feed 的声明来源，要求具体 Collector 沿用 Collector<Feed> 的入口，不以同名声明或重载绕过完成检查。型号仍实现 onFeed/settled；不新增完成状态、调用转发或验锁层。删除特殊成员不限制对象位于堆或栈，生产共享所有权与语言约束须分开表述。
 
-2026-11-27 用户定：DeviceLock 的 arm/ring 均在主线程调用。ring 先取走回调再同步执行，每次安装只消费一次。执行中的回调可以安装下一支，旧回调存活到本次调用返回。安装者负责捕获对象的寿命或安全失效，回调不得向撤单或析构路径抛异常。AwaiterBase 通过弱引用观测 Cell。RunAwaiter 析构对空 Collector 和未完成 Collector 均通过族 stop 出示原锁撤单。
+2026-11-28 用户定：DeviceLock 的 arm/dropLock 均在主线程调用。等待器及其传参链使用可写令牌；设备和 promise 保存只读令牌。每次归还非空锁槽都直接调用当前已安装的回调，回调返回后核对槽内令牌身份。仅 Resumer 取走续体时保证本轮恢复一次。安装者负责捕获对象的寿命或安全失效，回调不得向撤单或析构路径抛异常。AwaiterBase 通过弱引用观测 Cell。RunAwaiter 析构对空 Collector 和未完成 Collector 均通过族 stop 出示原锁撤单。
 
 Device 的 open(params)、start、send、stop 是组合所有者使用的 C++ 机制入口，不注册为 Qt 槽或 QML 命令。官邸公开型号命令，族基公开 begin/stop；不增加逐方法转发层。
 
