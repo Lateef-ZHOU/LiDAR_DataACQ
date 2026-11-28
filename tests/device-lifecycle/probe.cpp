@@ -326,6 +326,7 @@ class WithDecode final : public MissingDecode
 {
     Q_OBJECT
 public:
+    using MissingDecode::issueStop;
     WithDecode()
     {
         QObject::connect(this, &WithDecode::anglesReady, this, [this](RxTime at, double, double, double, double) {
@@ -1336,6 +1337,23 @@ struct SingleAwaiterAudit
 
 void awaiterHandoffs()
 {
+    // 云台有独立停机指令。没有运行单时，族撤单应静默，手动停止和断连仍应下发。
+    {
+        int sends = 0;
+        WithDecode gimbal;
+        const auto state = std::make_shared<ProbeState>();
+        state->sendSucceeds = false;
+        QObject::connect(&gimbal, &ProbeHandle::logMessage, &gimbal, [&](const std::string &message) {
+            if (message == "测试传输发送失败") ++sends;
+        });
+        require(gimbal.open(ProbeParams{state}) && spinUntil([&] { return gimbal.isOpen(); }), "idle gimbal open failed");
+        gimbal.stop({});
+        gimbal.stop({});
+        require(sends == 0, "idle withdrawal sent a hardware command");
+        require(gimbal.issueStop() && sends == 1, "manual stop did not reach the idle gimbal");
+        gimbal.close();
+        require(sends == 2, "disconnect did not send its independent stop");
+    }
     // 单设备构造覆盖成功和取消；原型移交设备，等待器只接收本轮的完成帧。
     for (const bool cancel : {false, true})
     {
