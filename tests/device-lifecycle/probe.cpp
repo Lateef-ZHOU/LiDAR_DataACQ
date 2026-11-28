@@ -431,7 +431,7 @@ void callbackShutdown(bool throughBase)
     auto lock = std::make_shared<DeviceLock>("probe");
     lock->arm([&] { ++unlocked; });
     require(device->device().tryLock(lock), "lock failed");
-    require(device->device().start(ProbeRequest{}, [&](auto result) {
+    require(device->device().start(std::make_shared<const ProbeCollector>(), [&](auto result) {
         require(!result && state->active == 1 && state->cleanups == 0 && state->membersDestroyed == 0,
                 "close must cancel before break without destroying callback dependencies");
         ++canceled;
@@ -809,7 +809,6 @@ struct TimedRequest
     std::optional<WorldModel> pose;
     std::optional<std::filesystem::path> saveRoot;
 };
-TimedRequest timed(const int timeoutMs, TimedRequest request) { request.timeoutMs = timeoutMs; return request; }
 
 // 每口即一整帧；闸门在收包线程进料处阻塞，供专项卡住某次尝试。
 class TimedCollector final : public Collector<QByteArray>
@@ -832,6 +831,11 @@ private:
     std::optional<QByteArray> frame_;
 };
 Q_DECLARE_METATYPE(std::shared_ptr<const TimedCollector>)
+std::shared_ptr<TimedCollector> timedPrototype(int timeoutMs, TimedRequest request = {})
+{
+    request.timeoutMs = timeoutMs;
+    return std::make_shared<TimedCollector>(request);
+}
 using TimedAudit = FrameAudit<TimedCollector>;
 
 // 看门狗 / 运行槽机制专项的设备：直接是 DeviceCore 的 Device，完成帧在主线程先入账、再发 submitted。
@@ -892,7 +896,7 @@ void queuedCompletionDestruction()
     auto audit = std::make_shared<ConsumeAudit>();
     auto device = std::make_unique<RoutingDAQ>(audit);
     require(device->open(ProbeParams{state}) && spinUntil([&] { return device->isOpen(); }), "queued completion open failed");
-    require(device->begin(daqParams(1).get(), [](auto) { qFatal("completion delivered after device destruction"); }, {}),
+    require(device->begin(daqParams(1), [](auto) { qFatal("completion delivered after device destruction"); }, {}),
             "queued completion start failed");
     state->allowData.release();
     acquire(state->afterData); // 帧已完成，消息还在 GUI 队列，退出策略允许放弃这一帧。
@@ -916,7 +920,7 @@ void acquisitionStartAndSaveSnapshot()
     require(card.open(ProbeParams{state}) && spinUntil([&] { return card.isOpen(); }), "save probe open failed");
     state->sendSucceeds = false;
     bool called = false;
-    require(card.begin(daqParams(1).get(), [&](auto frame) { require(!frame, "canceled failed send produced data"); called = true; }, {}) && !called,
+    require(card.begin(daqParams(1), [&](auto frame) { require(!frame, "canceled failed send produced data"); called = true; }, {}) && !called,
             "failed command without watchdog rejected an admitted request");
     card.stop({});
     require(called, "failed send request was not retained for cancellation");
@@ -1050,8 +1054,8 @@ void collectorParameterContracts()
     checkConstruction.template operator()<LidarQ640x128Collector>();
     checkConstruction.template operator()<SimCardCollector>();
     // 族入口接收 Collector 原型；接单时检查型号并创建本次尝试。
-    static_assert(requires(DAQFamily &d, const DAQCollector *p) { d.begin(p, DoneFn<DAQCollector>{}, {}); });
-    static_assert(requires(GMBFamily &g, const GMBCollector *p) { g.begin(p, DoneFn<GMBCollector>{}, {}); });
+    static_assert(requires(DAQFamily &d, std::shared_ptr<const DAQCollector> p) { d.begin(p, DoneFn<DAQCollector>{}, {}); });
+    static_assert(requires(GMBFamily &g, std::shared_ptr<const GMBCollector> p) { g.begin(p, DoneFn<GMBCollector>{}, {}); });
 }
 
 // 在线替换只由准入权限决定；未完成的旧请求不交付，定时策略完全取新请求。
@@ -1065,40 +1069,39 @@ void onlineReplacement()
     QString failure;
     QObject::connect(&core, &TimedCore::logMessage, &owner,
                      [&](const std::string &utf8Message) { const QString text = QString::fromUtf8(utf8Message.data(), qsizetype(utf8Message.size())); failure = text; });
-    require(!core.start(TimedRequest{}, [](auto) {}, {}) && failure.contains(QStringLiteral("未连接")),
+    require(!core.start(timedPrototype(NoWatchdogMs), [](auto) {}, {}) && failure.contains(QStringLiteral("未连接")),
             "disconnected device accepted a request or missed its admission log");
     require(core.open(ProbeParams{state}) && spinUntil([&] { return core.isOpen(); }), "replacement open failed");
     const auto lock = std::make_shared<DeviceLock>("replacement");
     const auto other = std::make_shared<DeviceLock>("other");
     require(core.tryLock(lock), "replacement lock failed");
-    const auto requestFor = [](int ms) { return TimedRequest{ms}; };
     int oldDone = 0, nextDone = 0;
-    require(core.start(requestFor(200), [&](auto) { ++oldDone; }, lock), "first request failed");
-    require(!core.start(TimedRequest{}, [](auto) {}, other) && failure.contains(QStringLiteral("占用")), "foreign lock bypassed admission");
+    require(core.start(timedPrototype(200), [&](auto) { ++oldDone; }, lock), "first request failed");
+    require(!core.start(timedPrototype(NoWatchdogMs), [](auto) {}, other) && failure.contains(QStringLiteral("占用")), "foreign lock bypassed admission");
     require(state->starts == 1, "rejected replacement sent commands");
-    TimedCollector prototype(requestFor(1000));
-    prototype.parameters.sessionDir = "submitted";
+    const auto prototype = timedPrototype(1000);
+    prototype->parameters.sessionDir = "submitted";
     require(core.start(prototype, [&](std::shared_ptr<const TimedCollector> completed) {
-        require(completed && completed.get() != &prototype && completed->parameters.sessionDir == "submitted",
+        require(completed && completed != prototype && completed->parameters.sessionDir == "submitted",
                 "watchdog used a later prototype or delivered the prototype itself");
         ++nextDone;
     }, lock), "same lock replacement rejected");
-    prototype.parameters.sessionDir = "next-beam";
+    prototype->parameters.sessionDir = "next-beam";
     QElapsedTimer elapsed; elapsed.start();
     while (elapsed.elapsed() < 350) { QCoreApplication::processEvents(); QThread::msleep(1); }
     require(state->starts == 2 && oldDone == 0, "old timed request survived replacement");
     require(spinUntil([&] { return state->starts >= 3; }), "new timeout did not retry");
     state->allowData.release(); acquire(state->afterData);
     require(spinUntil([&] { return nextDone == 1 && audit->snapshot().size() == 1; }), "replacement result not delivered");
-    require(oldDone == 0 && !prototype.settled() && prototype.parameters.sessionDir == "next-beam",
+    require(oldDone == 0 && !prototype->settled() && prototype->parameters.sessionDir == "next-beam",
             "superseded request delivered or worker fed the prototype");
     core.releaseLock(lock);
     for (const bool sendSucceeds : {true, false})
     {
-        require(core.start(requestFor(40), [](auto) {}, {}), "unlocked timed request failed");
+        require(core.start(timedPrototype(40), [](auto) {}, {}), "unlocked timed request failed");
         state->sendSucceeds = sendSucceeds;
         int canceled = 0;
-        require(core.start(requestFor(NoWatchdogMs), [&](auto frame) { require(!frame, "unexpected untimed frame"); ++canceled; }, {}), "untimed replacement rejected after admission");
+        require(core.start(timedPrototype(NoWatchdogMs), [&](auto frame) { require(!frame, "unexpected untimed frame"); ++canceled; }, {}), "untimed replacement rejected after admission");
         const int sent = state->starts;
         elapsed.restart();
         while (elapsed.elapsed() < 120) { QCoreApplication::processEvents(); QThread::msleep(1); }
@@ -1123,14 +1126,14 @@ void oldCompletionWatchdog(bool timedNext, bool stopBeforeNext)
         ++submitted;
     });
     const TimedRequest context{NoWatchdogMs, {}, "old-completed-frame", true, WorldModel(10, 20), std::filesystem::path(".")};
-    require(device.start(timed(timedNext ? 1000 : 30, context), [&](auto frame) {
+    require(device.start(timedPrototype(timedNext ? 1000 : 30, context), [&](auto frame) {
         require(frame && submitted == 1, "completion preceded onConsume"); ++done;
     }, {}), "old run failed");
     state->allowData.release();
     acquire(state->afterData); // 完成已排队，GUI 尚未执行。
     require(submitted == 0 && done == 0, "completion did not cross GUI queue");
     if (stopBeforeNext) device.stop({});
-    require(device.start(TimedRequest{timedNext ? 30 : NoWatchdogMs}, [](auto) {}, {}), "new run failed");
+    require(device.start(timedPrototype(timedNext ? 30 : NoWatchdogMs), [](auto) {}, {}), "new run failed");
     require(spinUntil([&] { return done == 1 && audit->snapshot().size() == 1; }), "completed frame lost on restart");
     if (timedNext)
         require(spinUntil([&] { return state->starts >= 3; }), "old completion stopped new watchdog");
@@ -1162,13 +1165,13 @@ void queuedCompletionsWatchdog()
     for (int i = 0; i < 2; ++i)
     {
         const TimedRequest context{NoWatchdogMs, {}, std::to_string(i)};
-        require(device.start(timed(1000, context), [&, i](auto frame) {
+        require(device.start(timedPrototype(1000, context), [&, i](auto frame) {
             require(frame && submitted == i + 1 && done == i,
                     "queued frames were lost, duplicated or notified before consumption");
             ++done;
             // 两次收包均已完成，首条消息见空槽；随后在完成回调中启动第三次采集。
             if (i == 0)
-                require(device.start(TimedRequest{30}, [](auto) {}, {}),
+                require(device.start(timedPrototype(30), [](auto) {}, {}),
                         "completion callback could not start the next run");
         }, {}), "queued completion begin failed");
         state->allowData.release();
@@ -1193,10 +1196,10 @@ void staleAttemptDoesNotConsume(bool replaceOnline = false)
     auto gate = std::make_shared<FeedGate>();
     TimedCore device(audit);
     require(device.open(ProbeParams{state}) && spinUntil([&] { return device.isOpen(); }), "stale attempt open failed");
-    require(device.start(TimedRequest{30, gate}, [](auto) {}, {}), "stale attempt begin failed");
+    require(device.start(std::make_shared<TimedCollector>(TimedRequest{30, gate}), [](auto) {}, {}), "stale attempt begin failed");
     state->allowData.release(); acquire(gate->entered);
     if (replaceOnline)
-        require(device.start(TimedRequest{NoWatchdogMs}, [](auto) {}, {}), "online replacement of blocked attempt failed");
+        require(device.start(timedPrototype(NoWatchdogMs), [](auto) {}, {}), "online replacement of blocked attempt failed");
     else
         require(spinUntil([&] { return state->starts >= 2; }), "watchdog did not replace blocked attempt");
     gate->proceed.release(); acquire(state->afterData);
@@ -1396,7 +1399,7 @@ void requestResubmission()
         card.releaseLock(token);
         require(!card.holder() && audit.returns == 1 && state->stops == 1,
                 "late device notification changed the cancelled request");
-        require(card.begin(request.get(), [](auto) {}, {}), "canceled request still occupies device run slot");
+        require(card.begin(request, [](auto) {}, {}), "canceled request still occupies device run slot");
         card.stop({});
     }
 
@@ -1577,7 +1580,7 @@ void rejectedRequestCleanup()
             "foreign lock fixture failed to open");
     auto owner = std::make_shared<DeviceLock>("original owner");
     int cancellations = 0;
-    require(a.tryLock(owner) && a.begin(daqParams(1).get(), [&](auto frame) {
+    require(a.tryLock(owner) && a.begin(daqParams(1), [&](auto frame) {
         require(!frame, "foreign lock fixture unexpectedly completed");
         ++cancellations;
     }, owner), "foreign lock fixture failed to start");
@@ -1616,7 +1619,7 @@ void teardownSendFailures()
         int canceled = 0;
         const auto done = [&](auto frame) { require(!frame, "failed stop returned a completed frame"); ++canceled; };
         const ProbeRequest request{{{'s', 't', 'o', 'p'}}};
-        require(device->device().start(request, done, {}), "teardown probe start failed");
+        require(device->device().start(std::make_shared<const ProbeCollector>(request), done, {}), "teardown probe start failed");
         logs.clear();
         if (mode == 0) state->sendSucceeds = false;
         if (mode == 1) device->device().close();
@@ -1655,7 +1658,7 @@ void synchronousConnectionCleanup(bool oldHasRun, bool replaceConnection)
     oldLock->arm([&] { ++oldRang; });
     require(device.tryLock(oldLock), "old task lock rejected");
     if (oldHasRun)
-        require(device.start(TimedRequest{NoWatchdogMs}, [&](auto frame) {
+        require(device.start(timedPrototype(NoWatchdogMs), [&](auto frame) {
             require(!frame && QThread::currentThread() == device.thread(), "close result not canceled on owner thread");
             ++oldCanceled;
         }, oldLock), "old task rejected");
@@ -1676,7 +1679,7 @@ void synchronousConnectionCleanup(bool oldHasRun, bool replaceConnection)
     auto newLock = std::make_shared<DeviceLock>("new task");
     newLock->arm([&] { ++newRang; });
     require(device.tryLock(newLock), "new task lock rejected after queued cleanup");
-    require(device.start(TimedRequest{30}, [&](auto frame) {
+    require(device.start(timedPrototype(30), [&](auto frame) {
         require(!frame, "unfinished new task unexpectedly completed");
         ++newCanceled;
     }, newLock), "new task rejected after queued cleanup");
@@ -1709,7 +1712,7 @@ void reconnectBeforeQueuedConnection(bool timedNext)
     auto lock = std::make_shared<DeviceLock>("new task before old notification");
     lock->arm([&] { ++rang; });
     require(device.tryLock(lock), "new connection not admitted before old notification");
-    require(device.start(TimedRequest{timedNext ? 30 : NoWatchdogMs}, [&](auto frame) {
+    require(device.start(timedPrototype(timedNext ? 30 : NoWatchdogMs), [&](auto frame) {
         require(!frame, "unfinished task unexpectedly completed");
         ++canceled;
     }, lock), "late-disconnect new task rejected");
@@ -2297,15 +2300,18 @@ void mcztParameterSnapshot()
     auto state = std::make_shared<ProbeState>();
     state->waitData = true;
     require(receiver.open(ProbeParams{state}) && spinUntil([&] { return receiver.isOpen(); }), "receiver offline");
-    const auto local = gimbal.paramsFor(target, hold, 10, 1);
+    auto local = gimbal.paramsFor(target, hold, 10, 1);
     SimGimbalDevice simulation(nullptr);
     const auto foreign = simulation.paramsFor(target, hold, 10, 1);
     int canceled = 0;
-    require(local && foreign && receiver.begin(local.get(), [&](auto result) {
+    const std::weak_ptr<const GMBCollector> originalPrototype = local;
+    require(local && foreign && receiver.begin(local, [&](auto result) {
         require(!result, "unexpected completed position");
         ++canceled;
     }, {}), "another device of the same model must accept the request");
-    require(!receiver.begin(foreign.get(), {}, {}), "another model accepted the motion request");
+    local.reset();
+    require(originalPrototype.expired(), "active motion retained its prototype after snapshotting");
+    require(!receiver.begin(foreign, {}, {}), "another model accepted the motion request");
     receiver.stop({});
     require(canceled == 1, "wrong-model request replaced the active motion");
 }
