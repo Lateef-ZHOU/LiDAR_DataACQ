@@ -2,6 +2,10 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-28 移除 promise 的 held 读口（用户定）
+
+DeviceCore 本地提交 `b0c862a`。删除 `promise_type::held()` 及其类型断言。Windows Release 增量构建和 DeviceCore 公开头独立编译通过，DeviceCore 测试 16/16。主程序使用本地 DeviceCore 增量构建，测试 8/8，离屏启动 8 秒的标准错误与 215 字节基线一致。
+
 ## 2026-11-28 设备归还锁时调用取消回调（用户定）
 
 DeviceCore 本地提交 `1ef8c3e`。双设备回归确认 B、A 按顺序各响一次，promise 取走令牌后逐台归还。联调从设备入口归还仍装有旧回调的令牌，核对迟到通知和重复归还后协程返回次数仍为一次。

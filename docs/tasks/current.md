@@ -29,7 +29,7 @@
 - `SimCardParams::sourceKey` 改为对象地址，仅比较连接身份；`SimCardDevice` 删除 `objectOf` 与 C++ `destroyed` 注销链，新增 `removeGimbal`，两个 QML 页面按连接阶段注册/注销云台。
 - `GMBFamily` 直接持有安装标定并实现 `setMounting()` / `mounting()`，`mounting()` 按值返回；`GMBDevice` 不再保存标定或覆写这两个接口，失败日志仍保持原提示。
 - 设备生命周期探针的 QML 夹具改为 `property var gimbalWatcher: Connections`，修复 `QtObject` 内不能直接声明 `Connections` 的语法问题；生命周期专项恢复 8/8。
-- `DeviceCoro::held()` 改为按值返回 `std::shared_ptr<const DeviceLock>`；`DeviceLock::holder()` 改为按值返回 `std::string`，删除 `const &` / `const &&` 重载。
+- promise 私有持有本帧的只读令牌份额，业务从协程形参取得令牌。`DeviceLock::holder()` 按值返回占用者名称。
 - `GMBCollector::measured()` 改为按值返回 `std::optional<PanTiltModel>`，删除 `const &` / `const &&` 重载；`TaskBase` 和测试改为值快照语义。
 - `GimbalModel::distance` 改为 `axisDistances`，基类返回逐轴误差数组；`GMBCollector` 直接消费数组并分别判定 pan/tilt 容差，测试和探针同步迁移。
 - 完成 DeviceCore 与 FamilyCore 全部生产头文件逐文件审查；除已修复的重复空锁检查外未发现新的生产控制流或对象寿命错误，已清理失效注释与无效包含。
