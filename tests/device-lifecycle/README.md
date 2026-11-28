@@ -26,7 +26,7 @@
 | `daq_request_lifecycle` | `--daq-request-lifecycle` | 参数构造、独立重试实例、主线程消费、单卡快照、销毁与取消 |
 | `start_replacement` | `--start-replacement` | 在线替换、计时策略、旧完成与新看门狗、陈旧收包 CAS |
 
-旧的“空 Collector”“复用原型”“静态工厂所有权”名称已退役。当前测试实际传请求参数；拒收场景由真实验锁或型号参数校验触发，不再构造空原型，也不声称检查已删除的 makeSelf 或独立 DAQ 处理线程。
+`run_awaiter_requests` 给已连接并持锁的 A、B 顺序下单。B 分别收到空指针和另一型号的 Collector 原型。两种情况下，B 报告拒收时 A 已发出一次启动命令；整组返回空结果后，A 已发出一次停机命令，B 的启动次数为零，两台设备均已释锁。
 
 虚拟转台连接采用无参 open；任务序列显式传入 30/20 °/s，定位速度来自本次请求，不再来自连接初值。设备页草稿编辑、持锁定位拒绝和下一次定位采用新速度由 SimGimbalDevice/tests/smoke.cpp 在两种真实 QML 页面验证。
 

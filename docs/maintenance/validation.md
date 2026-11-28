@@ -2,6 +2,14 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-28 设备按顺序验收原型指针（用户定）
+
+DeviceCore `edf07f1`、FamilyCore `7c6a55a`、cdl5Device `abfb1e8`。两台已连接设备均取得本轮锁。B 分别收到空原型和另一型号的原型，发出拒收日志时均已观测到 A 启动一次、尚未停机。返回后 A 停机一次，B 启动零次，协程只交付一次空结果，两台均已释锁。空请求表另有独立回归。
+
+Windows Release 增量构建及 DeviceCore 公开头独立编译通过。DeviceCore 16/16、FamilyCore 17/17、CDL5 4/4、设备生命周期 8/8、主程序 8/8 通过。主程序 qmllint 通过，离屏运行 8 秒，标准错误与 215 字节基线一致。
+
+独立绘图原型 `sim_surface_probe` 的下单调用已同步。该目标单独构建仍失败，原型沿用了 `GMBDeviceBase`、四参数 `prepareSurface` 和 `WindField.h` 等旧接口。
+
 ## 2026-11-28 单设备也按请求表提交（用户定）
 
 DeviceCore `6e36ba4` 删除单请求构造，编译期验证等待器接受请求表并拒绝单个请求。FamilyCore `5196cc3` 将云台定位和单卡采集接入同一个列表入口。

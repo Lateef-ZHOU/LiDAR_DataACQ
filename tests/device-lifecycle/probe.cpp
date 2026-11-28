@@ -3,6 +3,7 @@
 #include "ChartTypes.h"
 #include "DAQFamily/AcqSaver.h"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <coroutine>
@@ -891,7 +892,7 @@ void queuedCompletionDestruction()
     auto audit = std::make_shared<ConsumeAudit>();
     auto device = std::make_unique<RoutingDAQ>(audit);
     require(device->open(ProbeParams{state}) && spinUntil([&] { return device->isOpen(); }), "queued completion open failed");
-    require(device->begin(*daqParams(1), [](auto) { qFatal("completion delivered after device destruction"); }, {}),
+    require(device->begin(daqParams(1).get(), [](auto) { qFatal("completion delivered after device destruction"); }, {}),
             "queued completion start failed");
     state->allowData.release();
     acquire(state->afterData); // 帧已完成，消息还在 GUI 队列，退出策略允许放弃这一帧。
@@ -915,7 +916,7 @@ void acquisitionStartAndSaveSnapshot()
     require(card.open(ProbeParams{state}) && spinUntil([&] { return card.isOpen(); }), "save probe open failed");
     state->sendSucceeds = false;
     bool called = false;
-    require(card.begin(*daqParams(1), [&](auto frame) { require(!frame, "canceled failed send produced data"); called = true; }, {}) && !called,
+    require(card.begin(daqParams(1).get(), [&](auto frame) { require(!frame, "canceled failed send produced data"); called = true; }, {}) && !called,
             "failed command without watchdog rejected an admitted request");
     card.stop({});
     require(called, "failed send request was not retained for cancellation");
@@ -1049,8 +1050,8 @@ void collectorParameterContracts()
     checkConstruction.template operator()<LidarQ640x128Collector>();
     checkConstruction.template operator()<SimCardCollector>();
     // 族入口接收 Collector 原型；接单时检查型号并创建本次尝试。
-    static_assert(requires(DAQFamily &d, const DAQCollector &p) { d.begin(p, DoneFn<DAQCollector>{}, {}); });
-    static_assert(requires(GMBFamily &g, const GMBCollector &p) { g.begin(p, DoneFn<GMBCollector>{}, {}); });
+    static_assert(requires(DAQFamily &d, const DAQCollector *p) { d.begin(p, DoneFn<DAQCollector>{}, {}); });
+    static_assert(requires(GMBFamily &g, const GMBCollector *p) { g.begin(p, DoneFn<GMBCollector>{}, {}); });
 }
 
 // 在线替换只由准入权限决定；未完成的旧请求不交付，定时策略完全取新请求。
@@ -1395,7 +1396,7 @@ void requestResubmission()
         card.releaseLock(token);
         require(!card.holder() && audit.returns == 1 && state->stops == 1,
                 "late device notification changed the cancelled request");
-        require(card.begin(*request, [](auto) {}, {}), "canceled request still occupies device run slot");
+        require(card.begin(request.get(), [](auto) {}, {}), "canceled request still occupies device run slot");
         card.stop({});
     }
 
@@ -1424,23 +1425,31 @@ void requestResubmission()
         require(sa->stops == 0 && sb->stops == 0, "normal completion sent an unnecessary stop");
     }
 
-    // 第二项缺少参数，即使第一项有效，整批也须在首次下单前拒绝。
-    auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
-    sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
-    RoutingDAQ a(std::make_shared<ConsumeAudit>()), b(std::make_shared<ConsumeAudit>());
-    require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.isOpen() && b.isOpen(); }),
-            "reuse rejection open failed");
-    // B 保留原持有者的锁。
-    const auto foreign = std::make_shared<DeviceLock>("other task");
-    require(b.tryLock(foreign), "foreign owner could not occupy B");
-    CoroContractAudit audit;
-    DeviceCoro rejected(audit.run(std::make_unique<DeviceLock>("coro contracts"), {a},
-                                  {{a, {daqParams()}}, {b, {nullptr}}}));
-    require(rejected.done() && audit.returns == 1 && !audit.success && sa->starts == 0 && sa->stops == 0
-                && sb->starts == 0 && !a.holder().has_value() && b.holder() == foreign->holder(),
-            "a null parameter touched a device");
-    b.releaseLock(foreign);
-    qInfo("PASS: request cancellation, batch completion order, new-result identity and null parameter rejection");
+    const std::array<std::shared_ptr<DAQCollector>, 2> invalid{nullptr, std::make_shared<SimCardCollector>(TestDaqKey{}, 1)};
+    for (const auto &prototype : invalid)
+    {
+        auto sa = std::make_shared<ProbeState>(), sb = std::make_shared<ProbeState>();
+        sa->waitData = sb->waitData = sa->repeatData = sb->repeatData = true;
+        int rejections = 0;
+        RoutingDAQ a(std::make_shared<ConsumeAudit>()), b(std::make_shared<ConsumeAudit>());
+        require(a.open(ProbeParams{sa}) && b.open(ProbeParams{sb}) && spinUntil([&] { return a.isOpen() && b.isOpen(); }),
+                "prototype rejection open failed");
+        QObject::connect(&b, &ProbeHandle::logMessage, &b, [&](const std::string &text) {
+            if (text == "运行原型为空或与设备型号不匹配，未启动")
+            {
+                ++rejections;
+                require(sa->starts == 1 && sa->stops == 0 && sb->starts == 0, "B must reject while A is running");
+            }
+        });
+        CoroContractAudit audit;
+        DeviceCoro rejected(audit.run(std::make_unique<DeviceLock>("coro contracts"), {a, b},
+                                      {{a, {daqParams()}}, {b, {prototype}}}));
+        require(rejections == 1 && rejected.done() && audit.returns == 1 && audit.results.empty(),
+                "invalid prototype must reject the group exactly once");
+        require(sa->starts == 1 && sa->stops == 1 && sb->starts == 0 && !a.holder() && !b.holder(),
+                "prototype rejection must stop A and release both locks without starting B");
+    }
+    qInfo("PASS: request cancellation, batch completion order, new-result identity and ordered rollback on invalid prototypes");
 }
 
 void coroutineContracts()
@@ -1568,7 +1577,7 @@ void rejectedRequestCleanup()
             "foreign lock fixture failed to open");
     auto owner = std::make_shared<DeviceLock>("original owner");
     int cancellations = 0;
-    require(a.tryLock(owner) && a.begin(*daqParams(1), [&](auto frame) {
+    require(a.tryLock(owner) && a.begin(daqParams(1).get(), [&](auto frame) {
         require(!frame, "foreign lock fixture unexpectedly completed");
         ++cancellations;
     }, owner), "foreign lock fixture failed to start");
@@ -2292,11 +2301,11 @@ void mcztParameterSnapshot()
     SimGimbalDevice simulation(nullptr);
     const auto foreign = simulation.paramsFor(target, hold, 10, 1);
     int canceled = 0;
-    require(local && foreign && receiver.begin(*local, [&](auto result) {
+    require(local && foreign && receiver.begin(local.get(), [&](auto result) {
         require(!result, "unexpected completed position");
         ++canceled;
     }, {}), "another device of the same model must accept the request");
-    require(!receiver.begin(*foreign, {}, {}), "another model accepted the motion request");
+    require(!receiver.begin(foreign.get(), {}, {}), "another model accepted the motion request");
     receiver.stop({});
     require(canceled == 1, "wrong-model request replaced the active motion");
 }

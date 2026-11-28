@@ -325,7 +325,7 @@ Item {
     int completed = 0;
     QSignalSpy consumed(card, &SimCardDevice::specReady);
     check("fixed-window acquisition begins before chart destruction",
-          card->begin(card->collectorFor(1, {}), [&](auto) { ++completed; }, {}));
+          card->begin(card->paramsFor(1).get(), [&](auto) { ++completed; }, {}));
     delete chart;
     check("QML query rejects destroyed chart without backend pointer", query(second, begin, end).value<WorldPoseHistory>().empty());
     QTest::qWait(1400);
