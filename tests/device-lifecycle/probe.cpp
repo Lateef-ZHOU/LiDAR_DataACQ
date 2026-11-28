@@ -1499,10 +1499,11 @@ void requestResubmission()
         CoroContractAudit audit;
         DeviceCoro rejected(audit.run(std::make_unique<DeviceLock>("coro contracts"), {a, b},
                                       {{{daqParams()}, a}, {{prototype}, b}}));
+        QCoreApplication::processEvents(); // 临时等待器已析构，也让任何排队回报到达。
         require(rejections == 1 && rejected.done() && audit.returns == 1 && audit.results.empty(),
                 "invalid prototype must reject the group exactly once");
-        require(sa->starts == 1 && sa->stops == 1 && sb->starts == 0 && !a.holder() && !b.holder(),
-                "prototype rejection must stop A and release both locks without starting B");
+        require(sa->starts == 1 && sa->stops == 1 && sb->starts == 0 && sb->stops == 0 && !a.holder() && !b.holder(),
+                "repeated withdrawal must send one stop to active A and none to idle B");
     }
     qInfo("PASS: request cancellation, batch completion order, new-result identity and ordered rollback on invalid prototypes");
 }
