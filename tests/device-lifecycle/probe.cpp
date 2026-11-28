@@ -1323,7 +1323,7 @@ struct SingleAwaiterAudit
 
 void awaiterHandoffs()
 {
-    // 单设备构造既覆盖成功，也覆盖取消；请求留在等待器账本直到等待器销毁，协程参数不另保留。
+    // 单设备构造覆盖成功和取消；原型移交设备，等待器只接收本轮的完成帧。
     for (const bool cancel : {false, true})
     {
         auto state = std::make_shared<ProbeState>();
@@ -1429,15 +1429,24 @@ void requestResubmission()
         const auto previous = audit.results[1];
         require(previous->settled(), "previous B frame must be complete");
         CoroContractAudit single;
-        DeviceCoro refused(single.run(std::make_unique<DeviceLock>("coro contracts"), {b}, {{{previous}, b}}));
-        require(refused.done() && single.returns == 1 && single.results.empty() && sb->starts == 1,
-                "a settled prototype was submitted or returned as a fresh result");
-        CoroContractAudit partial;
-        DeviceCoro rejected(partial.run(std::make_unique<DeviceLock>("coro contracts"), {a, b},
-                                        {{{daqParams()}, a}, {{previous}, b}}));
-        require(rejected.done() && partial.returns == 1 && partial.results.empty() && sa->starts == 2
-                && sa->stops == 1 && sb->starts == 1 && !a.holder() && !b.holder(),
-                "settled B prototype did not reject and withdraw the new A request");
+        DeviceCoro restarted(single.run(std::make_unique<DeviceLock>("coro contracts"), {b}, {{{previous}, b}}));
+        require(!restarted.done() && single.returns == 0 && sb->starts == 2, "completed B frame did not start a new run");
+        sb->allowData.release(); acquire(sb->afterData);
+        require(spinUntil([&] { return single.returns == 1 && cb->snapshot().size() == 2; })
+                && restarted.done() && single.results.size() == 1 && single.results[0] == cb->snapshot().back()
+                && single.results[0] != previous, "B did not deliver its new frame");
+
+        CoroContractAudit pair;
+        DeviceCoro mixed(pair.run(std::make_unique<DeviceLock>("coro contracts"), {a, b}, {{{daqParams()}, a}, {{previous}, b}}));
+        require(!mixed.done() && sa->starts == 2 && sb->starts == 3, "mixed prototypes did not start both devices");
+        sa->allowData.release(); acquire(sa->afterData);
+        QCoreApplication::sendPostedEvents(&a, QEvent::MetaCall);
+        require(!mixed.done() && pair.returns == 0, "previous B frame counted towards the new pair");
+        sb->allowData.release(); acquire(sb->afterData);
+        require(spinUntil([&] { return pair.returns == 1 && ca->snapshot().size() == 2 && cb->snapshot().size() == 3; })
+                && mixed.done() && pair.results.size() == 2 && pair.results[0] == ca->snapshot().back()
+                && pair.results[1] == cb->snapshot().back() && pair.results[1] != previous && pair.results[1] != single.results[0]
+                && !a.holder() && !b.holder() && sa->stops == 0 && sb->stops == 0, "mixed batch lost its fresh results");
     }
 
     const std::array<std::shared_ptr<DAQCollector>, 2> invalid{nullptr, std::make_shared<SimCardCollector>(TestDaqKey{}, 1)};
