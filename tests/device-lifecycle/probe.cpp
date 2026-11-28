@@ -1386,7 +1386,9 @@ void awaiterHandoffs()
             }
             require(audit.returns == 1 && audit.success == !cancel && !card.holder().has_value(), "single handoff exit changed");
             require(state->stops == (cancel ? 1 : 0), "single handoff stopped wrong request");
-            require(DeviceLock::dropLock(token) && audit.returns == 1, "late lock return repeated single handoff or lost the token");
+            require(token && card.tryLock(token), "could not reinstall the single handoff token");
+            card.releaseLock(token);
+            require(!card.holder() && audit.returns == 1, "late device notification repeated single handoff");
         }
         group.reset();
         require(audit.requestLock.expired(), "single handoff leaked its lock");
@@ -1430,8 +1432,10 @@ void requestResubmission()
         group.reset();
         require(audit.returns == 1 && !audit.success && !card.holder().has_value() && state->stops == 1,
                 "cancellation left the request running");
-        require(DeviceLock::dropLock(token) && audit.returns == 1 && state->stops == 1,
-                "late lock return changed the completed request or lost the token");
+        require(token && card.tryLock(token), "could not reinstall the cancelled request token");
+        card.releaseLock(token);
+        require(!card.holder() && audit.returns == 1 && state->stops == 1,
+                "late device notification changed the cancelled request");
         require(card.begin(*request, [](auto) {}, {}), "canceled request still occupies device run slot");
         card.stop({});
     }
@@ -1518,8 +1522,11 @@ void coroutineContracts()
                     "completion or consumption lost after cancellation");
             require(audit.success == (mode == 0), "queued completion changed cancellation result");
             if (group) require(group->done(), "completed coroutine did not reach final suspend");
-            require(DeviceLock::dropLock(token) && !DeviceLock::dropLock(token) && audit.returns == 1,
-                    "repeated return must take the token once and never resume a completed wait");
+            require(card.tryLock(token), "could not reinstall the completed wait token");
+            card.releaseLock(token);
+            card.releaseLock(token);
+            require(!card.holder() && audit.returns == 1,
+                    "repeated device release must never resume a completed wait");
         }
         group.reset();
         QCoreApplication::processEvents();
