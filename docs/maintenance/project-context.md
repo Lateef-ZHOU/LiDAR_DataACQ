@@ -70,7 +70,7 @@ Algorithm 的 ObjectPolicy.h 提供 DISABLE_COPY、DISABLE_MOVE、DISABLE_COPY_M
 
 ## 当前设备与采集链
 
-一个协程内任一参与设备被外部促停，会沿现有锁/完成链结束整个协程。末端官邸经 GMBDevice / DAQDevice、FamilyDevice 继承 Device 与纯 C++ 的 GMBFamily / DAQFamily；Device 继承 Handle 和 DeviceBase，唯一 QObject 来自 Handle。onStream/onConsume 是虚函数；族对象不另持 Core，也没有 DAQ 处理线程。
+用户停止任务时由协程持有者显式响铃；参与设备主动关闭时在摘锁前对原令牌响铃，当前等待以空结果结束。正常归还锁、试锁回滚和协程自然结束仅释放占用。末端官邸经 GMBDevice / DAQDevice、FamilyDevice 继承 Device 与纯 C++ 的 GMBFamily / DAQFamily；Device 继承 Handle 和 DeviceBase，唯一 QObject 来自 Handle。onStream/onConsume 是虚函数；族对象不另持 Core，也没有 DAQ 处理线程。
 
 官邸 paramsFor 签发型号 Collector 原型，型号子类持只读预参。协程在主线程逐束更新 DAQCollector::runtime；FamilyDevice::begin 核对型号，Device 验锁后由原型 makeSelf 生成独立尝试。看门狗从当前尝试重建，仅复制其配置。分包采集卡收到首个有效包时才分配整帧缓冲，完成后以只读份额消费和回报。
 

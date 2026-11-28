@@ -1848,7 +1848,7 @@ void lockHolderOwnership()
     auto held = observed.lock();
     require(held != nullptr, "devices failed to retain their token");
     a.releaseLock(held);
-    require(!a.holder().has_value() && b.holder() == held->holder() && rings == 1,
+    require(!a.holder().has_value() && b.holder() == held->holder() && rings == 0,
             "releasing one device erased the other device's holder");
     require(a.tryLock({}) && !a.holder().has_value(), "empty token created occupancy");
     require(qmlHolder() == QStringLiteral("free"), "released holder remained visible in QML");
@@ -1859,7 +1859,7 @@ void lockHolderOwnership()
     require(qmlHolder() == QStringLiteral("free"), "unnamed lock release did not clear QML holder");
     b.close();
     QCoreApplication::sendPostedEvents(&b, QEvent::MetaCall);
-    require(rings == 1, "closing the second device repeated an already consumed callback");
+    require(rings == 1, "closing the remaining device did not cancel the wait exactly once");
     require(!b.holder().has_value() && held->holder() == "共享任务·风场",
             "closing a device changed the surviving token's holder");
     held.reset();
