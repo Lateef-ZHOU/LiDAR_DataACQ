@@ -37,10 +37,10 @@
 按用户指挥逐项改造 DeviceCore；下列尚未完成部分继续暂缓。
 
 1. 命令集合边界（已完成，2026-11-17）：Collector::buildStart/buildStop、型号 stopCommands 和 GMB 集合工厂统一按值返回 vector<vector<unsigned char>>；Device::send、launch 和 teardown 直接交给 Handle，不再转换 Qt 命令表。GMB 保留既有不可变命令缓存，按用户指定的值返回接口复制该缓存，不宣称全链零复制。仍使用 QByteArray 的单条协议编码器在集合工厂出口转换，不新增兼容入口、转换包装或成员缓存。
-2. 多余声明与包含：Device<HandleT, CollectorT> 的默认析构声明及 DeviceBase.h 的 <functional> 可整理；Collector 与 AwaiterBase 的 protected 析构承担访问限制，应保留。本轮不删除。
+2. 多余声明与包含：Device<HandleT, CollectorT> 的默认析构声明及 DeviceBase.h 的 <functional> 可整理；Collector 的 protected 析构承担访问限制，应保留。
 3. 旧说明：DeviceBase.h 末尾仍将 DeviceCoro.h 归入 FamilyCore；关闭通知说明写停机发送由 Handle 判定，但 teardown 实际仍先检查 isOpen。后续按实际行为纠正，不借注释整理改变关闭逻辑。RunBase.h 的命令所有权说明已随集合返回类型迁移纠正。
 
-既有等待器合并、成功账本复制、异常诊断及手动运动替换重试的待办保持。
+成功账本复制、异常诊断及手动运动替换重试继续暂缓。
 
 ## 暂缓：Pcap 接收截取长度与协议上限（2026-11-17 用户定）
 
@@ -143,11 +143,10 @@
 - 现状：DAQ/GMB 的 begin 均对空原型与类型不符沿用同一条型号不匹配日志。此前同条暂缓的绘图辅助接口，已按本轮模块边界裁定迁出 DAQDeviceBase，不再列为未完成。
 - 待定：空 Collector 的日志继续暂缓，不随此次模块拆分改变。
 
-## 暂缓：等待器合并与异常诊断（2026-10-25，用户定）
+## 暂缓：等待器成功账本复制与异常诊断（2026-10-25，2026-11-28 更新范围）
 
-- 意图：减少等待器内部不必要的通用层和成功结果复制，明确协程异常的诊断方式。
-- 现状：AwaiterBase 仅供 RunAwaiter 使用，仍独立持有 Cell，RunAwaiter 另持账本；全员完成时复制账本到结果槽。unhandled_exception 保持吞掉异常并进入既有收尾。同日后续已修复提交时原型未移出导致的旧结果误判和漏撤单，完成汇总只判非空、HeldLock 移动交锁及单项账本就地构造也已完成；未合并等待器或修改成功账本复制。
-- 待定：是否合并等待器、何时移交成功账本，以及是否记录异常及日志出口；用户尚未授权实施，不新增状态、锁、转发或同步完成兼容层。
+- 2026-11-28 已完成：等待器合入 RunAwaiter。设备账本、交付结果和续体按本轮共同保活，回调弱持状态。
+- 待定：是否移交成功账本，以及是否记录未处理异常。当前成功路径复制结果份额，unhandled_exception 沿既有策略收尾。
 - 2026-11-17 局部整理：参数请求链中的单设备构造改为 emplace_back，去掉临时 Order 对 const 请求成员的额外复制；AwaiterBase 构造删除不成立的 noexcept。上述三项仍暂缓，成功结果账本复制及 unhandled_exception 策略未改。
 
 ## 当前待办导航

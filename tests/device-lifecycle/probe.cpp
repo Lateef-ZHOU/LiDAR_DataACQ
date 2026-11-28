@@ -1275,48 +1275,6 @@ static_assert(!std::is_constructible_v<RunAwaiter<GMBFamily>, std::shared_ptr<De
 static_assert(!std::is_constructible_v<RunAwaiter<DAQFamily>, std::shared_ptr<DeviceLock>,
                                        RunAwaiter<GMBFamily>::Requests>);
 
-void weakWaitLifetime()
-{
-    // 保留生产 Resumer 超过等待器寿命，确认回调既不保活结果，也不接收迟到结果。
-    using Result = std::shared_ptr<int>;
-    using Base = AwaiterBase<Result>;
-    class Wait final : public Base
-    {
-    public:
-        Wait(Resumer &out, bool accept) : Base({}), out_(out), accept_(accept) {}
-    private:
-        bool onSuspend(const Resumer &resume) override { out_ = resume; return accept_; }
-        Resumer &out_;
-        const bool accept_;
-    };
-    static_assert(fixedAwaiterIdentity<Wait>);
-    for (const bool accept : {false, true}) {
-        Base::Resumer retained;
-        std::weak_ptr<int> observed;
-        {
-            Wait wait(retained, accept);
-            require(wait.await_suspend(std::noop_coroutine()) == accept, "unexpected wait admission");
-            auto data = std::make_shared<int>(42);
-            observed = data;
-            retained(std::move(data));
-            if (accept) {
-                require(!observed.expired(), "accepted wait lost its result");
-                retained({});
-                require(!observed.expired(), "late empty callback overwrote the accepted result");
-            } else {
-                require(observed.expired(), "rejected wait retained data without a continuation");
-            }
-        }
-        require(observed.expired(), "retained resumer kept the destroyed wait result alive");
-        auto late = std::make_shared<int>(43);
-        observed = late;
-        retained(std::move(late));
-        require(observed.expired(), "late callback retained data after wait destruction");
-        retained({});
-    }
-    qInfo("PASS: non-copyable waiters, weak resumer lifetime and discarded late results");
-}
-
 struct CoroContractAudit
 {
     int returns = 0;
@@ -1486,7 +1444,6 @@ void requestResubmission()
 
 void coroutineContracts()
 {
-    weakWaitLifetime();
     // 同一真实 Device/Handle 链：排队完成、析构取消后迟到完成、空名单不挂起。
     for (int mode = 0; mode < 3; ++mode)
     {

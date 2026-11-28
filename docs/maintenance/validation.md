@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-28 合并设备等待器（用户定）
+
+DeviceCore 本地提交 `f10e585`。原基类探针迁入库内，使用 RunAwaiter 和设备接收的真实完成回调，覆盖整组接受、部分拒收、等待器销毁后保留回调及结果份额释放。
+
+Windows Release 增量构建和 DeviceCore 公开头独立编译通过。DeviceCore 16/16、设备生命周期 8/8、主程序 8/8 全部通过，主程序 qmllint 通过。离屏启动 8 秒，标准错误与 215 字节基线逐字节一致。
+
 ## 2026-11-28 移除 promise 的 held 读口（用户定）
 
 DeviceCore 本地提交 `b0c862a`。删除 `promise_type::held()` 及其类型断言。Windows Release 增量构建和 DeviceCore 公开头独立编译通过，DeviceCore 测试 16/16。主程序使用本地 DeviceCore 增量构建，测试 8/8，离屏启动 8 秒的标准错误与 215 字节基线一致。
