@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-28 请求按聚合顺序初始化（用户定）
+
+DeviceCore `7958433`、FamilyCore `03e89e6`。编译期断言确认 `Request` 是聚合类型。单卡测试、任务选卡、云台定位和生命周期探针均按 `{{prototype}, device}` 构造请求。多卡用例按原顺序核对各设备收到的原型和返回的结果。
+
+Windows Release 构建和公开头编译通过。DeviceCore 16/16、FamilyCore 17/17、设备生命周期 8/8、主程序 8/8 通过。主程序 qmllint 和 8 秒离屏冒烟通过，标准错误与上一轮的 215 字节基线一致。
+
 ## 2026-11-28 Request 继承族原型数组（用户定）
 
 DeviceCore `2ac86c0`、FamilyCore `08faf69`。编译期验证一槽和四槽请求都公开继承对应的族原型数组。等待器、单卡测试和任务采集通过 `front()` 取原型，继续用 `device` 标识接单设备。
