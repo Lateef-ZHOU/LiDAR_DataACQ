@@ -1370,7 +1370,7 @@ void awaiterHandoffs()
             std::make_unique<DeviceLock>("single handoff"), {card}, card, daqParams(1))));
         require(!group->done(), "single handoff finished before completion");
         {
-            const auto token = audit.requestLock.lock();
+            std::shared_ptr<const DeviceLock> token = audit.requestLock.lock();
             if (cancel)
                 group.reset();
             else
@@ -1383,8 +1383,7 @@ void awaiterHandoffs()
             }
             require(audit.returns == 1 && audit.success == !cancel && !card.holder().has_value(), "single handoff exit changed");
             require(state->stops == (cancel ? 1 : 0), "single handoff stopped wrong request");
-            token->ring();
-            require(audit.returns == 1, "late cancellation resumed single handoff twice");
+            require(DeviceLock::dropLock(token) && audit.returns == 1, "late lock return repeated single handoff or lost the token");
         }
         group.reset();
         require(audit.requestLock.expired(), "single handoff leaked its lock");
@@ -1424,12 +1423,12 @@ void requestResubmission()
         auto group = std::unique_ptr<DeviceCoro>(new DeviceCoro(audit.run(
             std::make_unique<DeviceLock>("coro contracts"), {card}, {{card, {request}}})));
         require(!group->done() && state->starts == 1, "reuse request did not suspend");
-        const auto token = audit.requestLock.lock();
+        std::shared_ptr<const DeviceLock> token = audit.requestLock.lock();
         group.reset();
         require(audit.returns == 1 && !audit.success && !card.holder().has_value() && state->stops == 1,
                 "cancellation left the request running");
-        token->ring();
-        require(audit.returns == 1 && state->stops == 1, "repeat cancellation changed the completed wait");
+        require(DeviceLock::dropLock(token) && audit.returns == 1 && state->stops == 1,
+                "late lock return changed the completed request or lost the token");
         require(card.begin(*request, [](auto) {}, {}), "canceled request still occupies device run slot");
         card.stop({});
     }
@@ -1502,7 +1501,7 @@ void coroutineContracts()
         else
         {
             require(!group->done() && audit.returns == 0 && card.holder().has_value(), "accepted request did not suspend");
-            auto token = audit.requestLock.lock();
+            std::shared_ptr<const DeviceLock> token = audit.requestLock.lock();
             require(token != nullptr, "accepted request lost its token");
             state->allowData.release();
             acquire(state->afterData); // 完成已从 worker 排队，GUI 尚未处理。
@@ -1516,9 +1515,8 @@ void coroutineContracts()
                     "completion or consumption lost after cancellation");
             require(audit.success == (mode == 0), "queued completion changed cancellation result");
             if (group) require(group->done(), "completed coroutine did not reach final suspend");
-            token->ring();
-            token->ring();
-            require(audit.returns == 1, "repeated cancellation resumed a completed wait");
+            require(DeviceLock::dropLock(token) && !DeviceLock::dropLock(token) && audit.returns == 1,
+                    "repeated return must take the token once and never resume a completed wait");
         }
         group.reset();
         QCoreApplication::processEvents();
@@ -1848,8 +1846,8 @@ void lockHolderOwnership()
     auto held = observed.lock();
     require(held != nullptr, "devices failed to retain their token");
     a.releaseLock(held);
-    require(!a.holder().has_value() && b.holder() == held->holder() && rings == 0,
-            "releasing one device erased the other device's holder");
+    require(!a.holder().has_value() && b.holder() == held->holder() && rings == 1,
+            "returning one lock must consume the callback once and preserve the other device's holder");
     require(a.tryLock({}) && !a.holder().has_value(), "empty token created occupancy");
     require(qmlHolder() == QStringLiteral("free"), "released holder remained visible in QML");
     const auto unnamed = std::make_shared<DeviceLock>(std::string{});
@@ -1859,7 +1857,7 @@ void lockHolderOwnership()
     require(qmlHolder() == QStringLiteral("free"), "unnamed lock release did not clear QML holder");
     b.close();
     QCoreApplication::sendPostedEvents(&b, QEvent::MetaCall);
-    require(rings == 1, "closing the remaining device did not cancel the wait exactly once");
+    require(rings == 1, "closing the remaining device consumed the shared callback again");
     require(!b.holder().has_value() && held->holder() == "共享任务·风场",
             "closing a device changed the surviving token's holder");
     held.reset();
