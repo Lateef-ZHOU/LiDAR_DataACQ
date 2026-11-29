@@ -72,7 +72,7 @@ Algorithm 的 ObjectPolicy.h 提供 DISABLE_COPY、DISABLE_MOVE、DISABLE_COPY_M
 
 归还设备锁、设备主动关闭、试锁回滚和协程退出统一经 `dropLock()` 处理本台锁槽。摘下非空令牌后先发 `Released`，使监听者可回读当前占用或取得新锁；随后检查并调用旧令牌的取消铃。销毁协程时先归还锁，等同步回调返回再销毁帧。GMBDevice 和 DAQDevice 经 CollectingFamilyDevice 接单，FamilyDevice 绑定 Device 与对应的纯 C++ 族接口；Device 直接继承 Handle 和 DeviceBase，持有运行槽，唯一 QObject 来自 Handle。onStream/onConsume 是虚函数；族对象不另持 Core，也没有 DAQ 处理线程。
 
-手动控制的镭晟与 TCM232 使用 OthFamily。OthDevice 直接继承型号 Handle，通过 FamilyDevice 将 DeviceBase 与 OthFamily 绑定；串口与 UDP 都通过同一设备视图获取身份和锁。OthCollector 仅作为抽象原型类型，族接口拒收任务，手动命令由型号处理。
+手动控制的镭晟与 TCM232 使用 OthFamily。OthDevice 通过 FamilyDevice 将 `Device<HandleT, OthCollector>` 与 OthFamily 绑定。镭晟和温控共用具体的 OthCollector，其 onFeed 为空、settled 恒为 true。族接口 begin 总是返回 false，stop 为空操作；手动收包经公共 Device 交给型号的 onStream，关闭时先释锁，激光器随后发送一次关光命令。
 
 官邸 paramsFor 签发型号 Collector 原型，型号子类持只读预参。协程在主线程逐束更新 DAQCollector::runtime；CollectingFamilyDevice::begin 核对型号，Device 验锁后由原型 makeSelf 生成独立尝试。看门狗从当前尝试重建，仅复制其配置。分包采集卡收到首个有效包时才分配整帧缓冲，完成后以只读份额消费和回报。
 

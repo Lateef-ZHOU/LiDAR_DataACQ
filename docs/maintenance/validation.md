@@ -2,6 +2,14 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-29 手动设备复用完整 Device，保留族拒单（用户定）
+
+FamilyCore `3ba7cfe` 让镭晟和温控通过 `FamilyDevice<Device<HandleT, OthCollector>, OthFamily>` 进入公共设备链。OthCollector 是可默认构造的 final 类型；独立实例恒已齐，进料为空操作，启动和停止命令表为空，超时为 NoWatchdogMs。OthFamily 自身继续拒单，撤单为空操作。DeviceCore 位于原提交 `c2d3449`。
+
+镭晟 `e1152d0` 和温控 `3e1e558` 的串口及 UDP 后端在 onStream 中处理协议回报。模拟测试验证设备已连接且持有正确令牌时，具体 Oth 原型仍被拒绝。温控在拒单和撤单后继续收到合法手动回报，完成回调次数为零，发送计数和锁保持原值。激光器持锁关闭时通过仍可用的连接发送一次关光命令。
+
+Windows Release 使用配套本地源码。FamilyCore 16/16、镭晟 9/9、TCM232（含 QML）1/1、主程序 8/8、公开头编译、qmllint 和 8 秒离屏冒烟通过，冒烟标准错误与上一轮一致。TCM232 有一次在串口 Handle 的 75 ms 发送间隔断言失败，单独连续复跑三次均通过。主程序首次并行重新配置失败，单独重新配置并增量构建后通过。测试使用模拟收发。
+
 ## 2026-11-29 移除 DeviceEndpoint（用户定）
 
 DeviceCore `c2d3449` 的 Device 直接继承型号 Handle 和 DeviceBase。FamilyCore `27ee874` 的 OthDevice 直接继承型号 Handle，由 FamilyDevice<DeviceBase, OthFamily> 提供族视图。收集设备仍经 CollectingFamilyDevice 验型、接单和撤单，OthFamily 拒收任务。构造时由各自的 Handle 接收 QObject 父对象。
