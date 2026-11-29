@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-29 协程头末尾的对象分类断言（用户定）
+
+DeviceCore `8e0b81a` 在 `DeviceCoro.h` 末尾对六类使用共享 `ObjectPolicy.h` 做静态断言。独立构建取得固定提交的单个头文件并校验 SHA256。另验证 DeviceCore 与 Algorithm 的两种加载顺序，每种均编译了两种头文件包含顺序。隔离副本中把请求的设备绑定改回裸引用后，`Request` 和 `SingleRequest` 均在文件末尾的 `ValueObject` 断言处编译失败。
+
+Windows Release 单头编译、DeviceCore 16/16、设备生命周期 8/8、主程序 8/8 和 qmllint 通过。8 秒离屏冒烟的标准错误与上一轮一致。
+
 ## 2026-11-29 单项请求转交撤单（用户定）
 
 DeviceCore `ac51d62` 增加 `SingleRequest::stop(lock) const`。析构复位续体后通过每个保留的请求向它绑定的设备传递原令牌。Windows Release 公开头编译、DeviceCore 16/16 和主程序增量构建通过；8 秒离屏冒烟的标准错误与上一轮一致。

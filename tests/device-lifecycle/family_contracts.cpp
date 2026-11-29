@@ -10,8 +10,6 @@ static_assert(!std::derived_from<DAQFamily, DeviceBase>);
 static_assert(!std::derived_from<GMBFamily, DeviceBase>);
 static_assert(std::is_abstract_v<DAQFamily> && std::is_abstract_v<GMBFamily>);
 
-static_assert(StationaryObject<DeviceCoro>);
-static_assert(StationaryObject<DeviceCoro::promise_type>);
 static_assert(StationaryObject<RunAwaiter<DAQFamily>> && StationaryObject<RunAwaiter<GMBFamily>>);
 
 using CoroutineTraits = std::coroutine_traits<DeviceCoro, DAQFamily &, std::shared_ptr<DeviceLock>, DeviceCoro::DeviceList>;
