@@ -1497,7 +1497,7 @@ void requestResubmission()
         require(rejections == 1 && rejected.done() && audit.returns == 1 && audit.results.empty(),
                 "invalid prototype must reject the group exactly once");
         require(sa->starts == 1 && sa->stops == 1 && sb->starts == 0 && sb->stops == 0 && !a.holder() && !b.holder(),
-                "repeated withdrawal must send one stop to active A and none to idle B");
+                "wait destruction must send one stop to active A and none to idle B");
     }
     qInfo("PASS: request cancellation, batch completion order, new-result identity and ordered rollback on invalid prototypes");
 }
