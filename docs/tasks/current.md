@@ -2,6 +2,8 @@
 
 ## 已完成
 
+- 任务 stop/teardown 只为实际摘到的运行单发停机命令。云台显式手动停机仍能停止直发运动，重复撤单和空槽关闭均保持零发令。
+
 - 视强的 worker 在串口连接 Released 时清空两轴读数。自动重连后收到本次连接的两轴才发布完整位形，原任务继续等待。
 
 - 三个族都经过带具体 Collector 的 Device，并经 FamilyDevice 借出设备视图。DAQ/GMB 经 CollectingFamilyDevice 下单和撤单；镭晟与 TCM232 的串口、UDP 后端经 OthDevice 接入，OthFamily 拒收任务、撤单为空操作。

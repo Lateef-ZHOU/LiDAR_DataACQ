@@ -262,7 +262,6 @@ Q_SIGNALS:
 private:
     std::optional<QByteArray> onStream(std::span<const unsigned char> raw, RxTime at) override { return stream_(raw, at); }
     void PreDestruction() noexcept final { Device::PreDestruction(); }
-    std::vector<std::vector<unsigned char>> stopCommands() const override { return {}; } // 探针型号无独立停机命令
     const Stream stream_;
 };
 static_assert(std::derived_from<ProbeCore, ProbeHandle>);
@@ -786,7 +785,6 @@ public:
         if (accumSec < 0) return {};
         return this->parametersForModel(accumSec);
     }
-    std::vector<std::vector<unsigned char>> stopCommands() const override { return {}; } // 探针型号无独立停机命令
 Q_SIGNALS:
     void submitted(const std::shared_ptr<const RoutingCollector> &frame);
     void lockChanged(HandleCore::ResourcePhase) override;
@@ -873,7 +871,6 @@ private:
         // 此探针 Collector 留存整帧供排队消费，进入收集器前取得字节所有权。
         return QByteArray(reinterpret_cast<const char *>(raw.data()), static_cast<qsizetype>(raw.size()));
     }
-    std::vector<std::vector<unsigned char>> stopCommands() const override { return {}; } // 探针型号无独立停机命令
     void onConsume(const std::shared_ptr<const TimedCollector> &frame) override
     {
         require(QThread::currentThread() == QCoreApplication::instance()->thread(), "consume left the GUI thread");
@@ -1330,7 +1327,7 @@ struct SingleAwaiterAudit
 
 void awaiterHandoffs()
 {
-    // 云台有独立停机指令。没有运行单时，族撤单应静默，手动停止和断连仍应下发。
+    // 云台有独立停机指令。空槽撤单和关闭静默，显式手动停止仍可独立发令。
     {
         int sends = 0;
         WithDecode gimbal;
@@ -1344,8 +1341,18 @@ void awaiterHandoffs()
         gimbal.stop({});
         require(sends == 0, "idle withdrawal sent a hardware command");
         require(gimbal.issueStop() && sends == 1, "manual stop did not reach the idle gimbal");
+        int cancellations = 0;
+        require(gimbal.begin(gimbal.paramsFor(PanTiltModel(90, 45), std::chrono::seconds(2), 1, 1),
+            [&](auto result) {
+                require(!result, "manual stop completed the active run");
+                ++cancellations;
+            }, {}), "gimbal did not accept the positioning run");
+        const int beforeStop = sends;
+        require(gimbal.issueStop() && sends == beforeStop + 1 && cancellations == 1,
+                "manual stop of an active run must issue exactly one stop and one cancellation");
+        gimbal.stop({});
         gimbal.close();
-        require(sends == 2, "disconnect did not send its independent stop");
+        require(sends == beforeStop + 1 && cancellations == 1, "idle withdrawal or close repeated the manual stop");
     }
     // 单设备构造覆盖成功和取消；原型移交设备，等待器只接收本轮的完成帧。
     for (const bool cancel : {false, true})
