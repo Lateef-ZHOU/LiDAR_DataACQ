@@ -2,6 +2,10 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-29 先处理设备回报，再判空恢复（用户定）
+
+DeviceCore `a742c24` 将局部句柄判空移到 `resume()` 前。双设备用例显式传入空句柄，验证两台设备的结果仍可收齐并按提交顺序取回。Windows Release 公开头编译、DeviceCore 16/16、主程序 8/8、qmllint 和 8 秒离屏冒烟通过。
+
 ## 2026-11-29 回调取走自己的弱引用（用户定）
 
 DeviceCore `a7bb926` 使用 `std::exchange(pending, {}).lock()` 取走回调的弱引用，并用 `const auto continuation = *std::exchange(slot, {});` 在复制句柄的语句末释放临时强引用。独立探针核对了此时等待器仍持有一份强引用，局部 `slot` 已空。Windows Release 公开头编译、DeviceCore 16/16、主程序增量构建及 8 秒离屏冒烟通过。
