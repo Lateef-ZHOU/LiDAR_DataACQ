@@ -1872,8 +1872,17 @@ void lockHolderOwnership()
     owner.reset(); // 两台设备继续共同持有名称及令牌。
     auto held = observed.lock();
     require(held != nullptr, "devices failed to retain their token");
+    int releases = 0;
+    const auto connection = QObject::connect(&a, &SimGimbalDevice::lockChanged, &a, [&](HandleCore::ResourcePhase phase) {
+        if (phase == HandleCore::ResourcePhase::Released) {
+            ++releases;
+            require(qmlHolder() == QStringLiteral("free") && rings == 0, "Released must expose the free holder before the bell");
+        }
+    });
     a.releaseLock(held);
-    require(!a.holder().has_value() && b.holder() == held->holder() && rings == 1,
+    a.releaseLock(held); // 已空的槽不会再发 Released 或响铃。
+    QObject::disconnect(connection);
+    require(!a.holder().has_value() && b.holder() == held->holder() && releases == 1 && rings == 1,
             "returning the first slot must notify and preserve the second device's holder");
     require(a.tryLock({}) && !a.holder().has_value(), "empty token created occupancy");
     require(qmlHolder() == QStringLiteral("free"), "released holder remained visible in QML");
