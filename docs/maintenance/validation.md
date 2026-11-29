@@ -2,6 +2,14 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-29 DeviceCore 与 HandleCore 头文件的对象分类（用户定）
+
+DeviceCore `e10b111` 补查 `RunBase.h`、`DeviceBase.h`、`FamilyBase.h` 中的 8 个类型及特化。双参数设备、私有运行状态与族模板设备在文件末尾的构造函数定义中按实际型号检查。HandleCore `a3d3b99` 覆盖 6 个公开头的 44 个类及结构体，以及测试头中的 7 个夹具类型。非公开析构的连接检查能否通过 `new` 复制或移动构造、能否赋值及从外部析构；协议 Header 和 Packet 检查抽象接口，具体 View、Holder 检查值语义。
+
+Windows/MSVC 与 Linux x86_64/GCC 16.2.1 两端，HandleCore 的 core、serial、pcap、all 配置分别通过 3/3、7/7、7/7、11/11，DeviceCore 均通过 16/16。Linux 在原有严格警告选项下独立编译了两个库的全部 17 份公开头和测试头。两处协程测试在构造可选尾项的名单前预留容量，解决 GCC 对测试夹具的数组越界警告。隔离副本中允许复制 PcapConn、限制 SerialPortInfo 赋值的反例，分别被各自文件末尾的断言拒绝。
+
+Windows 本地另核对两库与 Algorithm 的两种加载顺序；主程序和设备生命周期各 8/8、qmllint、8 秒离屏冒烟通过。标准错误与原 215 字节基线一致。这些验证使用模拟传输。
+
 ## 2026-11-29 协程头末尾的对象分类断言（用户定）
 
 DeviceCore `8e0b81a` 在 `DeviceCoro.h` 末尾对六类使用共享 `ObjectPolicy.h` 做静态断言。独立构建取得固定提交的单个头文件并校验 SHA256。另验证 DeviceCore 与 Algorithm 的两种加载顺序，每种均编译了两种头文件包含顺序。隔离副本中把请求的设备绑定改回裸引用后，`Request` 和 `SingleRequest` 均在文件末尾的 `ValueObject` 断言处编译失败。
