@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-29 DeviceCoro.h 对象分类（用户定）
+
+DeviceCore `66064ff` 将 `DeviceCoro`、`promise_type`、`RunAwaiter` 定为 `StationaryObject`，将两个请求类型和 `std::coroutine_traits` 特化定为 `ValueObject`。独立测试检查构造和赋值能力，验证请求赋值后原型和设备绑定一起更新，由新设备接单。设备生命周期目标通过共享的 `ObjectPolicy.h` 对全部六类做编译期断言，覆盖 DAQ、GMB 实例及多原型请求。
+
+Windows Release 增量构建、公开头编译、qmllint、DeviceCore 16/16、设备生命周期 8/8、主程序 8/8 通过。8 秒离屏冒烟的标准错误与上一轮一致。
+
 ## 2026-11-29 成功返回时移交请求表存储（用户定）
 
 DeviceCore `7232f16` 在全名单撤单并确认收齐后执行 `return std::move(requests_);`。用例核对结果的 `data()` 与提交前相同，也核对设备身份、完成帧和提交顺序。成功后等待器析构时，每台设备的 `stop()` 计数仍为一次。拒收或取消时返回空结果，原名单在析构时再次撤单。

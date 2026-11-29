@@ -1282,13 +1282,6 @@ struct RejectedRequestAudit
 
 static_assert(!std::is_constructible_v<DeviceCoro, std::coroutine_handle<DeviceCoro::promise_type>>);
 static_assert(!std::is_default_constructible_v<DeviceCoro>);
-static_assert(!std::is_copy_constructible_v<DeviceCoro> && !std::is_move_constructible_v<DeviceCoro>);
-
-template <typename T>
-constexpr bool fixedAwaiterIdentity = !std::is_copy_constructible_v<T> && !std::is_move_constructible_v<T>
-    && !std::is_copy_assignable_v<T> && !std::is_move_assignable_v<T>;
-static_assert(fixedAwaiterIdentity<RunAwaiter<DAQFamily>>);
-static_assert(fixedAwaiterIdentity<RunAwaiter<GMBFamily>>);
 static_assert(!std::is_constructible_v<RunAwaiter<GMBFamily>, std::shared_ptr<DeviceLock>, DAQFamily &, std::shared_ptr<GMBCollector>>);
 static_assert(!std::is_constructible_v<RunAwaiter<DAQFamily>, std::shared_ptr<DeviceLock>,
                                        RunAwaiter<GMBFamily>::Requests>);
@@ -1329,7 +1322,7 @@ struct SingleAwaiterAudit
         success = !frames.empty();
         if (success)
         {
-            require(frames.size() == 1 && &frames.front().device == &card && frames.front().front(), "single-device handoff lost the collector");
+            require(frames.size() == 1 && &frames.front().device.get() == &card && frames.front().front(), "single-device handoff lost the collector");
             result = frames.front().front();
         }
     }
@@ -1454,7 +1447,7 @@ void requestResubmission()
                 "new results did not complete the batch");
         require(group->done() && audit.success && audit.results.size() == 2 && !a.holder().has_value() && !b.holder().has_value(),
                 "completed batch did not release locks");
-        require(&audit.results[0].device == &a && &audit.results[1].device == &b
+        require(&audit.results[0].device.get() == &a && &audit.results[1].device.get() == &b
                 && audit.results[0].front() == ca->snapshot()[0] && audit.results[1].front() == cb->snapshot()[0],
                 "awaiter results differ from the consumed frames");
         require(sa->stops == 0 && sb->stops == 0, "normal completion sent an unnecessary stop");
@@ -1597,7 +1590,7 @@ void rejectedRequestCleanup()
         requests.push_back({daqParams(1), b});
         if (mode == 2) requests.push_back({daqParams(1), a});
         DeviceCoro::DeviceList lockDevices;
-        for (const auto &request : requests) lockDevices.emplace_back(request.device.deviceView());
+        for (const auto &request : requests) lockDevices.emplace_back(request.device.get().deviceView());
         RejectedRequestAudit audit;
         {
             const auto token = std::make_shared<DeviceLock>("rejected request");
