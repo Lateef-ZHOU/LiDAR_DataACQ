@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-29 移除 DeviceEndpoint（用户定）
+
+DeviceCore `c2d3449` 的 Device 直接继承型号 Handle 和 DeviceBase。FamilyCore `27ee874` 的 OthDevice 直接继承型号 Handle，由 FamilyDevice<DeviceBase, OthFamily> 提供族视图。收集设备仍经 CollectingFamilyDevice 验型、接单和撤单，OthFamily 拒收任务。构造时由各自的 Handle 接收 QObject 父对象。
+
+Windows Release 配套本地源码验证通过：DeviceCore 16/16、FamilyCore 16/16、镭晟 9/9、TCM232 1/1、主程序 8/8、设备生命周期 8/8。公开头编译、qmllint 和 8 秒离屏冒烟通过，标准错误与上一轮一致。使用模拟传输，核对了收集设备停机、释锁和空结果回调的顺序，以及激光器持锁关闭时只发送一次关光命令。
+
 ## 2026-11-29 三个设备族共用端点和族视图（用户定）
 
 DeviceCore `b002314` 将传输、设备身份及占用读口放在 DeviceEndpoint，FamilyDevice 绑定设备实现和族接口。FamilyCore `82e84ab` 将 DAQ/GMB 的族任务交给 CollectingFamilyDevice，把 Oth 接到普通端点。公共层没有关闭信号接线。
