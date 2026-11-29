@@ -2,6 +2,10 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-29 单项请求负责判齐（用户定）
+
+DeviceCore `b3249a0` 将判齐读口放在 `SingleRequest::settled() const`。重复回报检查直接读取本项状态，两处整批检查都向 `std::ranges::all_of` 传入同一成员函数。Windows Release 公开头编译、DeviceCore 16/16、主程序 8/8 和 qmllint 通过；主程序离屏运行 8 秒，标准错误与上一轮一致。
+
 ## 2026-11-29 单项请求负责下单（用户定）
 
 DeviceCore `4e62abc` 在 `Request` 后定义 `SingleRequest<FamilyT>`。它的 `begin(done, lock)` 移出唯一的原型，将完成回调和本轮令牌交给设备，直接返回接单结果。编译期断言检查请求表元素的实际类型、继承关系、聚合初始化和数组迭代能力。FamilyCore `b758a04` 将单卡测试、云台定位及多卡采集统一到该请求类型。
