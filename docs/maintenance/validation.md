@@ -2,6 +2,10 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-29 视强分轴回报的重连边界（用户定）
+
+SqafDevice `6eefe31` 在 Released 直连槽内同步重置两轴读数。模拟串口回归先复现旧实现把新水平角与旧俯仰角拼接，修复后两种到达顺序都要求本连接的两轴齐全，并验证原任务及设备锁持续有效。视强 Windows Release 独立构建与 CTest 3/3 通过。主程序使用配套源码增量构建，重建的装配测试 1/1、qmllint、8 秒离屏冒烟均通过，冒烟标准错误与上一轮一致。
+
 ## 2026-11-29 手动设备复用完整 Device，保留族拒单（用户定）
 
 FamilyCore `3ba7cfe` 让镭晟和温控通过 `FamilyDevice<Device<HandleT, OthCollector>, OthFamily>` 进入公共设备链。OthCollector 是可默认构造的 final 类型；独立实例恒已齐，进料为空操作，启动和停止命令表为空，超时为 NoWatchdogMs。OthFamily 自身继续拒单，撤单为空操作。DeviceCore 位于原提交 `c2d3449`。
