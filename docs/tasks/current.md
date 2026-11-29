@@ -2,7 +2,7 @@
 
 ## 已完成
 
-- Device 模板要求具体 Collector。独立控制的镭晟激光器和 TCM232 温控器直接继承各自的 Handle 与 DeviceBase，串口和 UDP 共用型号实现。
+- Device 模板要求具体 Collector。镭晟激光器和 TCM232 温控器的串口、UDP 后端均归入 OthFamily。型号通过 OthDevice 共用设备锁，族接口统一拒收任务，手动控制由型号负责。
 
 - 对象分类、头文件尾部断言及复制/移动宏已统一写入[代码规范](../maintenance/working-agreements.md#objectpolicy-与特殊成员)。固定身份类型使用 `DISABLE_COPY_MOVE`，只禁复制或移动时分别使用对应宏。
 

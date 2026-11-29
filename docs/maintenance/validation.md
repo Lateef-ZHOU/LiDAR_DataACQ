@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-29 镭晟和温控接入 OthFamily（用户定）
+
+FamilyCore `47911a0` 提供 OthCollector、OthFamily 和 OthDevice。镭晟 `d8d88dd` 与 TCM232 `c4ecd5b` 的串口、UDP 末端均使用这个族。族引用借出本机的 DeviceBase；连接并持有正确令牌时，镭晟测试提交非空族原型，温控测试提交空原型。两者均返回 false，紧接着撤单也保持发送次数和设备锁，完成回调次数为零。原有手动命令、收包和关闭用例通过，包括激光器在持锁关闭时发送一次关光命令。
+
+Windows Release 使用配套本地源码：FamilyCore 16/16（含两个新增公开头的独立编译）、镭晟 9/9、温控 1/1、主程序 8/8，qmllint 和 8 秒离屏冒烟通过。温控还单独验证了关闭 QML 的后端配置。该配置的一次运行在原串口 Handle 的 75 ms 冷却间隔断言失败，单独连续复跑三次均通过。测试使用模拟传输。独立配置可用 `FETCHCONTENT_SOURCE_DIR_LIDAR_OTHFAMILY` 指向这次的 FamilyCore 工作区。
+
 ## 2026-11-29 删除 Device 的 void 特化（用户定）
 
 `Device<H,C>` 改为直接定义的主模板。编译期用例确认具体 Collector 可以实例化，省略第二参数或显式传入 void 均不满足接口。镭晟和 TCM232 的串口及 UDP 后端直接继承型号 Handle 和 DeviceBase。两个型号的测试通过 DeviceBase 借出实际传输对象；激光器另验证占用时手工命令被拒，主动关闭仍恰好发送一次关光命令。

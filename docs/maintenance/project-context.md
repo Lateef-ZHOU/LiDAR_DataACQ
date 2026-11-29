@@ -72,6 +72,8 @@ Algorithm 的 ObjectPolicy.h 提供 DISABLE_COPY、DISABLE_MOVE、DISABLE_COPY_M
 
 归还设备锁、设备主动关闭、试锁回滚和协程退出统一经 `dropLock()` 处理本台锁槽。摘下非空令牌后先发 `Released`，使监听者可回读当前占用或取得新锁；随后检查并调用旧令牌的取消铃。销毁协程时先归还锁，等同步回调返回再销毁帧。末端官邸经 GMBDevice / DAQDevice、FamilyDevice 继承 Device 与纯 C++ 的 GMBFamily / DAQFamily；Device 继承 Handle 和 DeviceBase，唯一 QObject 来自 Handle。onStream/onConsume 是虚函数；族对象不另持 Core，也没有 DAQ 处理线程。
 
+手动控制的镭晟与 TCM232 使用 OthFamily。OthDevice 直接继承传输 Handle、DeviceBase 和族接口；串口与 UDP 都通过同一设备视图获取身份和锁。OthCollector 仅作为抽象原型类型，族接口拒收任务，手动命令由型号处理。
+
 官邸 paramsFor 签发型号 Collector 原型，型号子类持只读预参。协程在主线程逐束更新 DAQCollector::runtime；FamilyDevice::begin 核对型号，Device 验锁后由原型 makeSelf 生成独立尝试。看门狗从当前尝试重建，仅复制其配置。分包采集卡收到首个有效包时才分配整帧缓冲，完成后以只读份额消费和回报。
 
 DAQ 型号在 assemble 中凑帧并解析为通道元组，DAQChannel<Spec> 构造时在收包线程计算径向风/CNR；主线程消费时发信号、提交独立线程保存、维护四束环并反演风廓线。
