@@ -1298,7 +1298,7 @@ struct CoroContractAudit
     int returns = 0;
     bool success = false;
     std::weak_ptr<const DeviceLock> requestLock;
-    std::vector<std::shared_ptr<const DAQCollector>> results;
+    RunAwaiter<DAQFamily>::Requests results;
 
     DeviceCoro run(std::shared_ptr<DeviceLock> lock, DeviceCoro::DeviceList, RunAwaiter<DAQFamily>::Requests requests)
     {
@@ -1329,8 +1329,8 @@ struct SingleAwaiterAudit
         success = !frames.empty();
         if (success)
         {
-            require(frames.size() == 1 && frames.front(), "single-device handoff lost the collector");
-            result = frames.front();
+            require(frames.size() == 1 && &frames.front().device == &card && frames.front().front(), "single-device handoff lost the collector");
+            result = frames.front().front();
         }
     }
 };
@@ -1454,18 +1454,19 @@ void requestResubmission()
                 "new results did not complete the batch");
         require(group->done() && audit.success && audit.results.size() == 2 && !a.holder().has_value() && !b.holder().has_value(),
                 "completed batch did not release locks");
-        require(audit.results[0] == ca->snapshot()[0] && audit.results[1] == cb->snapshot()[0],
+        require(&audit.results[0].device == &a && &audit.results[1].device == &b
+                && audit.results[0].front() == ca->snapshot()[0] && audit.results[1].front() == cb->snapshot()[0],
                 "awaiter results differ from the consumed frames");
         require(sa->stops == 0 && sb->stops == 0, "normal completion sent an unnecessary stop");
-        const auto previous = audit.results[1];
+        const auto previous = audit.results[1].front();
         require(previous->settled(), "previous B frame must be complete");
         CoroContractAudit single;
         DeviceCoro restarted(single.run(std::make_unique<DeviceLock>("coro contracts"), {b}, {{previous, b}}));
         require(!restarted.done() && single.returns == 0 && sb->starts == 2, "completed B frame did not start a new run");
         sb->allowData.release(); acquire(sb->afterData);
         require(spinUntil([&] { return single.returns == 1 && cb->snapshot().size() == 2; })
-                && restarted.done() && single.results.size() == 1 && single.results[0] == cb->snapshot().back()
-                && single.results[0] != previous, "B did not deliver its new frame");
+                && restarted.done() && single.results.size() == 1 && single.results[0].front() == cb->snapshot().back()
+                && single.results[0].front() != previous, "B did not deliver its new frame");
 
         CoroContractAudit pair;
         DeviceCoro mixed(pair.run(std::make_unique<DeviceLock>("coro contracts"), {a, b}, {{daqParams(), a}, {previous, b}}));
@@ -1475,8 +1476,8 @@ void requestResubmission()
         require(!mixed.done() && pair.returns == 0, "previous B frame counted towards the new pair");
         sb->allowData.release(); acquire(sb->afterData);
         require(spinUntil([&] { return pair.returns == 1 && ca->snapshot().size() == 2 && cb->snapshot().size() == 3; })
-                && mixed.done() && pair.results.size() == 2 && pair.results[0] == ca->snapshot().back()
-                && pair.results[1] == cb->snapshot().back() && pair.results[1] != previous && pair.results[1] != single.results[0]
+                && mixed.done() && pair.results.size() == 2 && pair.results[0].front() == ca->snapshot().back()
+                && pair.results[1].front() == cb->snapshot().back() && pair.results[1].front() != previous && pair.results[1].front() != single.results[0].front()
                 && !a.holder() && !b.holder() && sa->stops == 0 && sb->stops == 0, "mixed batch lost its fresh results");
     }
 

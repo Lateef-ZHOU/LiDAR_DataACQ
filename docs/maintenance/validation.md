@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-29 等待器返回完整请求表（用户定）
+
+DeviceCore `20cd8e7` 的 `await_resume()` 在整批收齐后直接按值返回 `Requests`，原表保留供析构撤单。测试核对两种回报顺序下每项的设备引用、只读完成帧及提交顺序，还将上一轮返回表直接作为下一轮原型表，验证新一轮须独立收齐。FamilyCore `880555f` 适配云台实测位形读取。设备生命周期用例用实际消费的帧核对单卡和多卡结果。
+
+Windows Release 增量构建、公开头编译和主程序 qmllint 通过。DeviceCore 16/16、FamilyCore 16/16、设备生命周期 8/8、主程序 8/8 通过。主程序离屏运行 8 秒，标准错误与上一轮一致。
+
 ## 2026-11-29 单项请求负责判齐（用户定）
 
 DeviceCore `b3249a0` 将判齐读口放在 `SingleRequest::settled() const`。重复回报检查直接读取本项状态，两处整批检查都向 `std::ranges::all_of` 传入同一成员函数。Windows Release 公开头编译、DeviceCore 16/16、主程序 8/8 和 qmllint 通过；主程序离屏运行 8 秒，标准错误与上一轮一致。
