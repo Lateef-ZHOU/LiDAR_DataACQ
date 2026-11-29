@@ -2,6 +2,8 @@
 
 ## 已完成
 
+- Device 模板要求具体 Collector。独立控制的镭晟激光器和 TCM232 温控器直接继承各自的 Handle 与 DeviceBase，串口和 UDP 共用型号实现。
+
 - 对象分类、头文件尾部断言及复制/移动宏已统一写入[代码规范](../maintenance/working-agreements.md#objectpolicy-与特殊成员)。固定身份类型使用 `DISABLE_COPY_MOVE`，只禁复制或移动时分别使用对应宏。
 
 - DeviceCore 的运行、设备和族基头，以及 HandleCore 的传输、协议头和测试夹具头，均在类型所在文件末尾做分类检查。受限析构的身份对象和抽象协议接口单独检查构造、赋值或析构边界；具体值对象与公开析构的身份对象使用共享 ObjectPolicy。

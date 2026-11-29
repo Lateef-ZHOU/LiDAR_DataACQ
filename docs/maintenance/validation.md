@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-29 删除 Device 的 void 特化（用户定）
+
+`Device<H,C>` 改为直接定义的主模板。编译期用例确认具体 Collector 可以实例化，省略第二参数或显式传入 void 均不满足接口。镭晟和 TCM232 的串口及 UDP 后端直接继承型号 Handle 和 DeviceBase。两个型号的测试通过 DeviceBase 借出实际传输对象；激光器另验证占用时手工命令被拒，主动关闭仍恰好发送一次关光命令。
+
+Windows Release 配套本地源码验证通过：DeviceCore 16/16、镭晟 9/9、TCM232 1/1、主程序 8/8；公开头编译、主程序 qmllint 和 8 秒离屏冒烟通过。冒烟标准错误与上一轮一致。串口与 UDP 行为使用模拟传输测试。
+
 ## 2026-11-29 统一 ObjectPolicy 特殊成员声明（用户定）
 
 检查 22 个相邻仓库的已跟踪 C++ 源码。DeviceCore、HandleCore、FamilyCore 和 cdl5Device 的生产类型统一采用 Algorithm 的禁令宏。仿真卡的测试输入保留仅移动的能力；DeviceCore 的不可复制进料夹具明确为固定身份对象。新类的断言要求见[代码规范](working-agreements.md#objectpolicy-与特殊成员)。
