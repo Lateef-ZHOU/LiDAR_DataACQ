@@ -2,6 +2,14 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-29 统一 ObjectPolicy 特殊成员声明（用户定）
+
+检查 22 个相邻仓库的已跟踪 C++ 源码。DeviceCore、HandleCore、FamilyCore 和 cdl5Device 的生产类型统一采用 Algorithm 的禁令宏。仿真卡的测试输入保留仅移动的能力；DeviceCore 的不可复制进料夹具明确为固定身份对象。新类的断言要求见[代码规范](working-agreements.md#objectpolicy-与特殊成员)。
+
+Windows Release 下，DeviceCore 16/16、HandleCore 11/11、FamilyCore 16/16、仿真卡 Handle 1/1、主程序 8/8，qmllint 与 8 秒离屏冒烟通过。冒烟标准错误与上一轮基线一致。
+
+Linux 使用模拟设备。当前 HandleCore 下仿真卡 1/1 通过。CDL5 DMA 使用当前和原固定 HandleCore 均构建成功，连接测试通过，采集测试均因夹具仍写三通道掩码 `0x07`、四通道协议要求 `0x0f` 而失败。改动前的代码可复现；只在隔离副本校正掩码后，两组 DMA 测试各 2/2 通过。仿真卡独立入口使用原固定 HandleCore `7ad9b38` 时，改动前后都因收发裁决类型及回调签名不兼容而编译失败。
+
 ## 2026-11-29 摘锁、Released 与旧令牌响铃的顺序（用户定）
 
 DeviceCore `a1ee031` 的 `dropLock()` 先交换取出旧令牌，再发 `Released`，最后检查并调用旧令牌上的铃。测试在同步信号槽内从 QML 读回空闲，重复释放空槽时通知和铃各保持一次。另验证信号槽能立即取得新锁，新令牌仍在且未响；在释放信号中给原本无铃的旧令牌安装回调，当次释放也会调用它。

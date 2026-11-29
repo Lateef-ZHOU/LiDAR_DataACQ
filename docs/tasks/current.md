@@ -2,6 +2,8 @@
 
 ## 已完成
 
+- 对象分类、头文件尾部断言及复制/移动宏已统一写入[代码规范](../maintenance/working-agreements.md#objectpolicy-与特殊成员)。固定身份类型使用 `DISABLE_COPY_MOVE`，只禁复制或移动时分别使用对应宏。
+
 - DeviceCore 的运行、设备和族基头，以及 HandleCore 的传输、协议头和测试夹具头，均在类型所在文件末尾做分类检查。受限析构的身份对象和抽象协议接口单独检查构造、赋值或析构边界；具体值对象与公开析构的身份对象使用共享 ObjectPolicy。
 
 - 设备归还锁、主动关闭、试锁回滚和协程结束统一由 `DeviceBase::dropLock()` 摘锁。空槽直接返回；摘到令牌先发 `Released`，再响旧令牌的铃。promise 先取走自己的令牌，再逐台归还设备锁。设备取消回调同步返回后才销毁协程帧。
