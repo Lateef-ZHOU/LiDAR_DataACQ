@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-30 完成消息直接交付 Collector（用户定）
+
+DeviceCore `5d14120` 删除完成消息对运行槽的回读和提前停表。新单经 `launch()` 重新计时或停表，撤单仍即时停表。收齐后将旧状态从收包线程移交给完成消息，所属线程直接调用 `onConsume()` 和非空回调，入参隐式转换为只读 Collector 份额。
+
+Windows Release 与 Linux GCC 的 DeviceCore 测试各 16/16 通过，核对结果身份、控制块、消费与回调次序，以及保留成品时回调捕获的释放。Linux 沿用分配注入夹具的单项告警降级。主程序生命周期 8/8，最终增量构建后复跑 device_lifecycle 与 start_replacement 2/2。主程序构建、装配、qmllint 和 8 秒离屏冒烟通过。
+
 ## 2026-11-30 Device 先清理本层再接续传输预析构（用户定）
 
 DeviceCore `24a8a3c` 将 `HandleT::PreDestruction()` 移到 Device 预析构末尾。Device 先摘单、尝试发送停机命令、回报空结果，再调用 `dropLock()`。普通 `close()` 仍由 `AboutToRelease` 触发撤单和释锁。Handle 同步促断并等待在途收包退出。回归在传输层预析构入口核对停机命令、撤单和响铃各发生一次，锁槽为空，析构结束后再次核对次数。旧实现未通过入口断言。

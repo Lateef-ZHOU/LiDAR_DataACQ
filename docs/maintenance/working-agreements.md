@@ -248,7 +248,7 @@ Handle 的连接生命周期统一 open/close，Device 直接继承，不保留�
 
 ### 2026-11-04：进料由实际消费端取值（用户定）
 
-Device 将 onStream 的 optional 原样传给 Collector::feed；feed 统一拦截空值，非空时检查完成状态后原样调用 onFeed。具体解析/角度消费代码才解引用；完成后不再进料，不增加兼容重载、状态或锁。`run_` 是 `atomic<shared_ptr<State>>`。撤单用 `exchange({})` 摘走状态，收齐用 CAS 摘走状态。只有成功摘槽的完成路径才移出 Collector 指针及回调。是否无锁由标准库实现决定。
+Device 将 onStream 的 optional 原样传给 Collector::feed；feed 统一拦截空值，非空时检查完成状态后原样调用 onFeed。具体解析/角度消费代码才解引用；完成后不再进料，不增加兼容重载、状态或锁。`run_` 是 `atomic<shared_ptr<State>>`。撤单用 `exchange({})` 摘走状态，收齐用 CAS 摘走状态。只有成功摘槽的完成路径才交付。所属线程按旧状态直接调用 onConsume 和非空回调，两者接收只读 Collector 份额。完成消息无需操作计时器，空槽超时直接返回。是否无锁由标准库实现决定。
 
 ## 2026-11-14：任务同步通知边界（用户定）
 
