@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-30 HandleCore 接续根层空预析构（用户定）
+
+HandleCore `df5c3e0` 为 `HandleBase::PreDestruction()` 提供受保护的空实现。`Handle::PreDestruction()` 先调用 `close()` 同步停止收包，再显式调用父层。现有编译期夹具确认，实现其他纯虚接口的派生层可继承根层的空实现，且继承来的成员指针仍不会被当成本层覆写。
+
+Windows/MSVC 与 Linux/GCC 的 HandleCore 串口和 Pcap 联合配置均通过构建及 CTest 11/11。用配套本地源码完成 Windows DeviceCore CTest 16/16 和主程序 Release 增量构建。8 秒离屏冒烟通过，标准错误与既有基线逐字节一致。证据见 HandleCore `build-virtual-all/root-predtor-*.log`、Linux `/tmp/lidar-handle-root-predtor.oGTVOotC`、DeviceCore `build-device/handle-root-predtor-*.log` 和主程序 `build/handle-root-predtor-*`。本轮仅本地提交。
+
 ## 2026-11-30 DeviceCore 回冻（用户定）
 
 以 DeviceCore `de19e67a9e09ef0a64c188bfdb94c89ad9a870f6` 为代码基线。本轮只更新现行说明、待办和回冻记录。Windows Release 使用 MSVC、Qt 6.11.2、本地 HandleCore `cdc607c` 和 Algorithm `b87fcf3`。主程序代码为 `53895f3`，同时使用本地 FamilyCore `a4dfef5`。
