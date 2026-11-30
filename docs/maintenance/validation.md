@@ -4,7 +4,7 @@
 
 ## 2026-11-30 预析构从传输层接续到设备（用户定）
 
-HandleCore `341d9b6`、DeviceCore `7103e85`、FamilyCore `06d25f9`。编译期核对实现 HandleBase 其余纯虚函数的派生类缺少预析构钩子时仍为抽象类、继承来的成员保留原声明类型，以及普通 QObject 包装器和独立 Handle 均不满足 FinalDevice。设备回归要求本轮具体传输的预析构恰好执行一次，关闭期间撤单、锁通知、在途收包退出及成员清理的顺序与原断言一致。DAQ 回归在进入传输钩子、触发主动关闭通知之前核对单卡测试已归还设备锁。
+HandleCore `341d9b6`、DeviceCore `7103e85`、FamilyCore `06d25f9`。编译期核对实现 HandleBase 其余纯虚函数的派生类缺少预析构钩子时仍为抽象类、继承来的成员保留原声明类型，以及普通 QObject 包装器和独立 Handle 均不满足 FinalDevice。设备回归要求本轮具体传输的预析构恰好执行一次，关闭期间撤单、锁通知、在途收包退出及成员清理的顺序与原断言一致。DAQ 回归在进入传输钩子、触发主动关闭通知之前核对单卡测试已归还设备锁且已发送恰好一次停机命令，析构返回后再次核对停机次数。补充入口断言后重新增量构建 Windows Release 测试程序，device_lifecycle 与 daq_request_lifecycle 两项均通过。
 
 Windows Release 使用配套本地源码。HandleCore 11/11、DeviceCore 16/16、FamilyCore 16/16、设备与任务生命周期 8/8、主程序装配 1/1 通过；主程序构建、qmllint 和 8 秒离屏冒烟通过，标准错误与上一轮一致。Linux x86_64 的 HandleCore 11/11、DeviceCore 16/16 通过。DeviceCore 的验证构建沿用对 GCC 16 分配注入夹具 `-Wdangling-pointer` 的单项降级。另在隔离源码中将 Device 改回直接调用 close，设备测试按预期在传输预析构次数断言处失败。
 

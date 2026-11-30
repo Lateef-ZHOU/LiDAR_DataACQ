@@ -905,8 +905,9 @@ void daqTestShutdown()
     require(spinUntil([&] { return audit->snapshot().size() == 1; }), "test frame was not consumed");
     int transportCleanups = 0;
     auto *const card = device.get();
-    QObject::connect(card, &ProbeHandle::enteringTransportCleanup, card, [card, &transportCleanups] {
+    QObject::connect(card, &ProbeHandle::enteringTransportCleanup, card, [card, &receive, &transportCleanups] {
         require(!card->holder(), "single-card test still held its lock on entry to transport cleanup");
+        require(receive->stops == 1, "single-card test must send exactly one stop before transport cleanup");
         ++transportCleanups;
     }, Qt::DirectConnection);
     device.reset();
