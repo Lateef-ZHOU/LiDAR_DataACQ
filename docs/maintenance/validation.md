@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-30 将析构保护纳入 StationaryObject（用户定）
+
+Algorithm `d50e217` 的编译期正反例覆盖 protected 基类和中间层、重新公开析构的中间层、private 析构的非 final 基类，以及具有公开或私有析构的 final 末端。Windows MSVC Release 与 Linux GCC 16（警告视为错误）均通过该组断言。FamilyCore `e6cea87` 在 TaskBase 旁单独核对其例外；生命周期用例继续经基类指针在移动与采集挂起时销毁三种任务。
+
+Windows 配套本地源码验证：Algorithm 4/4、HandleCore 11/11、DeviceCore 16/16、FamilyCore 16/16、虚拟卡 4/4、设备与任务生命周期 8/8 通过。主程序 Release 构建、装配回归 1/1、qmllint 和 8 秒离屏冒烟通过，冒烟标准错误与上一轮逐字节一致。Linux GCC 使用配套 DMA 驱动头编译了 CDL5 的连接类型，四处独立分类头下载入口的 SHA256 均与固定提交中的文件一致。
+
 ## 2026-11-30 固定身份对象的析构权限（用户定）
 
 设备名单与族请求只借用设备。通过这些基类直接析构现由编译器拒绝，具体设备仍可由具体所有者或 Qt 对象树销毁。任务生命周期测试保留另一种所有权：在移动或采集挂起时经 `std::unique_ptr<TaskBase>` 销毁三种任务，检查设备锁已归还。CDL5 DMA 连接由工厂安装的删除器释放。

@@ -2,6 +2,12 @@
 
 已完成项见[归档](../archive/backlog-2026-11-19.md)。当前进度见[current](../tasks/current.md)。
 
+## 待办：TaskBase 的公开析构（2026-11-30）
+
+`TaskBase` 是非 `final` 任务基类，暂时公开虚析构。主程序的 `tests/device-lifecycle/probe.cpp` 通过 `std::unique_ptr<TaskBase>` 分别在移动、采集挂起时销毁三种具体任务，验证撤单和释锁。豁免只在 `TaskBase.h` 末尾，保留其复制、移动禁令。
+
+冻结库审查结束后再决定由谁持有并销毁任务。移除豁免时把基类析构收为 `protected`，恢复 `static_assert(StationaryObject<TaskBase>)`，并复验上述两种挂起时点。
+
 ## 待办：自动重连后沿用旧观测的口径（2026-11-29 用户定记录）
 
 - 铭辰报警：`status_` 跨重连比较 BIT 状态字。待定的是持续报警应只记变化，还是每次重连后重新报告当前报警。
