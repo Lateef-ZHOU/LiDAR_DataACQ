@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-30 Grid2D 与静态轴迁入 Algorithm（用户定）
+
+Algorithm `4f67ccc` 提供独立的 `Grid2D.h` 与 `AxisMapping.h`，保留网格的模板参数、行主序存储及行借用接口。ChartCore `42137f2` 和 FamilyCore `e8ebb79` 直接包含所需头文件。`Array1D` 和 `TimedArray1D` 继续由 ChartCore 提供。
+
+Windows/MSVC 与 Linux/GCC 独立编译 Algorithm 的公开头，两端 CTest 各 4/4。Windows ChartCore CTest 4/4、FamilyCore 的基础、进料、谱、剖面、保存及类型相关测试 6/6。配套本地源码完成主程序 Release 增量构建和 8 秒离屏冒烟，标准错误与基线一致。默认远端固定版本留到发布时同步更新。
+
 ## 2026-11-30 CDL5 恢复线性多普勒风速（用户定）
 
 `cdl5Device` `9a4ae63` 将风速映射恢复为线性，沿用 80 MHz 零风速参考和本机正方向，比例由 1550 nm 波长计算为 0.775 m/s/MHz。旧折返区的峰位继续按同一公式换算。四槽首门本底、频率起始 bin、CNR 和混合距离门保持。三路采集 JSON 写 `startWind` 和 `windStep`，混合距离轴仍按逐门坐标写入。页面风速显示范围保持 −90～90 m/s。
