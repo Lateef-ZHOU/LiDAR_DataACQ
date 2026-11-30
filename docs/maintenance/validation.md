@@ -2,6 +2,14 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-30 DeviceCore 回冻（用户定）
+
+以 DeviceCore `de19e67a9e09ef0a64c188bfdb94c89ad9a870f6` 为代码基线。本轮只更新现行说明、待办和回冻记录。Windows Release 使用 MSVC、Qt 6.11.2、本地 HandleCore `cdc607c` 和 Algorithm `b87fcf3`。主程序代码为 `53895f3`，同时使用本地 FamilyCore `a4dfef5`。
+
+- DeviceCore 从空构建目录 `build-freeze-20261130` 配置并构建，四个公开头分别独立编译，现有 CTest 16/16 通过。证据见 DeviceCore 的 `build-device/freeze-20261130-clean-*.log`。
+- 主程序 Release 增量构建通过，设备与任务生命周期 CTest 8/8 通过。生命周期探针构建有 Qt QML 类型登记警告。8 秒离屏冒烟通过，标准错误 215 字节，仅含 Qt 字体目录提示，与既有基线逐字节一致。证据见主程序 `build/freeze-devicecore-20261130-*.log` 和 `build/freeze-devicecore-20261130-smoke.json`。
+- 固定依赖待发布配套更新，默认远端拉取不在本轮验收范围内。本轮仅本地回冻。
+
 ## 2026-11-30 FamilyDevice 直接继承具体 Device（用户定）
 
 DeviceCore `b1bb4da` 以 Handle、Collector 和族接口为模板参数，FamilyDevice 直接继承具体 Device 和族接口。DAQDevice 与 GMBDevice 分别实现型号转换、下单与撤单，OthFamily 仍拒收任务。FamilyCore `a4dfef5` 的编译期用例核对公共 Device、族身份、Collector 归属和左值视图。两库的新接口使用配套本地源码构建。

@@ -2,6 +2,8 @@
 
 ## 已完成
 
+- DeviceCore 已以 `de19e67` 为代码基线本地回冻。配套源码验收通过，固定依赖留到发布前更新。验证见[维护操作](../maintenance/validation.md)。
+
 - 预析构从 HandleBase 的纯虚钩子起约，Handle 复用 close；Device 和 DAQ 先清理本层，再向各自直接传输层或设备父层接续。ObjectPolicy 的预析构约束支持一个或多个必需基类。各末端官邸直接用 FinalLifecycleLayer 同时核对 HandleBase 和 DeviceBase。
 
 - 借用的设备、族和传输基类使用 protected 析构，DMA 连接仅由工厂配置的删除器销毁。StationaryObject 对非 final 层统一检查 protected 析构。TaskBase 的公开虚析构暂时单独断言，已记入待办。
@@ -37,8 +39,8 @@
 
 - 本地开发版各云台统一通过 `worldOf` 将实测位形换算为世界角，实时回显与任务、落盘口径一致。天顶附近及越顶后的角度连续性已列入[待办](../maintenance/backlog.md)。
 
-- 两种 `Device` 特化的 `handleView()` 都从左值设备直接借出 `const HandleBase&`。安装标定经 `deviceView().handleView().logMessage(...)` 发出失败日志。
-- `FamilyDevice::deviceView()` 从非 const 左值族对象借出 `DeviceBase&`。`TaskBase` 据此构建协程的设备名单，协程经 `tryLock()` 和 `releaseLock()` 管理锁。仿真卡也经此入口读取挂载云台的身份与连接状态。
+- `Device<HandleT, CollectorT>` 统一从普通或 const 左值借出 `const HandleBase&`，右值调用在编译期拒绝。安装标定经 `deviceView().handleView().logMessage(...)` 发出失败日志。
+- 通过族基和具体设备，仅非 const 左值可调用 `deviceView()` 借出同一对象的 `DeviceBase&`。族基保留删除的右值重载，`FamilyDevice` 只声明左值覆写。`TaskBase` 据此构建协程的设备名单，协程经 `tryLock()` 和 `releaseLock()` 管理锁。仿真卡也经此入口读取挂载云台的身份与连接状态。
 - 设备生命周期与 simonly 回归恢复通过；主程序 Release 构建与 CTest 通过。
 - `SimCardParams::sourceKey` 改为对象地址，仅比较连接身份；`SimCardDevice` 删除 `objectOf` 与 C++ `destroyed` 注销链，新增 `removeGimbal`，两个 QML 页面按连接阶段注册/注销云台。
 - `GMBFamily` 直接持有安装标定并实现 `setMounting()` / `mounting()`，`mounting()` 按值返回；`GMBDevice` 不再保存标定或覆写这两个接口，失败日志仍保持原提示。

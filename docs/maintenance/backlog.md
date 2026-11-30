@@ -35,7 +35,7 @@
 
 - 意图：发布的 DeviceCore 与其默认拉取的 HandleCore 接口一致，独立接入不依赖本机源码覆盖。
 - 现状：DeviceCore 当前使用 vector/span 收发接口及父对象构造链，但 cmake/Dependencies.cmake 仍固定 HandleCore 7ad9b380fe8d58cdb00a97107e06a96f6f4ba9b0；该版本保留 QByteArray 接口。用该旧头实例化当前 Device 模板已复现 C3609（onData 的 final 与基类虚函数签名不匹配），配套本地新版头通过。当前本地构建通过 FETCHCONTENT_SOURCE_DIR_LIDAR_HANDLE_CORE 使用相邻新版源码。
-- 待定：发布时选择经过验证且已推送的配套提交，按依赖顺序更新各消费方的固定版本；本轮只统一 FetchContent 名称与覆盖参数，不提前更改固定提交。
+- 待定：发布时按 Algorithm、HandleCore、DeviceCore 的顺序落实配套提交，再更新各消费方的固定版本。统一后的 `FETCHCONTENT_SOURCE_DIR_LIDAR_HANDLE_CORE` 和 Algorithm 源码覆盖仅用于本地联调。
 - 验收：取消本地源码覆盖，从干净目录拉取和构建；编译实际 Device 模板实例，验证 HandleCore/DeviceCore 两种加载顺序，并执行既有库测试及主程序冒烟。
 
 ## 暂缓：RxTime 声明归属（2026-11-17 用户定）
@@ -43,16 +43,6 @@
 - 意图：梳理跨库接收时刻类型的统一声明位置。
 - 现状：HandleBase.h、RunBase.h 和 ChartTypes.h 均将 RxTime 声明为 std::chrono::system_clock::time_point，当前类型一致，没有额外转换或存储。
 - 待定：是否集中声明以及放在哪个无 Qt 依赖的边界。本轮只收紧 Collector 参数约束，保留现有 RxTime 声明，不新增公共包装或头文件。
-
-## 暂缓：DeviceCore 三项审查整理（2026-11-17 用户定）
-
-按用户指挥逐项改造 DeviceCore；下列尚未完成部分继续暂缓。
-
-1. 命令集合边界（已完成，2026-11-17）：Collector::buildStart/buildStop、型号 stopCommands 和 GMB 集合工厂统一按值返回 vector<vector<unsigned char>>；Device::send、launch 和 teardown 直接交给 Handle，不再转换 Qt 命令表。GMB 保留既有不可变命令缓存，按用户指定的值返回接口复制该缓存，不宣称全链零复制。仍使用 QByteArray 的单条协议编码器在集合工厂出口转换，不新增兼容入口、转换包装或成员缓存。
-2. 多余声明与包含：Device<HandleT, CollectorT> 的默认析构声明及 DeviceBase.h 的 <functional> 可整理；Collector 的 protected 析构承担访问限制，应保留。
-3. 旧说明：DeviceBase.h 末尾仍将 DeviceCoro.h 归入 FamilyCore；关闭通知说明写停机发送由 Handle 判定，但 teardown 实际仍先检查 isOpen。后续按实际行为纠正，不借注释整理改变关闭逻辑。RunBase.h 的命令所有权说明已随集合返回类型迁移纠正。
-
-异常诊断及手动运动替换重试继续暂缓。
 
 ## 暂缓：Pcap 接收截取长度与协议上限（2026-11-17 用户定）
 
@@ -170,6 +160,12 @@
 - 需要真实环境：硬件谱和新链路联调、型号参数核实、实际跨屏 DPI 与强制显卡丢失。后两项是显示环境验证，不依赖采集卡。
 - 已完成：QRhi 替换 VTK、图表分层、设备预析构、日志信号收敛、类型化 Collector、解析前移和 double 落盘。下文保留各阶段依据，不能把旧验证中的 uint64 格式或当时的搁置状态当成现状。
 - 保持现状：用户手动关闭程序时不增加数据完整性保证，只保留依赖寿命安全；见“退出收尾的范围”。
+
+## DeviceCore 三项审查整理（2026-11-17 用户定，2026-11-30 收尾）
+
+- 命令集合已统一为 `std::vector<std::vector<unsigned char>>`，Device 将命令表直接交给 Handle。
+- `DeviceBase.h` 已移除多余的 `<functional>`。`Device` 和抽象 `Collector` 的默认析构保留为 `protected`，用于限制从基类借用接口销毁对象。
+- `DeviceCoro.h` 已归入 DeviceCore。撤单摘到运行单后交给 Handle 判断连接并发送停机命令，`teardown()` 已移除 `isOpen()` 预判。
 
 ## 角度查询归 QML 官邸（2026-10-23 用户定，已完成）
 
