@@ -436,7 +436,7 @@ void callbackShutdown(bool throughBase)
     auto device = std::make_unique<ProbeDevice>(state);
     require(device->device().open(ProbeParams{state}), "open failed");
     acquire(state->entered);
-    int canceled = 0, unlocked = 0, destroyed = 0;
+    int canceled = 0, unlocked = 0, destroyed = 0, transportCleanups = 0;
     QObject::connect(&device->device(), &QObject::destroyed, device.get(), [&] {
         require(state->active == 0 && state->cleanups == 0 && state->membersDestroyed == 0,
                 "QObject destruction must follow callback exit and precede derived cleanup");
@@ -445,11 +445,18 @@ void callbackShutdown(bool throughBase)
     auto lock = std::make_shared<DeviceLock>("probe");
     lock->arm([&] { ++unlocked; });
     require(device->device().tryLock(lock), "lock failed");
-    require(device->device().start(std::make_shared<const ProbeCollector>(), [&](auto result) {
+    const ProbeRequest request{{{'s', 't', 'o', 'p'}}};
+    require(device->device().start(std::make_shared<const ProbeCollector>(request), [&](auto result) {
         require(!result && state->active == 1 && state->cleanups == 0 && state->membersDestroyed == 0,
                 "close must cancel before break without destroying callback dependencies");
         ++canceled;
     }, lock), "run start failed");
+    auto *const core = &device->device();
+    QObject::connect(core, &ProbeHandle::enteringTransportCleanup, core, [&] {
+        require(canceled == 1 && unlocked == 1 && !core->holder() && state->stops == 1,
+                "device must stop the run and release its lock before entering transport cleanup");
+        ++transportCleanups;
+    }, Qt::DirectConnection);
     std::jthread release([state] {
         acquire(state->breaking);
         require(state->active == 1 && state->cleanups == 0, "shutdown did not wait for callback");
@@ -463,7 +470,8 @@ void callbackShutdown(bool throughBase)
     }
     release.join();
     QCoreApplication::processEvents();
-    require(canceled == 1 && unlocked == 1 && destroyed == 1 && state->cleanups == 1 && state->membersDestroyed == 1,
+    require(canceled == 1 && unlocked == 1 && transportCleanups == 1 && state->stops == 1
+                && destroyed == 1 && state->cleanups == 1 && state->membersDestroyed == 1,
             "shutdown was not exactly once");
 }
 

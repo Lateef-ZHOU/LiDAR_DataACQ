@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-30 Device 先清理本层再接续传输预析构（用户定）
+
+DeviceCore `24a8a3c` 将 `HandleT::PreDestruction()` 移到 Device 预析构末尾。Device 先摘单、尝试发送停机命令、回报空结果，再调用 `dropLock()`。普通 `close()` 仍由 `AboutToRelease` 触发撤单和释锁。Handle 同步促断并等待在途收包退出。回归在传输层预析构入口核对停机命令、撤单和响铃各发生一次，锁槽为空，析构结束后再次核对次数。旧实现未通过入口断言。
+
+Windows Release 与 Linux GCC 的 DeviceCore 测试各 16/16 通过，Linux 沿用分配注入夹具的单项告警降级。Windows 主程序生命周期回归 8/8、Release 构建、装配 1/1、qmllint 和 8 秒离屏冒烟通过，冒烟标准错误与上轮一致。
+
 ## 2026-11-30 运行状态直接继承完成回调（用户定）
 
 DeviceCore `369a56f`：State 直接继承 `DoneFn<CollectorT>`，运行槽持有 `shared_ptr<State>`，删除成员的 `mutable`。重试从旧状态的 DoneFn 基类复制回调。完成路径成功摘槽后，在所属线程移出回调和 Collector 指针，Collector 转为只读份额交付。
