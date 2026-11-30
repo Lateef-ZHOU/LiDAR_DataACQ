@@ -124,7 +124,7 @@ Q_SIGNALS:
 protected:
     void PreDestruction() noexcept override
     {
-        static_assert(HandleLifecycleLayer<ProbeHandle, decltype(&ProbeHandle::PreDestruction)>);
+        static_assert(LifecycleLayer<ProbeHandle, decltype(&ProbeHandle::PreDestruction), HandleBase>);
         Q_EMIT enteringTransportCleanup();
         Handle::PreDestruction();
     }
@@ -219,7 +219,7 @@ Q_SIGNALS:
 private:
     void PreDestruction() noexcept final
     {
-        static_assert(FinalHandleLifecycleLayer<PcapSnapshotHandle, decltype(&PcapSnapshotHandle::PreDestruction)>);
+        static_assert(FinalLifecycleLayer<PcapSnapshotHandle, decltype(&PcapSnapshotHandle::PreDestruction), HandleBase>);
         static_assert(!FinalLifecycleLayer<PcapSnapshotHandle, decltype(&PcapSnapshotHandle::PreDestruction),
                                            HandleBase, DeviceBase>);
         Handle::PreDestruction();

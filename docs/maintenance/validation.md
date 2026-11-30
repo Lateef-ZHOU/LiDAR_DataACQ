@@ -2,6 +2,14 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-30 直接使用 ObjectPolicy 预析构约束（用户定）
+
+HandleCore `7100e3c` 删除两个只绑定 `HandleBase` 的预析构 concept。Handle、DeviceCore `373e384`、FamilyCore `4a98e27` 及生命周期夹具直接传入 `HandleBase`，保留原有的成员签名、末端身份和继承要求。预析构调用顺序保持。
+
+Windows/MSVC 和 Linux/GCC 的 HandleCore 全配置各 11/11、DeviceCore 各 16/16。Linux DeviceCore 沿用分配注入夹具的 GCC 告警降级。Windows FamilyCore 用新的临时目录与空的入口夹具目录复跑，16/16 通过。主程序 Windows Release 增量构建、生命周期 8/8、8 秒离屏冒烟通过，冒烟标准错误与既有基线逐字节一致。主程序和生命周期夹具构建仍有 Qt QML 类型登记警告。
+
+证据见各构建目录的 `object-policy-direct-*` 日志与 Linux `/tmp/lidar-object-policy-direct.cl83Hqlz`。本轮使用配套本地源码，固定依赖留到发布更新。
+
 ## 2026-11-30 HandleCore 接续根层空预析构（用户定）
 
 HandleCore `df5c3e0` 为 `HandleBase::PreDestruction()` 提供受保护的空实现。`Handle::PreDestruction()` 先调用 `close()` 同步停止收包，再显式调用父层。现有编译期夹具确认，实现其他纯虚接口的派生层可继承根层的空实现，且继承来的成员指针仍不会被当成本层覆写。

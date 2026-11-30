@@ -4,7 +4,7 @@
 
 - DeviceCore 已以 `de19e67` 为代码基线本地回冻。配套源码验收通过，固定依赖留到发布前更新。验证见[维护操作](../maintenance/validation.md)。
 
-- HandleBase 以空实现结束预析构链，Handle 先调用 close 再显式接续 HandleBase。Device 和 DAQ 先清理本层，再向各自直接传输层或设备父层接续。ObjectPolicy 的预析构约束支持一个或多个必需基类。各末端官邸直接用 FinalLifecycleLayer 同时核对 HandleBase 和 DeviceBase。
+- HandleBase 以空实现结束预析构链，Handle 先调用 close 再显式接续 HandleBase。Device 和 DAQ 先清理本层，再向各自直接传输层或设备父层接续。各覆写层直接用 ObjectPolicy 核对声明和必需基类。传输层明确传入 HandleBase，各末端官邸同时核对 HandleBase 和 DeviceBase。
 
 - 借用的设备、族和传输基类使用 protected 析构，DMA 连接仅由工厂配置的删除器销毁。StationaryObject 对非 final 层统一检查 protected 析构。TaskBase 的公开虚析构暂时单独断言，已记入待办。
 
