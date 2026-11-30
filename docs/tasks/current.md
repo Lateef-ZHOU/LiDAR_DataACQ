@@ -2,6 +2,8 @@
 
 ## 已完成
 
+- HandleCore 已以 `00d2abc` 为代码基线本地回冻，末端析构入口说明已与 `PreDestruction()` 一致。配套本地源码验收通过，默认远端下载留到发布前验证。
+
 - DeviceCore 已以 `de19e67` 为代码基线本地回冻。配套源码验收通过，固定依赖留到发布前更新。验证见[维护操作](../maintenance/validation.md)。
 
 - HandleBase 以空实现结束预析构链，Handle 先调用 close 再显式接续 HandleBase。Device 和 DAQ 先清理本层，再向各自直接传输层或设备父层接续。各覆写层直接用 ObjectPolicy 核对声明和必需基类。传输层明确传入 HandleBase，各末端官邸同时核对 HandleBase 和 DeviceBase。
