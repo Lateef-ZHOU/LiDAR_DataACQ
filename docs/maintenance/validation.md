@@ -2,6 +2,16 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-30 末端预析构逐项核对必需基类（用户定）
+
+Algorithm `b87fcf3` 的两条预析构约束接受非空的基类清单。编译期正反例覆盖单基类、两个必需基类、缺少任一项、空清单、私有继承和歧义继承。设备专项用只具 DeviceBase 身份的探针、独立 Handle 和真实设备末端分别验证双基类要求。核对了 12 个生产末端：断言都在原覆写中，直接指定 HandleBase 和 DeviceBase，原清理语句和调用顺序一致。
+
+Windows Release 使用配套本地源码。Algorithm 4/4、HandleCore 11/11、DeviceCore 16/16、FamilyCore 16/16、设备与任务生命周期 8/8、主程序装配 1/1 通过；主程序构建、qmllint 和 8 秒离屏冒烟通过，冒烟标准错误与上轮一致。九个型号仓的独立测试合计 27/27：CDL5 4、虚拟卡 4、虚拟云台 3、铭辰 1、国实 1、国耀 1、视强 3、镭晟 9、TCM232 1。
+
+Linux GCC 16 的 Algorithm 4/4、HandleCore 11/11、DeviceCore 16/16 通过，DeviceCore 分配注入夹具沿用既有的单项告警降级。四个独立分类头入口的 SHA256 与提交中的文件一致，仅提供该头的 HandleCore 回归 1/1 通过；独立编译也确认同时满足三个公开基类时接受、缺少中间一项时拒绝。
+
+CDL5 的模拟 DMA 正常帧在改动前的版本也因三通道掩码 0x07 被四通道协议拒绝。按用户确认，`ecb2a86` 只修改 `tests/DmaFixture.h` 的一行，按通道数生成掩码 0x0F。用提交所对应的夹具重新构建，Linux UDP+DMA 3/3、仅 DMA 2/2 通过，Windows CDL5 4/4 通过。Linux 验证使用模拟寄存器和系统调用替身。
+
 ## 2026-11-30 集中预析构的编译期标准（用户定）
 
 Algorithm `c18f74e` 的 `LifecycleLayer` 和 `FinalLifecycleLayer` 只依赖标准库。正反例分别覆盖根自身、正确覆写、异根、继承来的成员、参数与 noexcept 不符、非 final 和仍为抽象的 final 类型。HandleCore 固定传输根，DeviceCore 只追加设备身份；独立传输末端仍能通过传输约束并被设备约束排除。核对了包括 12 个末端官邸在内的 15 个生产覆写，移除断言后各函数内的可执行语句与改动前一致。

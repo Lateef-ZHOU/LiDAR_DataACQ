@@ -1,3 +1,4 @@
+#include "ObjectPolicy.h"
 #include <string>
 #include "CallbackHandle.h"
 #include "ChartTypes.h"
@@ -217,7 +218,8 @@ private:
     void PreDestruction() noexcept final
     {
         static_assert(FinalHandleLifecycleLayer<PcapSnapshotHandle, decltype(&PcapSnapshotHandle::PreDestruction)>);
-        static_assert(!FinalDevice<PcapSnapshotHandle, decltype(&PcapSnapshotHandle::PreDestruction)>);
+        static_assert(!FinalLifecycleLayer<PcapSnapshotHandle, decltype(&PcapSnapshotHandle::PreDestruction),
+                                           HandleBase, DeviceBase>);
         Handle::PreDestruction();
     }
     void onData(std::span<const unsigned char>, RxTime) override {}
@@ -277,7 +279,8 @@ private:
     std::optional<QByteArray> onStream(std::span<const unsigned char> raw, RxTime at) override { return stream_(raw, at); }
     void PreDestruction() noexcept final
     {
-        static_assert(FinalDevice<ProbeCore, decltype(&ProbeCore::PreDestruction)>);
+        static_assert(FinalLifecycleLayer<ProbeCore, decltype(&ProbeCore::PreDestruction),
+                                          HandleBase, DeviceBase>);
         Device::PreDestruction();
     }
     const Stream stream_;
@@ -305,7 +308,8 @@ public:
 private:
     void PreDestruction() noexcept
     {
-        static_assert(!FinalDevice<ProbeDevice, decltype(&ProbeDevice::PreDestruction)>);
+        static_assert(!FinalLifecycleLayer<ProbeDevice, decltype(&ProbeDevice::PreDestruction),
+                                           HandleBase, DeviceBase>);
         delete core_;
         require(state_->active == 0, "cleanup overlapped receive callback");
         ++state_->cleanups;
@@ -363,7 +367,8 @@ Q_SIGNALS:
 private:
     void PreDestruction() noexcept final
     {
-        static_assert(FinalDevice<WithDecode, decltype(&WithDecode::PreDestruction)>);
+        static_assert(FinalLifecycleLayer<WithDecode, decltype(&WithDecode::PreDestruction),
+                                          HandleBase, DeviceBase>);
         MissingDecode::PreDestruction();
     }
     std::optional<PanTiltModel> decodeStream(std::span<const unsigned char>) override { return PanTiltModel(10, 20); }
@@ -800,7 +805,8 @@ Q_SIGNALS:
 private:
     void PreDestruction() noexcept final
     {
-        static_assert(FinalDevice<RoutingDAQ, decltype(&RoutingDAQ::PreDestruction)>);
+        static_assert(FinalLifecycleLayer<RoutingDAQ, decltype(&RoutingDAQ::PreDestruction),
+                                          HandleBase, DeviceBase>);
         DAQDevice::PreDestruction();
     }
     void onConsume(const std::shared_ptr<const RoutingCollector> &frame) override
@@ -872,7 +878,8 @@ Q_SIGNALS:
 private:
     void PreDestruction() noexcept final
     {
-        static_assert(FinalDevice<TimedCore, decltype(&TimedCore::PreDestruction)>);
+        static_assert(FinalLifecycleLayer<TimedCore, decltype(&TimedCore::PreDestruction),
+                                          HandleBase, DeviceBase>);
         Device::PreDestruction();
     }
     std::optional<QByteArray> onStream(std::span<const unsigned char> raw, RxTime) override
@@ -2328,7 +2335,8 @@ Q_SIGNALS:
 private:
     void PreDestruction() noexcept final
     {
-        static_assert(FinalDevice<SnapshotGimbal, decltype(&SnapshotGimbal::PreDestruction)>);
+        static_assert(FinalLifecycleLayer<SnapshotGimbal, decltype(&SnapshotGimbal::PreDestruction),
+                                          HandleBase, DeviceBase>);
         GMBDevice::PreDestruction();
     }
     std::optional<PanTiltModel> decodeStream(std::span<const unsigned char>) override { return std::nullopt; }

@@ -124,7 +124,7 @@ Device 的 open(params)、start、send、stop 是组合所有者使用的 C++ �
 
 2026-10-24 用户定：串口继续分通用收发与具体协议两层。通用 SerialHandle 的 onRX/onTX 保持纯虚，PelcoDHandle 及成帧器负责 Pelco-D 适配和状态；成帧器按值随连接保存，一次进料同步交完完整帧，不等下次读取。协议状态与细节不进入通用库；HandleBase 的重连、停止和单帧裁决保持。
 
-ObjectPolicy.h 集中定义 `LifecycleLayer<T, Root, Member>` 和 `FinalLifecycleLayer<T, Root, Member>`。前者核对根类型及本层钩子的精确签名；后者追加 final、非抽象。HandleCore 的 `HandleBase` 声明受保护的纯虚入口，`HandleLifecycleLayer` 和 `FinalHandleLifecycleLayer` 将根固定为 HandleBase。DeviceCore 的 `FinalDevice` 只追加 DeviceBase 身份。各层在实际覆写的函数体内传入 `decltype(&本层::PreDestruction)` 做断言；沿用父层实现时无需另写钩子。析构访问权限归 StationaryObject，运行次序由生命周期测试核对。
+`ObjectPolicy.h` 的 `LifecycleLayer<T, Member, Bases...>` 检查本层钩子的精确签名以及一个或多个必需基类，T 须对每一项满足 `std::derived_from`。`FinalLifecycleLayer` 追加 final、非抽象。HandleCore 的 `HandleBase` 声明受保护的纯虚入口，传输层的单基类约束固定使用 HandleBase。12 个末端官邸在自己的预析构覆写处直接写 `FinalLifecycleLayer<T, decltype(&T::PreDestruction), HandleBase, DeviceBase>`。沿用父层实现时无需另写钩子。析构访问权限归 StationaryObject，运行次序由生命周期测试核对。
 
 QML 官邸拥有 final 业务对象，任务只登记族引用。运行借用由关闭时的锁和完成链收尾，QObject 销毁通知删除登记；不依赖兄弟页面析构顺序。官邸销毁 Core 期间自身回调依赖仍在；构造期间不得启动收包。外部仅正常析构，不开放预析构。
 
