@@ -2,6 +2,14 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-30 PcapConn 改用默认删除器（用户定）
+
+HandleCore `00d2abc` 公开 `PcapConn` 析构，由 `shared_ptr` 默认删除连接并调用 `pcap_close`。临时 `unique_ptr` 保活到连接对象构造成功，再交给 `shared_ptr`。编译期核对公开构造和析构、复制与移动禁令，以及 `StationaryObject` 分类。
+
+Windows/MSVC 和 Linux/GCC 的 HandleCore 串口及 Pcap 联合配置各通过 CTest 11/11。分配注入覆盖连接对象、网卡标识、待发环和共享控制块，四条失败路径均释放句柄。排队回复保活原连接及随后释放的既有回归通过。主程序 Windows Release 增量构建和 8 秒离屏冒烟通过，标准错误与既有基线逐字节一致。
+
+证据见 HandleCore `build-virtual-all/pcap-default-delete-*.log`、Linux `/tmp/lidar-pcap-default-delete.vLl3zW48` 和主程序 `build/pcap-default-delete-*`。本轮使用配套本地源码。
+
 ## 2026-11-30 Handle 派发回调捕获当前对象（用户定）
 
 HandleCore `c4b7454` 将 `makeDispatch()` 改为无参私有成员，`run()` 每轮直接创建回调。`[this]` 仍借用当前 Handle，`connLoop` 的回调签名、同步进料及关闭等待契约保持。
