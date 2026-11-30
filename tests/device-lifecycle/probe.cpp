@@ -116,8 +116,15 @@ public:
     using Handle::Handle;
     ~ProbeHandle() override = default;
 Q_SIGNALS:
+    void enteringTransportCleanup();
     void connectionChanged(HandleCore::ResourcePhase) override;
     void logMessage(const std::string &text) const final;
+protected:
+    void PreDestruction() noexcept override
+    {
+        Q_EMIT enteringTransportCleanup();
+        Handle::PreDestruction();
+    }
 private:
     std::shared_ptr<ProbeConn> connOpen(const ProbeParams &params) override
     {
@@ -198,7 +205,7 @@ class PcapSnapshotHandle final : public Handle<PcapParams, PcapParams>
     Q_OBJECT
 public:
     PcapSnapshotHandle() = default;
-    ~PcapSnapshotHandle() override { close(); }
+    ~PcapSnapshotHandle() override { PreDestruction(); }
     void loseConnection() { clean_.store(false); loop_.release(); }
     int opens() const { const std::lock_guard guard(gate_); return static_cast<int>(opened_.size()); }
     PcapParams snapshot(int i) const { const std::lock_guard guard(gate_); return opened_.at(i); }
@@ -206,6 +213,12 @@ Q_SIGNALS:
     void connectionChanged(HandleCore::ResourcePhase) override;
     void logMessage(const std::string &) const final;
 private:
+    void PreDestruction() noexcept final
+    {
+        static_assert(DeviceLifecycleLayer<PcapSnapshotHandle, decltype(&PcapSnapshotHandle::PreDestruction)>);
+        static_assert(!FinalDevice<PcapSnapshotHandle, decltype(&PcapSnapshotHandle::PreDestruction)>);
+        Handle::PreDestruction();
+    }
     void onData(std::span<const unsigned char>, RxTime) override {}
     std::shared_ptr<PcapParams> connOpen(const PcapParams &params) override
     {
@@ -287,7 +300,7 @@ public:
 private:
     void PreDestruction() noexcept
     {
-        static_assert(FinalDevice<ProbeDevice, decltype(&ProbeDevice::PreDestruction)>);
+        static_assert(!FinalDevice<ProbeDevice, decltype(&ProbeDevice::PreDestruction)>);
         delete core_;
         require(state_->active == 0, "cleanup overlapped receive callback");
         ++state_->cleanups;
@@ -352,19 +365,13 @@ private:
 
 };
 
-class NonFinal : public QObject
-{
-public:
-    virtual void PreDestruction() noexcept {}
-};
-static_assert(DeviceLifecycleLayer<NonFinal, decltype(&NonFinal::PreDestruction)>
-              && !FinalDevice<NonFinal, decltype(&NonFinal::PreDestruction)>);
-static_assert(!DeviceLifecycleLayer<NonFinal, void (NonFinal::*)(int) noexcept>);
-static_assert(!DeviceLifecycleLayer<NonFinal, void (NonFinal::*)()>);
+static_assert(!DeviceLifecycleLayer<PcapSnapshotHandle, void (PcapSnapshotHandle::*)(int) noexcept>);
+static_assert(!DeviceLifecycleLayer<PcapSnapshotHandle, void (PcapSnapshotHandle::*)()>);
 
 // 对末端、模板父层和公共基类都不能从外部启动预析构。
 template <typename T>
 concept PublicPreDestruction = requires(T &device) { device.PreDestruction(); };
+static_assert(!PublicPreDestruction<HandleBase> && !PublicPreDestruction<ProbeHandle>);
 static_assert(!PublicPreDestruction<DeviceBase>);
 static_assert(!PublicPreDestruction<Device<ProbeHandle, ProbeCollector>>);
 static_assert(!PublicPreDestruction<DAQDevice<ProbeHandle, SimCardCollector>>);
@@ -896,8 +903,14 @@ void daqTestShutdown()
     require(device->holder().has_value(), "DAQ test start failed");
     receive->allowData.release();
     require(spinUntil([&] { return audit->snapshot().size() == 1; }), "test frame was not consumed");
+    int transportCleanups = 0;
+    auto *const card = device.get();
+    QObject::connect(card, &ProbeHandle::enteringTransportCleanup, card, [card, &transportCleanups] {
+        require(!card->holder(), "single-card test still held its lock on entry to transport cleanup");
+        ++transportCleanups;
+    }, Qt::DirectConnection);
     device.reset();
-    require(receive->stops == 1, "DAQ destruction did not stop its handle exactly once");
+    require(transportCleanups == 1 && receive->stops == 1, "DAQ destruction must enter and stop its transport exactly once");
 }
 
 void queuedCompletionDestruction()

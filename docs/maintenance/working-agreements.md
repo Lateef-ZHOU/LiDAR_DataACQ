@@ -67,11 +67,7 @@ Collector 在模板入口禁止引用类型 ParamsT，请求参数按值持有�
 
 ## 封装与生命周期
 
-2026-10-26 用户定：GMB/DAQ 族改为组合持有 Device。GMBDeviceBase 继承 QObject，DAQDeviceBase 继承 QThread，只有官邸实现处理线程 run。Device 独持 onStream/onConsume 回调，删除 onCompleted 虚转发；完成帧仍在主线程先提交消费、再通知等待器。DAQWorker、各型号 QObject worker、sink_、独立 QThread 成员和 moveToThread 全部删除。
-
-每个 DAQ run 在工作线程创建局部 QObject 锚点及唯一的型号处理 lambda，排队消息只携只读 Collector 份额，不复制有状态的 lambda。风廓线环及写位置随该闭包在线程内构造、使用和销毁；闭包对官邸只发结果信号，不访问其主线程业务成员。QML 在主线程接收，跨线程 C++ 使用者也必须指定接收上下文。启动用一次 QSemaphore 交接，回调安装后才允许首帧提交，不维护运行/关闭状态位。
-
-末端 Core 析构首句执行 PreDestruction：同步停止 Handle，撤运行槽、释放锁，再销毁派生状态。非 final 传输类和 Device 模板不在析构中调用预析构。DAQ 仍先 quit/wait 处理线程、取消单卡协程，再销毁 Core。任务由完成回调和锁取消链结束；删除 retiring，QObject::destroyed 仅负责移除登记与虚拟卡借用，此时族对象仍存活。
+当前三个设备族经 FamilyDevice 继承 Device。DAQ 的 Collector 在 Handle 收包线程内处理有效分包；完成后由主线程交给具体官邸消费。单卡测试协程由 DAQDevice 持有，析构顺序见本节的预析构约定。
 
 族层的 device 属性借出既有 DeviceBase 机制面，无状态缓存和逐方法转发。QML 状态、名称、日志从 backend.device 读取；安装姿态、信号、型号规格与 objectName 仍归官邸。任务文件名及虚拟卡采样源标识取族对象 objectName，历史查询取族对象的 QML parent。锁、CAS、重试、取消、已完成帧保留和退出不排空政策均保持；资源阶段以本节 2026-11-02 裁定为准。makeOnStream/makeProcessor 等回调工厂不再强制类外定义。
 
@@ -118,9 +114,9 @@ Device 的 open(params)、start、send、stop 是组合所有者使用的 C++ �
 
 2026-10-18 用户要求继续收紧跨线程清理约束：清理被外部执行流访问的状态前，先停止或撤销访问源，并确认在途访问已经退出；持有回调执行者的所有权不能替代这一等待。回调依赖的对象及状态须覆盖完整调用期；若回调在提供者销毁后仍可调用，应证明它只访问独立保活的数据或能安全失效。预析构协议仍须满足这条约束，Qt 自动断连也不等于等待正在执行的调用。现有回调清单、共同所有者安排的寿命顺序以及尚未封闭的边界见待办中的回调生命周期核查。
 
-预析构只作为析构内部清理链，不提供对象继续使用的中间阶段。末端 final 析构首句调用私有 PreDestruction，父层实现为 protected。关停按实际线程访问决定：先停源，再清本层，最后接续父层；不增加状态或重复保险。末端 Core 析构首句执行 PreDestruction：同步停止 Handle，撤运行槽、释放锁，再销毁派生状态。非 final 传输类和 Device 模板不在析构中调用预析构。DAQ 仍先 quit/wait 处理线程、取消单卡协程，再销毁 Core。任务由完成回调和锁取消链结束；删除 retiring，QObject::destroyed 仅负责移除登记与虚拟卡借用，此时族对象仍存活。
+末端官邸析构首句调用私有的 `PreDestruction() noexcept final`。本层清理后限定调用直接父层的预析构；仅继承实现的中间层直接沿用。DAQ 先取消单卡测试协程，再接续 CollectingFamilyDevice。Device 先进入具体 Handle 的预析构，由 Handle::close 在所属线程发出 AboutToRelease（线程运行时）、促断并同步等待。Device 在该通知内撤单并释锁，传输钩子返回后按 teardown、dropLock、notifyCancelled 的原顺序幂等收尾。
 
-2026-10-24 用户定：每个线程源提供唯一的同步关闭入口，内部负责必要的调用约束、唤醒、停止和等待；被访问的对象在清理本层状态前直接调用源，不另包关闭薄转发。Handle.stop 负责收包线程，统一限制在所属线程调用并禁止自等待；connBreak 可能清理主线程定时器，不承诺任意线程可调。DAQ 本身是处理线程源，stopWorker 负责 quit/wait；收包回调不访问 DAQ 本层成员，不因此在 DAQ 提前重复停 Handle。各层按实际访问源逐一等待，不把这一规则扩展为所有父层线程一律提前停止。
+每个线程源负责自己的同步关闭。Handle::close 限定在所属线程调用，禁止自等待；connBreak 可以清理所属线程的定时器，随后由 close 等收包回调退出。自动重连继续在 Handle 内部处理。
 
 2026-10-24 用户定：撤单始终尝试发送 Collector 的停机命令，Handle 负责连接/发送检查及失败日志；失败后仍须以空结果完成本地撤销。Device.send 保留 canEngage，只记录统一的准入拒绝，不再用 isOpen 分选文案，也不重复记录 Handle 的发送失败；空命令表仍为零发送。界面状态读口、锁和预析构顺序保持。
 
@@ -128,7 +124,7 @@ Device 的 open(params)、start、send、stop 是组合所有者使用的 C++ �
 
 2026-10-24 用户定：串口继续分通用收发与具体协议两层。通用 SerialHandle 的 onRX/onTX 保持纯虚，PelcoDHandle 及成帧器负责 Pelco-D 适配和状态；成帧器按值随连接保存，一次进料同步交完完整帧，不等下次读取。协议状态与细节不进入通用库；HandleBase 的重连、停止和单帧裁决保持。
 
-`DeviceLifecycleLayer<T, Member>` 检查公开继承、虚析构，以及本层自己的无参 `void PreDestruction() noexcept`；`FinalDevice` 再检查 final、非抽象。各层在类内用 `decltype(&本层::PreDestruction)` 交入实际成员指针类型，不为检查开放函数。继承实现或 using 引入仍带父类类型，不能冒充本层声明。检查声明不等于检查函数体：析构首句调用、先 wait 后清理和父层接续仍是审查项，concept 也不会自动扫描未接入检查的新类型。
+HandleCore 的 `HandleBase` 定义受保护的纯虚入口。`DeviceLifecycleLayer<T, Member>` 要求公开继承 HandleBase 并匹配本层的 `void (T::*)() noexcept`。DeviceCore 的 `FinalDevice` 还要求公开继承 DeviceBase、final 且非抽象。实际覆写处用 `decltype(&本层::PreDestruction)` 交入成员指针类型。析构访问权限归 ObjectPolicy；析构首句、父层接续和在途回调退出次序由源码与生命周期测试核对。
 
 QML 官邸拥有 final 业务对象，任务只登记族引用。运行借用由关闭时的锁和完成链收尾，QObject 销毁通知删除登记；不依赖兄弟页面析构顺序。官邸销毁 Core 期间自身回调依赖仍在；构造期间不得启动收包。外部仅正常析构，不开放预析构。
 
