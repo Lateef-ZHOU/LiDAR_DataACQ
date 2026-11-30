@@ -10,7 +10,7 @@
 
 - 视强的 worker 在串口连接 Released 时清空两轴读数。自动重连后收到本次连接的两轴才发布完整位形，原任务继续等待。
 
-- 三个族都经过带具体 Collector 的 Device，并经 FamilyDevice 借出设备视图。DAQ/GMB 经 CollectingFamilyDevice 下单和撤单；镭晟与 TCM232 的串口、UDP 后端经 OthDevice 接入，OthFamily 拒收任务、撤单为空操作。
+- 三族的 FamilyDevice 直接继承具体 Device 和族接口，并借出设备视图。DAQDevice 与 GMBDevice 分别实现验型、下单和撤单。镭晟与 TCM232 的串口、UDP 后端经 OthDevice 接入，OthFamily 拒单，撤单为空操作。
 
 - 对象分类、头文件尾部断言及复制/移动宏已统一写入[代码规范](../maintenance/working-agreements.md#objectpolicy-与特殊成员)。固定身份类型使用 `DISABLE_COPY_MOVE`，只禁复制或移动时分别使用对应宏。
 

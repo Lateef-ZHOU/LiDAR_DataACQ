@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-30 FamilyDevice 直接继承具体 Device（用户定）
+
+DeviceCore `b1bb4da` 以 Handle、Collector 和族接口为模板参数，FamilyDevice 直接继承具体 Device 和族接口。DAQDevice 与 GMBDevice 分别实现型号转换、下单与撤单，OthFamily 仍拒收任务。FamilyCore `a4dfef5` 的编译期用例核对公共 Device、族身份、Collector 归属和左值视图。两库的新接口使用配套本地源码构建。
+
+Windows DeviceCore 16/16、FamilyCore 16/16、镭晟 9/9、主程序生命周期 8/8 通过。主程序构建、装配 1/1、qmllint 和 8 秒离屏冒烟通过。温控串口测试曾出现 75 ms 间隔断言失败，改动前的测试程序复现了同一冷却间隔断言，当前程序随后单独连续三次通过。Linux DeviceCore 16/16、FamilyCore 专项 3/3 通过，DeviceCore 沿用分配注入夹具的单项 GCC 告警降级。
+
 ## 2026-11-30 完成消息直接交付 Collector（用户定）
 
 DeviceCore `5d14120` 删除完成消息对运行槽的回读和提前停表。新单经 `launch()` 重新计时或停表，撤单仍即时停表。收齐后将旧状态从收包线程移交给完成消息，所属线程直接调用 `onConsume()` 和非空回调，入参隐式转换为只读 Collector 份额。

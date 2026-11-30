@@ -114,7 +114,7 @@ Device 的 open(params)、start、send、stop 是组合所有者使用的 C++ �
 
 2026-10-18 用户要求继续收紧跨线程清理约束：清理被外部执行流访问的状态前，先停止或撤销访问源，并确认在途访问已经退出；持有回调执行者的所有权不能替代这一等待。回调依赖的对象及状态须覆盖完整调用期；若回调在提供者销毁后仍可调用，应证明它只访问独立保活的数据或能安全失效。预析构协议仍须满足这条约束，Qt 自动断连也不等于等待正在执行的调用。现有回调清单、共同所有者安排的寿命顺序以及尚未封闭的边界见待办中的回调生命周期核查。
 
-末端官邸析构首句调用私有的 `PreDestruction() noexcept final`。本层清理后限定调用直接父层的预析构；仅继承实现的中间层直接沿用。DAQ 先取消单卡测试协程，再接续 CollectingFamilyDevice。Device 先由 `teardown()` 摘单、尝试停机并向原单回报空结果，再调用 `dropLock()`，最后接续具体 Handle 的预析构。Handle::close 在线程运行时于所属线程同步发 AboutToRelease，再促断并等待收包退出。普通 close 由该通知触发 Device 的撤单和释锁。`dropLock()` 仍先摘锁、发 `Released`，再响旧令牌的铃。
+末端官邸析构首句调用私有的 `PreDestruction() noexcept final`。本层清理后限定调用直接父层的预析构；仅继承实现的中间层直接沿用。DAQ 先取消单卡测试协程，再接续直接父类 FamilyDevice。Device 先由 `teardown()` 摘单、尝试停机并向原单回报空结果，再调用 `dropLock()`，最后接续具体 Handle 的预析构。Handle::close 在线程运行时于所属线程同步发 AboutToRelease，再促断并等待收包退出。普通 close 由该通知触发 Device 的撤单和释锁。`dropLock()` 仍先摘锁、发 `Released`，再响旧令牌的铃。
 
 每个线程源负责自己的同步关闭。Handle::close 限定在所属线程调用，禁止自等待；connBreak 可以清理所属线程的定时器，随后由 close 等收包回调退出。自动重连继续在 Handle 内部处理。
 
