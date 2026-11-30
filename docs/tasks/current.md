@@ -6,7 +6,7 @@
 
 - 借用的设备、族和传输基类使用 protected 析构，DMA 连接仅由工厂配置的删除器销毁。StationaryObject 对非 final 层统一检查 protected 析构。TaskBase 的公开虚析构暂时单独断言，已记入待办。
 
-- 云台面板定位和停止都经 Device::send 用空令牌直发；手动定位不装运行槽、不启看门狗。任务走 begin，撤单或关闭时只为摘到的运行单尝试发送停机命令，连接状态由 Handle 判定；云台两条路径共用型号 Collector 的静态 buildStop。
+- 云台面板定位和停止都经 Device::send 用空令牌直发；手动定位不装运行槽、不启看门狗。任务走 begin，撤单或关闭时只为摘到的运行单尝试发送停机命令，连接状态由 Handle 判定；云台两条路径共用型号 Collector 的静态 buildStop。关闭和析构先由 teardown 向原单回报空结果，再调用 dropLock。
 
 - 视强的 worker 在串口连接 Released 时清空两轴读数。自动重连后收到本次连接的两轴才发布完整位形，原任务继续等待。
 
