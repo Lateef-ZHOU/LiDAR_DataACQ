@@ -1649,8 +1649,8 @@ void rejectedRequestCleanup()
 
 void teardownSendFailures()
 {
-    // 在线发送失败、先关闭连接再撤单、预析构先停 Handle：均须完成且仅完成一次本地撤销。
-    for (int mode = 0; mode < 3; ++mode)
+    enum class StopAt { WriteFailure, AfterClose, Destruction, AfterLoopExit };
+    for (auto when : {StopAt::WriteFailure, StopAt::AfterClose, StopAt::Destruction, StopAt::AfterLoopExit})
     {
         auto state = std::make_shared<ProbeState>();
         state->waitData = true;
@@ -1668,20 +1668,32 @@ void teardownSendFailures()
         const ProbeRequest request{{{'s', 't', 'o', 'p'}}};
         require(device->device().start(std::make_shared<const ProbeCollector>(request), done, {}), "teardown probe start failed");
         logs.clear();
-        if (mode == 0) state->sendSucceeds = false;
-        if (mode == 1) device->device().close();
-        if (mode == 2) device.reset();
+        if (when == StopAt::WriteFailure) state->sendSucceeds = false;
+        if (when == StopAt::AfterClose) source->close();
+        if (when == StopAt::AfterLoopExit) {
+            // 收包自然结束，未触发主动关闭通知，运行单仍待撤销。
+            state->allowData.release();
+            state->allowLoop.release();
+            require(source->wait(5000) && !source->isOpen() && canceled == 0, "expected a pending run with no connection");
+        }
+        if (when == StopAt::Destruction) device.reset();
         else
         {
             device->device().stop({});
             device->device().stop({});
         }
-        const auto failure = mode == 0 ? QStringLiteral("测试传输发送失败") : QStringLiteral("设备未连接，无法发送数据");
-        require(canceled == 1 && logs.count(failure) == (mode == 0 ? 1 : 0) && state->stops == 1,
-                "failed stop skipped cancellation or duplicated its failure report");
+        const auto checkFailures = [&] {
+            require(logs.count(QStringLiteral("测试传输发送失败")) == (when == StopAt::WriteFailure ? 1 : 0)
+                    && logs.count(QStringLiteral("设备未连接，无法发送数据")) == (when == StopAt::AfterLoopExit ? 1 : 0),
+                    "transport must report each failed stop once");
+        };
+        checkFailures();
+        require(canceled == 1 && state->stops == (when == StopAt::AfterLoopExit ? 0 : 1),
+                "stop skipped cancellation or repeated a write");
         if (device) device.reset();
         QCoreApplication::processEvents();
-        require(canceled == 1 && logs.count(failure) == (mode == 0 ? 1 : 0), "disconnect or destruction canceled twice");
+        checkFailures();
+        require(canceled == 1, "disconnect or destruction canceled twice");
     }
 }
 
