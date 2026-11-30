@@ -100,6 +100,7 @@ struct ProbeState
     bool delayOpen = false;
     bool reconnect = false;
     bool sendSucceeds = true;
+    std::vector<std::vector<unsigned char>> written; // 所属线程的实际发送尝试。
 };
 
 struct ProbeParams
@@ -173,6 +174,7 @@ private:
             Q_EMIT logMessage("设备未连接，无法发送数据");
             return false;
         }
+        conn->state->written.push_back(view);
         if (bytes == "start") ++conn->state->starts;
         if (bytes == "stop") ++conn->state->stops;
         if (const auto command = SimCardWire::decode<SimCardWire::Command>(bytes);
@@ -259,7 +261,7 @@ public:
     }
     bool settled() const override { return false; }
     std::vector<std::vector<unsigned char>> buildStart() const override { return {}; }
-    std::vector<std::vector<unsigned char>> buildStop() const override { return parameters.stopCommands; }
+    std::vector<std::vector<unsigned char>> buildStop() const { return parameters.stopCommands; }
     int timeoutMs() const override { return 0; }
 private:
     void onFeed(const QByteArray &, RxTime) override {}
@@ -334,12 +336,8 @@ class MissingDecode : public GMBDevice<ProbeHandle, SimGimbalCollector>
 public:
     MissingDecode() : GMBDevice({}, {}, nullptr) {}
     bool hasSlipRing() const noexcept override { return true; }
-    std::vector<std::vector<unsigned char>> stopCommands() const override { return SimGimbalVocab::stopOf(); }
-private:
-public:
     std::shared_ptr<GMBCollector> paramsFor(const PanTiltModel &target, std::chrono::milliseconds hold,
         const double panSpeed, const double tiltSpeed) const override { return this->parametersForModel(target, hold, panSpeed, tiltSpeed); }
-private:
 };
 static_assert(std::is_abstract_v<MissingDecode>);
 
@@ -347,7 +345,6 @@ class WithDecode final : public MissingDecode
 {
     Q_OBJECT
 public:
-    using MissingDecode::issueStop;
     WithDecode()
     {
         QObject::connect(this, &WithDecode::anglesReady, this, [this](RxTime at, double, double, double, double) {
@@ -847,7 +844,7 @@ public:
     bool settled() const override { return frame_.has_value(); }
     const QByteArray &constFrame() const { return *frame_; }
     std::vector<std::vector<unsigned char>> buildStart() const override { return {{'s', 't', 'a', 'r', 't'}}; }
-    std::vector<std::vector<unsigned char>> buildStop() const override { return {{'s', 't', 'o', 'p'}}; }
+    static std::vector<std::vector<unsigned char>> buildStop() { return {{'s', 't', 'o', 'p'}}; }
     int timeoutMs() const override { return parameters.timeoutMs; }
 private:
     void onFeed(const QByteArray &item, RxTime) override
@@ -1350,33 +1347,6 @@ struct SingleAwaiterAudit
 
 void awaiterHandoffs()
 {
-    // 云台有独立停机指令。空槽撤单和关闭静默，显式手动停止仍可独立发令。
-    {
-        int sends = 0;
-        WithDecode gimbal;
-        const auto state = std::make_shared<ProbeState>();
-        state->sendSucceeds = false;
-        QObject::connect(&gimbal, &ProbeHandle::logMessage, &gimbal, [&](const std::string &message) {
-            if (message == "测试传输发送失败") ++sends;
-        });
-        require(gimbal.open(ProbeParams{state}) && spinUntil([&] { return gimbal.isOpen(); }), "idle gimbal open failed");
-        gimbal.stop({});
-        gimbal.stop({});
-        require(sends == 0, "idle withdrawal sent a hardware command");
-        require(gimbal.issueStop() && sends == 1, "manual stop did not reach the idle gimbal");
-        int cancellations = 0;
-        require(gimbal.begin(gimbal.paramsFor(PanTiltModel(90, 45), std::chrono::seconds(2), 1, 1),
-            [&](auto result) {
-                require(!result, "manual stop completed the active run");
-                ++cancellations;
-            }, {}), "gimbal did not accept the positioning run");
-        const int beforeStop = sends;
-        require(gimbal.issueStop() && sends == beforeStop + 1 && cancellations == 1,
-                "manual stop of an active run must issue exactly one stop and one cancellation");
-        gimbal.stop({});
-        gimbal.close();
-        require(sends == beforeStop + 1 && cancellations == 1, "idle withdrawal or close repeated the manual stop");
-    }
     // 单设备构造覆盖成功和取消；原型移交设备，等待器只接收本轮的完成帧。
     for (const bool cancel : {false, true})
     {
@@ -1823,8 +1793,8 @@ void manualSendFailures()
     require(source != nullptr, "virtual command log source missing");
     QObject::connect(source, &SimGimbalHandle::logMessage, &gimbal,
                      [&](const std::string &utf8Message) { const QString message = QString::fromUtf8(utf8Message.data(), qsizetype(utf8Message.size())); simulatedLogs.push_back(message); });
-    // 停止只验锁：未连接时通过验锁、不发停机命令、不记日志。
-    require(gimbal.issueStop() && simulatedLogs.isEmpty(), "offline stop did not pass the lock check silently");
+    const auto denied = QStringLiteral("设备未连接或正被占用，指令未下发");
+    require(!gimbal.issueStop() && simulatedLogs == QStringList{denied}, "offline manual stop bypassed send admission");
     std::atomic<bool> ready{false}, readyWasOpen{false};
     QObject::connect(source, &SimGimbalHandle::connectionChanged, &gimbal, [&](const HandleCore::ResourcePhase phase) {
         if (phase != HandleCore::ResourcePhase::Acquired) return;
@@ -1836,7 +1806,8 @@ void manualSendFailures()
     const auto owner = std::make_shared<DeviceLock>("send probe");
     require(gimbal.tryLock(owner), "send admission lock failed");
     simulatedLogs.clear();
-    require(!gimbal.issueStop() && simulatedLogs.isEmpty(), "stop bypassed a foreign lock");
+    require(!gimbal.issueGoTo(10, 20, 0, 0) && simulatedLogs == QStringList{denied}, "position bypassed a foreign lock");
+    require(!gimbal.issueStop() && simulatedLogs == QStringList{denied, denied}, "stop bypassed a foreign lock");
     gimbal.releaseLock(owner);
     simulatedLogs.clear();
     require(!source->SimGimbalHandle::send(sendBytes(QByteArray("bad"))) && simulatedLogs.size() == 1
@@ -2322,12 +2293,13 @@ class SnapshotGimbal final : public GMBDevice<ProbeHandle, McztCollector>
 {
     Q_OBJECT
 public:
+    using GMBDevice::issueGoTo;
+    using GMBDevice::issueStop;
     SnapshotGimbal() : GMBDevice("SnapshotGimbal", {}, nullptr) {}
     mutable std::vector<std::vector<unsigned char>> orders;
     mutable QList<std::chrono::milliseconds> holds;
     ~SnapshotGimbal() override { PreDestruction(); }
     bool hasSlipRing() const noexcept override { return true; }
-    std::vector<std::vector<unsigned char>> stopCommands() const override { return McztVocab::stopOf(); }
 Q_SIGNALS:
     void lockChanged(HandleCore::ResourcePhase) override;
     void mountingChanged(const WorldModel &) override;
@@ -2354,6 +2326,42 @@ public:
         return builder_.paramsFor(target, hold, panSpeed, tiltSpeed);
     }
 };
+
+// 使用铭辰协议的固定字节帧核对手动直发和任务下单的边界。
+void manualGimbalCommands()
+{
+    SnapshotGimbal gimbal;
+    const auto state = std::make_shared<ProbeState>();
+    const auto takeWrites = [&] { return std::exchange(state->written, {}); };
+    require(gimbal.open(ProbeParams{state}) && spinUntil([&] { return gimbal.isOpen(); }), "idle gimbal open failed");
+    const auto move = gimbal.paramsFor(PanTiltModel(90, 45), std::chrono::seconds(2), 1, 1);
+    require(bool(move), "invalid gimbal test target");
+    const auto start = move->buildStart();
+    const auto stop = McztCollector::buildStop();
+    require(!start.empty() && !stop.empty() && start != stop, "expected distinct gimbal commands");
+
+    require(gimbal.issueGoTo(move) && takeWrites() == start, "manual position did not send the model command");
+    gimbal.stop({});
+    require(takeWrites().empty(), "manual position left a cancellable run");
+    require(!gimbal.issueGoTo({}) && takeWrites().empty(), "null position wrote to transport");
+    state->sendSucceeds = false;
+    require(!gimbal.issueGoTo(move) && takeWrites() == start, "manual position lost its send failure");
+    require(!gimbal.issueStop() && takeWrites() == stop, "manual stop lost its send failure");
+
+    int cancellations = 0;
+    state->sendSucceeds = true;
+    require(gimbal.begin(move, [&](auto result) {
+        require(!result, "close completed an unfinished positioning run");
+        ++cancellations;
+    }, {}) && takeWrites() == start, "gimbal did not submit the positioning order");
+    require(gimbal.issueGoTo(move) && takeWrites() == start && gimbal.issueStop() && takeWrites() == stop
+            && cancellations == 0, "manual commands changed the active order");
+    gimbal.close();
+    require(takeWrites() == stop && cancellations == 1, "close must stop the original order exactly once");
+    gimbal.stop({});
+    require(takeWrites().empty() && cancellations == 1, "idle withdrawal repeated the stop");
+}
+
 
 bool hasSpeedCodes(const std::vector<unsigned char> &packet, quint16 pan, quint16 tilt)
 {
@@ -2520,6 +2528,7 @@ int main(int argc, char **argv)
     }
     if (app.arguments().contains("--awaiter-handoffs"))
     {
+        manualGimbalCommands();
         awaiterHandoffs();
         requestResubmission();
         coroutineContracts();

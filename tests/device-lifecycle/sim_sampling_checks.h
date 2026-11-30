@@ -178,10 +178,22 @@ inline void samplingShutdownAndStaleFrame()
         return input;
     };
     require(handle->open(params) && spinUntil([&] { return handle->isOpen(); }), "shutdown handle did not open");
-    require(handle->send(active->buildStart().front()), "shutdown acquisition did not start");
+    const auto start = active->buildStart();
+    require(start.size() == 1 && handle->send(start.front()), "shutdown acquisition did not start");
     require(spinUntil([&] { return entered.available() > 0; }), "worker did not reach delivery barrier");
     // 旧结果已经算好但尚未喂斗，主线程取消并开始新一轮；旧结果随后必须被新斗拒绝。
-    require(handle->send(active->buildStop().front()), "in-flight cancel failed");
+    const std::shared_ptr<const DAQCollector> running = active;
+    const auto stop = running->buildStop();
+    require(stop.size() == 1, "expected one instance-specific acquisition stop");
+    const auto decodeCommand = [](const std::vector<unsigned char> &bytes) {
+        const auto raw = QByteArray::fromRawData(reinterpret_cast<const char *>(bytes.data()), qsizetype(bytes.size()));
+        return SimCardWire::decode<SimCardWire::Command>(raw);
+    };
+    const auto started = decodeCommand(start.front());
+    const auto stopped = decodeCommand(stop.front());
+    require(started && stopped && stopped->kind == SimCardWire::Command::Stop && stopped->requestId == started->requestId,
+            "DAQ stop did not preserve the active request ID");
+    require(handle->send(stop.front()), "in-flight cancel failed");
     auto retry = active->makeSelf(); receiving.store(retry);
     require(handle->send(retry->buildStart().front()), "in-flight retry failed");
     std::jthread unblock([&] { QThread::msleep(60); release.release(); });
