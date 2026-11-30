@@ -254,10 +254,9 @@ class ProbeCollector final : public Collector<QByteArray>
 public:
     ProbeCollector(const ProbeRequest &request = {}) : parameters(request) {}
     const ProbeRequest parameters;
-    template<class Storage = ProbeCollector>
-    [[nodiscard]] std::shared_ptr<Storage> makeSelf() const
+    [[nodiscard]] std::shared_ptr<ProbeCollector> makeSelf() const
     {
-        return std::make_shared<Storage>(parameters);
+        return std::make_shared<ProbeCollector>(parameters);
     }
     bool settled() const override { return false; }
     std::vector<std::vector<unsigned char>> buildStart() const override { return {}; }
@@ -691,10 +690,9 @@ public:
     RoutingCollector(const DAQParamsKey &, int seconds, Runtime timing = {})
         : DAQCollector(std::move(timing)), accumSec(seconds) {}
     const int accumSec;
-    template<class Storage = RoutingCollector>
-    [[nodiscard]] std::shared_ptr<Storage> makeSelf() const
+    [[nodiscard]] std::shared_ptr<RoutingCollector> makeSelf() const
     {
-        return std::make_shared<Storage>(static_cast<const DAQParamsKey &>(*this), accumSec, runtime);
+        return std::make_shared<RoutingCollector>(static_cast<const DAQParamsKey &>(*this), accumSec, runtime);
     }
 
     const QByteArray &constFrame() const { return *frame_; }
@@ -724,8 +722,7 @@ std::shared_ptr<RoutingCollector> daqParams(const int accumSec = 0, std::optiona
 // 接入约束检查实际声明来源：正常继承及 using 均可，同名隐藏和追加重载不可；且必须能由本族参数构造。
 struct InheritedFeed : DAQCollector
 {
-    template<class Storage = InheritedFeed>
-    [[nodiscard]] std::shared_ptr<Storage> makeSelf() const;
+    [[nodiscard]] std::shared_ptr<InheritedFeed> makeSelf() const;
     std::vector<std::vector<unsigned char>> buildStart() const override;
     int timeoutMs() const override;
     bool settled() const override;
@@ -734,22 +731,19 @@ private:
 };
 struct UsingFeed : InheritedFeed
 {
-    template<class Storage = UsingFeed>
-    [[nodiscard]] std::shared_ptr<Storage> makeSelf() const;
+    [[nodiscard]] std::shared_ptr<UsingFeed> makeSelf() const;
     using InheritedFeed::InheritedFeed;
     using InheritedFeed::feed;
 };
 struct HiddenFeed : InheritedFeed
 {
-    template<class Storage = HiddenFeed>
-    [[nodiscard]] std::shared_ptr<Storage> makeSelf() const;
+    [[nodiscard]] std::shared_ptr<HiddenFeed> makeSelf() const;
     using InheritedFeed::InheritedFeed;
     bool feed(const Feed &, RxTime);
 };
 struct OverloadedFeed : InheritedFeed
 {
-    template<class Storage = OverloadedFeed>
-    [[nodiscard]] std::shared_ptr<Storage> makeSelf() const;
+    [[nodiscard]] std::shared_ptr<OverloadedFeed> makeSelf() const;
     using InheritedFeed::InheritedFeed;
     using InheritedFeed::feed;
     bool feed(Feed &&, RxTime);
@@ -836,10 +830,9 @@ class TimedCollector final : public Collector<QByteArray>
 public:
     TimedCollector(const TimedRequest &request) : parameters(request) {}
     TimedRequest parameters;
-    template<class Storage = TimedCollector>
-    [[nodiscard]] std::shared_ptr<Storage> makeSelf() const
+    [[nodiscard]] std::shared_ptr<TimedCollector> makeSelf() const
     {
-        return std::make_shared<Storage>(parameters);
+        return std::make_shared<TimedCollector>(parameters);
     }
     bool settled() const override { return frame_.has_value(); }
     const QByteArray &constFrame() const { return *frame_; }
