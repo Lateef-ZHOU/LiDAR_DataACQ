@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-30 运行状态直接继承完成回调（用户定）
+
+DeviceCore `369a56f`：State 直接继承 `DoneFn<CollectorT>`，运行槽持有 `shared_ptr<State>`，删除成员的 `mutable`。重试从旧状态的 DoneFn 基类复制回调。完成路径成功摘槽后，在所属线程移出回调和 Collector 指针，Collector 转为只读份额交付。
+
+Windows Release 与 Linux GCC 的 DeviceCore 测试各 16/16 通过，覆盖撤单、看门狗重试、完成交付与回调释放。Linux 验证沿用分配注入夹具的单项告警降级。Windows 主程序 Release 构建、生命周期回归 8/8、装配 1/1、qmllint 和 8 秒离屏冒烟通过，冒烟标准错误与上轮一致。
+
 ## 2026-11-30 运行状态持有 Collector 指针并只读交付（用户定）
 
 DeviceCore `3be5a04`：启动与重试由具体型号的 `makeSelf()` 返回新的可写共享指针。State 持有该份额及完成回调。收包线程判齐并摘槽后，由所属线程移出 Collector 指针并转成只读份额，再交给 `onConsume()` 和完成回调。回归核对结果与工厂返回的实例地址及控制块一致，且保留结果不会延长完成回调的捕获寿命。分配探针测得启动和重试各两次分配，分别对应 Collector 和 State。
