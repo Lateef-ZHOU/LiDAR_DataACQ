@@ -2,6 +2,14 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-30 固定身份对象的析构权限（用户定）
+
+设备名单与族请求只借用设备。通过这些基类直接析构现由编译器拒绝，具体设备仍可由具体所有者或 Qt 对象树销毁。任务生命周期测试保留另一种所有权：在移动或采集挂起时经 `std::unique_ptr<TaskBase>` 销毁三种任务，检查设备锁已归还。CDL5 DMA 连接由工厂安装的删除器释放。
+
+Windows Release 使用配套本地源码。Algorithm 4/4、HandleCore 11/11、DeviceCore 16/16、FamilyCore 16/16、设备生命周期 8/8 通过。视强 3/3、镭晟 9/9、TCM232 1/1、虚拟卡 4/4、虚拟云台 3/3、国耀页面 1/1 通过。主程序增量构建、重新构建的装配测试、qmllint 和 8 秒离屏启动通过，冒烟标准错误与上一轮一致。
+
+Linux x86_64 的 DMA 连接资源测试 1/1、BridgeCore 4/4 通过。GCC 16 严格构建在 DeviceCore 的 construction.cpp 分配注入夹具报 `-Wdangling-pointer`，改动前的同一夹具可复现。仅在本次验证构建中将这一项降为警告后，DeviceCore 16/16 通过。验证使用模拟或本地资源，未操作实体设备。
+
 ## 2026-11-29 按运行槽撤单与显式手动停机（用户定）
 
 DeviceCore `7b3fdc0` 删除 StopReason。旧实现先在重复 stop 用例复现多发停机命令；修改后，同一运行单只发送一次 Collector 的 buildStop，只向原回调报告一次取消。空槽关闭仍会归还锁。已完成、已排队的结果仍按已有契约交付。FamilyCore `dfcc8e2` 保留云台独立手动停机，视强 `f65e9a1` 验证撤单后点动、松手发一条 Pelco 停机帧，空槽关闭的发令数保持不变。

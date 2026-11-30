@@ -61,7 +61,7 @@ Collector 在模板入口禁止引用类型 ParamsT，请求参数按值持有�
 ### ObjectPolicy 与特殊成员
 
 - Qt 模块和纯 C++ 模块共用 Algorithm 的 `ObjectPolicy.h`。在使用处直接包含该头。禁止复制和移动统一写 `DISABLE_COPY_MOVE(Type)`；只禁复制写 `DISABLE_COPY(Type)`，只禁移动写 `DISABLE_MOVE(Type)`。三个宏均成对处理对应的构造和赋值。项目自有代码统一使用这套宏，替换 Qt 的 `Q_DISABLE_*` 或手写成组禁令时保留原访问区。
-- 值对象用 `ValueObject<T>` 检查可析构、可复制和移动构造、可复制和移动赋值，优先使用编译器默认的特殊成员。固定身份对象用 `StationaryObject<T>` 检查可析构且四项复制、移动操作都不可用。基类已保证的禁令由派生类继承。
+- 值对象用 `ValueObject<T>` 检查可析构、可复制和移动构造、可复制和移动赋值，优先使用编译器默认的特殊成员。固定身份对象按实际所有者选择析构权限。局部对象、按值成员、通过具体类型使用默认删除器的对象用 `StationaryObject<T>`；供所有者经基类指针直接删除的接口应公开虚析构。仅借用的基类用 protected 析构，限定删除器的资源可用 private 析构，两者用 `RestrictedStationaryObject<T>` 检查。派生类独立核对自己的析构访问区。
 - 每个新建的 `class` 和 `struct` 都要分类。头文件内定义的类型，在头文件末尾用 `static_assert` 核对；只在实现文件或测试中定义的类型，在该文件内断言。模板选有代表性的实例，依赖具体型号或私有嵌套类型的断言可放在文件末尾的成员定义中。抽象接口与受限析构的资源保持原有访问边界，逐项断言其实际契约。具有单向能力的类型（例如只移交所有权的输入）显式保留允许的 `= default` 或自定义操作，用类型特征断言该组合。
 - 右值借用禁令（如 `view() const && = delete`）等独立重载按其接口语义直接声明。它们不属于复制或移动特殊成员。
 
@@ -128,7 +128,7 @@ Device 的 open(params)、start、send、stop 是组合所有者使用的 C++ �
 
 2026-10-24 用户定：串口继续分通用收发与具体协议两层。通用 SerialHandle 的 onRX/onTX 保持纯虚，PelcoDHandle 及成帧器负责 Pelco-D 适配和状态；成帧器按值随连接保存，一次进料同步交完完整帧，不等下次读取。协议状态与细节不进入通用库；HandleBase 的重连、停止和单帧裁决保持。
 
-`DeviceLifecycleLayer<T, Member>` 检查公开继承、虚且 noexcept 的可访问析构，以及本层自己的无参 `void PreDestruction() noexcept`；`FinalDevice` 再检查 final、非抽象。各层在类内用 `decltype(&本层::PreDestruction)` 交入实际成员指针类型，不为检查开放函数。继承实现或 using 引入仍带父类类型，不能冒充本层声明。检查声明不等于检查函数体：析构首句调用、先 wait 后清理和父层接续仍是审查项，concept 也不会自动扫描未接入检查的新类型。
+`DeviceLifecycleLayer<T, Member>` 检查公开继承、虚析构，以及本层自己的无参 `void PreDestruction() noexcept`；`FinalDevice` 再检查 final、非抽象。各层在类内用 `decltype(&本层::PreDestruction)` 交入实际成员指针类型，不为检查开放函数。继承实现或 using 引入仍带父类类型，不能冒充本层声明。检查声明不等于检查函数体：析构首句调用、先 wait 后清理和父层接续仍是审查项，concept 也不会自动扫描未接入检查的新类型。
 
 QML 官邸拥有 final 业务对象，任务只登记族引用。运行借用由关闭时的锁和完成链收尾，QObject 销毁通知删除登记；不依赖兄弟页面析构顺序。官邸销毁 Core 期间自身回调依赖仍在；构造期间不得启动收包。外部仅正常析构，不开放预析构。
 
