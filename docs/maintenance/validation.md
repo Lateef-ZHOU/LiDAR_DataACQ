@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-30 拟合迭代器与高斯模型拆分（用户定）
+
+Algorithm `2f1435d` 将 LM 迭代提入 `LeastSquaresFit.h`。模型提供算值函数并指定参与拟合的参数成员，默认使用前向差分。`GaussianFit.h` 中 `GaussFit` 保留原预分析、解析导数和峰宽调整，FamilyCore `8f58560` 更新调用方的头文件引用。
+
+Windows/MSVC 与 Linux/GCC 的 Algorithm 各 5/5，覆盖独立直线模型和高斯样本。Windows FamilyCore 相关用例 3/3、CDL5 4/4。同一份实采帧回放的采集 JSON 和风廓线 JSON 与改动前逐字节一致。主程序 Release 增量构建和 8 秒离屏冒烟通过，标准错误与基线一致。证据见各库 `generic-fit-*` 日志与 Linux `/tmp/lidar-least-squares.4rA8lLce`。
+
 ## 2026-11-30 Grid2D 与静态轴迁入 Algorithm（用户定）
 
 Algorithm `4f67ccc` 提供独立的 `Grid2D.h` 与 `AxisMapping.h`，保留网格的模板参数、行主序存储及行借用接口。ChartCore `42137f2` 和 FamilyCore `e8ebb79` 直接包含所需头文件。`Array1D` 和 `TimedArray1D` 继续由 ChartCore 提供。
