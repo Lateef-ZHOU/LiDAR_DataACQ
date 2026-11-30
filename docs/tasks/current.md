@@ -2,7 +2,7 @@
 
 ## 已完成
 
-- 预析构从 HandleBase 的纯虚钩子起约，Handle 复用 close；Device 和 DAQ 向各自直接传输层或设备父层接续。末端设备须同时满足 Handle 与 DeviceBase 的身份约束。
+- 预析构从 HandleBase 的纯虚钩子起约，Handle 复用 close；Device 和 DAQ 向各自直接传输层或设备父层接续。预析构标准集中在 ObjectPolicy，HandleCore 固定传输根，末端设备额外核对 DeviceBase 身份。
 
 - 借用的设备、族和传输基类使用 protected 析构，DMA 连接仅由工厂配置的删除器销毁。StationaryObject 对非 final 层统一检查 protected 析构。TaskBase 的公开虚析构暂时单独断言，已记入待办。
 

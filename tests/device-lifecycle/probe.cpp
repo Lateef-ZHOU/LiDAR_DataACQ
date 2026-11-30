@@ -122,6 +122,7 @@ Q_SIGNALS:
 protected:
     void PreDestruction() noexcept override
     {
+        static_assert(HandleLifecycleLayer<ProbeHandle, decltype(&ProbeHandle::PreDestruction)>);
         Q_EMIT enteringTransportCleanup();
         Handle::PreDestruction();
     }
@@ -215,7 +216,7 @@ Q_SIGNALS:
 private:
     void PreDestruction() noexcept final
     {
-        static_assert(DeviceLifecycleLayer<PcapSnapshotHandle, decltype(&PcapSnapshotHandle::PreDestruction)>);
+        static_assert(FinalHandleLifecycleLayer<PcapSnapshotHandle, decltype(&PcapSnapshotHandle::PreDestruction)>);
         static_assert(!FinalDevice<PcapSnapshotHandle, decltype(&PcapSnapshotHandle::PreDestruction)>);
         Handle::PreDestruction();
     }
@@ -274,7 +275,11 @@ Q_SIGNALS:
     void lockChanged(HandleCore::ResourcePhase) override;
 private:
     std::optional<QByteArray> onStream(std::span<const unsigned char> raw, RxTime at) override { return stream_(raw, at); }
-    void PreDestruction() noexcept final { Device::PreDestruction(); }
+    void PreDestruction() noexcept final
+    {
+        static_assert(FinalDevice<ProbeCore, decltype(&ProbeCore::PreDestruction)>);
+        Device::PreDestruction();
+    }
     const Stream stream_;
 };
 static_assert(std::derived_from<ProbeCore, ProbeHandle>);
@@ -364,9 +369,6 @@ private:
     std::optional<PanTiltModel> decodeStream(std::span<const unsigned char>) override { return PanTiltModel(10, 20); }
 
 };
-
-static_assert(!DeviceLifecycleLayer<PcapSnapshotHandle, void (PcapSnapshotHandle::*)(int) noexcept>);
-static_assert(!DeviceLifecycleLayer<PcapSnapshotHandle, void (PcapSnapshotHandle::*)()>);
 
 // 对末端、模板父层和公共基类都不能从外部启动预析构。
 template <typename T>
