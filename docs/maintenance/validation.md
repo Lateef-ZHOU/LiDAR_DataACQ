@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-30 CDL5 恢复线性多普勒风速（用户定）
+
+`cdl5Device` `9a4ae63` 将风速映射恢复为线性，沿用 80 MHz 零风速参考和本机正方向，比例由 1550 nm 波长计算为 0.775 m/s/MHz。旧折返区的峰位继续按同一公式换算。四槽首门本底、频率起始 bin、CNR 和混合距离门保持。三路采集 JSON 写 `startWind` 和 `windStep`，混合距离轴仍按逐门坐标写入。页面风速显示范围保持 −90～90 m/s。
+
+配套本地源码下，Windows/MSVC 和 Linux/GCC 的 CDL5 CTest 各 4/4，同一实采帧回放的采集和风廓线 JSON 两端逐字节一致。Linux 页面用例仅在隔离构建中降级一条既有的符号比较告警。Windows 主程序 Release 增量构建、QML 检查、8 秒离屏冒烟通过，QML 检查有类型提示。冒烟标准错误与基线逐字节一致。证据见 CDL5 的 `build-1109/linear-wind-*`、Linux `/tmp/lidar-cdl5-linear-wind.XswKTA9O` 和主程序 `build/cdl5-linear-wind-*`。
+
 ## 2026-11-30 PcapConn 改用默认删除器（用户定）
 
 HandleCore `00d2abc` 公开 `PcapConn` 析构，由 `shared_ptr` 默认删除连接并调用 `pcap_close`。临时 `unique_ptr` 保活到连接对象构造成功，再交给 `shared_ptr`。编译期核对公开构造和析构、复制与移动禁令，以及 `StationaryObject` 分类。
