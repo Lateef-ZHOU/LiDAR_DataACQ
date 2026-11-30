@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-11-30 Handle 派发回调捕获当前对象（用户定）
+
+HandleCore `c4b7454` 将 `makeDispatch()` 改为无参私有成员，`run()` 每轮直接创建回调。`[this]` 仍借用当前 Handle，`connLoop` 的回调签名、同步进料及关闭等待契约保持。
+
+Windows/MSVC 和 Linux/GCC 的 HandleCore 串口与 Pcap 联合配置各通过 CTest 11/11。主程序使用配套本地源码完成 Windows Release 增量构建，8 秒离屏冒烟通过，标准错误与既有基线逐字节一致。证据见 HandleCore `build-virtual-all/member-dispatch-*.log`、Linux `/tmp/lidar-member-dispatch.yoZYqaeB` 和主程序 `build/member-dispatch-*`。本轮仅本地提交。
+
 ## 2026-11-30 直接使用 ObjectPolicy 预析构约束（用户定）
 
 HandleCore `7100e3c` 删除两个只绑定 `HandleBase` 的预析构 concept。Handle、DeviceCore `373e384`、FamilyCore `4a98e27` 及生命周期夹具直接传入 `HandleBase`，保留原有的成员签名、末端身份和继承要求。预析构调用顺序保持。
