@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-01 移除普通网格空子类（用户定）
+
+Algorithm `f4f2d5c` 删除 `PlainGrid2D`，保留 `Grid2D` 受保护的构造和析构。平滑沿行按基类引用读数据，返回具体输入类型。ChartCore `3190ec7` 的曲面图测试使用局部夹具，FamilyCore `c3d715f` 直接使用 `PowerSpectrum` 验证对象约束。
+
+Algorithm 的 Windows/MSVC 与 Linux/GCC 测试各 5/5。Windows FamilyCore 公开头编译通过，保存测试换用本地构建临时目录后相关测试 6/6。ChartCore 的遥测拖动用例首次失败，复跑 4/4。主程序 Windows Release 增量构建和 8 秒离屏冒烟通过，标准错误与上轮一致。
+
 ## 2026-12-01 普通网格与功率谱分层（用户定）
 
 Algorithm `2613338` 将 `Grid2D` 收为两个映射和固定 `double` 格点，普通网格可直接构造 `PlainGrid2D`。FamilyCore `82b0d53` 的 `PowerSpectrum` 继承网格存储，并在编译期要求风速映射满足 `MappingLike` 且长度等于频率轴。平滑保留输入的具体类型。ChartCore `78f3cb5` 按二维网格接口绘图，四个采集型号已接入功率谱类型。
