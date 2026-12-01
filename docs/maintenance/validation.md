@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-01 平滑各遍在解引用前判空（用户定）
+
+Algorithm `30c2164` 将指针判空放到各遍平滑的入口，`smoothGrid()` 归一化权重后直接串接两遍。零格点时由最后一遍独立创建空结果。
+
+Algorithm 的 Windows/MSVC 和 Linux/GCC 测试各 5/5，直接验证两遍和组合入口均能接收空指针。GCC 另验证零行、零列均返回独立空网格。FamilyCore 功率谱测试、主程序 Release 增量构建及 8 秒离屏冒烟通过，标准错误与上轮一致。
+
 ## 2026-12-01 平滑复用 Vec3 除法（用户定）
 
 Algorithm `41d1d20` 删除 `normalizeWeights()`。两轴都在 `smoothGrid()` 中先按最大项缩放，再通过 `Vec3::operator/` 归一化。
