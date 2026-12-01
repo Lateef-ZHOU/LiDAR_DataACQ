@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-01 网格平滑使用 OpenMP（用户定）
+
+Algorithm `29b4fb5` 用 OpenMP 静态分配两遍平滑的整行，保留小网格在调用线程执行和遍间同步。基础目标移除标准线程链接，使用平滑头的目标显式接入 OpenMP。
+
+Algorithm 的 Windows/MSVC 和 Linux/GCC 公开头独立编译及测试各 5/5。Windows 平滑用例按 1 线程和 4 线程配置分别通过，Linux 可执行文件确认接入 OpenMP 并行运行库。Windows FamilyCore 功率谱测试、ChartCore 曲面图冒烟、主程序 Release 增量构建及 8 秒离屏冒烟通过，主程序标准错误与上轮一致。
+
 ## 2026-12-01 单调校验归非线性映射（用户定）
 
 Algorithm `c3b9cf0` 将坐标表单调校验收进 `NonLinearMapping` 私有成员。常规编译测试经类型覆盖升序、降序和相等坐标，FamilyCore `93f3b93` 移除保存测试对原内部函数的调用。
