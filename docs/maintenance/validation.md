@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-01 平滑权重直接除以权重和（用户定）
+
+Algorithm `58e785f` 删除按最大项缩放。行、列权重分别用 `Vec3::operator/` 除以各自的和，使用普通权重验证归一化。
+
+Algorithm 的 Windows/MSVC 和 Linux/GCC 测试各 5/5。FamilyCore 功率谱测试、主程序 Release 增量构建及 8 秒离屏冒烟通过，标准错误与上轮一致。
+
 ## 2026-12-01 直接归一化行列权重（用户定）
 
 Algorithm `0f2bb64` 在 `smoothGrid()` 内直接校验和归一化两轴权重，删除临时数组和遍历。两轴各按自己的最大项缩放，再用 `Vec3` 除以权重和。
