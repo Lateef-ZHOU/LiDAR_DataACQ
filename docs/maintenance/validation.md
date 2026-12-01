@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-01 依据继承关系区分轴类型（用户定）
+
+Algorithm `01a0312` 删除轴上的 `uniform` 标志，`MappingLike` 接受线性与表轴家族，`LinearMappingLike` 供调用方判断线性轴。FamilyCore `b5d1601`、ChartCore `7e62234` 和 CDL5 `1bbf502` 接入类型判断。
+
+Algorithm 的 Windows/MSVC 和 Linux/GCC 测试各 5/5，覆盖线性和两种表轴以及未归类映射。FamilyCore 公开头、功率谱和保存测试通过，验证线性派生轴和表轴各走对应的 JSON 布局。ChartCore 曲面冒烟和风图测试、CDL5 Collector 测试、主程序 Release 构建及装配测试和 8 秒启动冒烟通过，标准错误与上轮一致。
+
 ## 2026-12-01 映射基类统一要求正点数（用户定）
 
 Algorithm `f22737b` 将正点数断言移到 `Mapping<Count>`，线性和表轴共用这一要求。`MappingLike` 依靠基类纯虚 `at()` 和具体轴可构造约束，删除重复查值表达式。
