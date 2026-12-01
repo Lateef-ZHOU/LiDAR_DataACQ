@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-01 映射基类持有静态点数（用户定）
+
+Algorithm `caf9147` 将静态 `count` 收进 `Mapping<Count>`。线性轴直接传点数，表轴用边界表长度减一。基类插值用静态点数和虚 `at()`。
+
+Algorithm 的 Windows/MSVC 和 Linux/GCC 测试各 5/5。基类引用取值覆盖线性轴和两种表轴，GCC 探针验证静态点数不符的派生类型不满足约束。FamilyCore 公开头、功率谱和保存测试通过。主程序 Release 构建、装配测试和 8 秒启动冒烟通过，标准错误与上轮一致。
+
 ## 2026-12-01 映射通过轴对象虚函数取值（用户定）
 
 Algorithm `de5649d` 的普通 `Mapping` 基类通过 `at()` 和 `pointCount()` 统一插值。轴类型保留静态 `count` 供网格定长，非线性两支共用同一个表基类。FamilyCore `5de09c0`、ChartCore `3f4ec2f`、SimCardDevice `2bf0835` 和 CDL5 `5535554` 适配对象调用。
