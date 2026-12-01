@@ -2,6 +2,14 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-01 拟合参数数组与固定边界（用户定）
+
+Algorithm `8383c18` 将通用迭代器收为 `LeastSquaresFit<N>`。初值和结果用定长数组，逐项固定上下界在求值前执行。模型合并求值与偏导入口。高斯保留具名 `Params` 和旧预分析器，峰宽下界取 `1e-6` bin，其余系数无界。
+
+Windows/MSVC 和 Linux/GCC 的 Algorithm 测试各 5/5，带上下界的测试模型验证初值和候选从未越界求值。Windows FamilyCore 相关 3/3、CDL5 4/4。主程序 Release 构建和 8 秒离屏冒烟通过，标准错误与基线一致。
+
+同一份 CDL5 实采帧通过生产链回放。与原负峰宽折回策略相比，900 门中 17 门的保存径向风值有差异，其中 13 门处在显示距离范围内。6 m 通道的 1050 m 门在独立探针中贴到峰宽下界，回放风速从 −5.93 变为 +44.98 m/s，CNR 从 −15.06 变为 −78.52 dB。变化需要结合实测基准判断。证据见 Windows 的 `bounded-fit-*`、CDL5 `build-1109/bounded-fit-replay/comparison.log` 与 Linux `/tmp/lidar-least-squares.4rA8lLce`。
+
 ## 2026-11-30 拟合迭代器与高斯模型拆分（用户定）
 
 Algorithm `2f1435d` 将 LM 迭代提入 `LeastSquaresFit.h`。模型提供算值函数并指定参与拟合的参数成员，默认使用前向差分。`GaussianFit.h` 中 `GaussFit` 保留原预分析、解析导数和峰宽调整，FamilyCore `8f58560` 更新调用方的头文件引用。
