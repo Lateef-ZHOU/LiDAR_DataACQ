@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-01 映射通过轴对象虚函数取值（用户定）
+
+Algorithm `de5649d` 的普通 `Mapping` 基类通过 `at()` 和 `pointCount()` 统一插值。轴类型保留静态 `count` 供网格定长，非线性两支共用同一个表基类。FamilyCore `5de09c0`、ChartCore `3f4ec2f`、SimCardDevice `2bf0835` 和 CDL5 `5535554` 适配对象调用。
+
+Algorithm 在 Windows/MSVC 和 Linux/GCC 各 5/5，编译期断言覆盖从基类引用插值。Windows FamilyCore 公开头、功率谱和保存测试、ChartCore 曲面和风图测试、仿真 `sim_forward` 及 CDL5 Collector 测试通过。主程序 Release 构建、`laser_assembly` 与 8 秒离屏冒烟通过，启动标准错误与上轮一致。
+
 ## 2026-12-01 映射按线性轴和表轴分层（用户定）
 
 Algorithm `3983884` 用 `NonLinearMappingBase` 共用 `NonLinearMapping` 和 `TableMapping` 的表及正向接口。`MonotonicMappingLike` 接受带反查的线性轴和已校验的单调表轴。

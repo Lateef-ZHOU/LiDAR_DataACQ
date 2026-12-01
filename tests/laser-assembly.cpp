@@ -91,7 +91,7 @@ int main(int argc, char **argv)
                 // 混合图的视口直接使用斜距，均匀图沿用门格。查拼接缝两边。
                 const int firstGate = Cdl5MirrorM / step;
                 for (int gate : {firstGate, 238, 239, mixed ? 240 : 239, mixed ? 419 : 239}) {
-                    const auto distance = (mixed ? Cdl5MixedRange::at(gate) : gate * step) - Cdl5MirrorM;
+                    const auto distance = (mixed ? Cdl5MixedFrame::rowAxis.at(gate) : gate * step) - Cdl5MirrorM;
                     plot->applyHover(mixed ? distance + 0.5 : gate - firstGate + 0.5);
                     if (!plot->hover() || !plot->hover()->text.contains(QStringLiteral("%1 m").arg(distance, 0, 'f', 0))
                         || !plot->hover()->text.contains("0.000")) return 17;
@@ -127,7 +127,7 @@ int main(int argc, char **argv)
         auto *plot = qobject_cast<Wind2DItem *>(mixedPage->property(role).value<QObject *>());
         const bool wind = QByteArray(role) == "windPlot";
         for (const int gate : {239, 240, 419}) {
-            const auto distance = Cdl5MixedRange::at(gate) - Cdl5MirrorM;
+            const auto distance = Cdl5MixedFrame::rowAxis.at(gate) - Cdl5MirrorM;
             const double value = wind ? (*mixed.radialWind)[gate] : (*mixed.cnr)[gate];
             plot->applyHover(distance);
             if (!plot->hover() || !plot->hover()->text.contains(QStringLiteral("%1 m").arg(distance, 0, 'f', 0))
