@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-01 普通网格与功率谱分层（用户定）
+
+Algorithm `2613338` 将 `Grid2D` 收为两个映射和固定 `double` 格点，普通网格可直接构造 `PlainGrid2D`。FamilyCore `82b0d53` 的 `PowerSpectrum` 继承网格存储，并在编译期要求风速映射满足 `MappingLike` 且长度等于频率轴。平滑保留输入的具体类型。ChartCore `78f3cb5` 按二维网格接口绘图，四个采集型号已接入功率谱类型。
+
+Algorithm 的 Windows/MSVC 和 Linux/GCC 测试各 5/5。Windows FamilyCore 相关用例 6/6、ChartCore 4/4、CDL5 4/4。CDL5 用同一实采帧回放，采集和风廓线 JSON 与改动前逐字节一致。主程序用配套本地源码完成 Windows Release 增量构建和 8 秒离屏冒烟，标准错误逐字节匹配上轮基线。证据见各库构建目录中的 `spectrum-grid-split-*` 日志和 CDL5 的 `build-1109/spectrum-grid-split-replay`。
+
 ## 2026-12-01 时间图以保留历史确定横轴（用户定）
 
 ChartCore `aff2bee` 移除固定时间窗口。空图和单点用一个名义采样间隔，多点用最早和最新保留时刻。各官邸直接给容量，沿用原点数。激光与温控继续共用遥测组合图，横轴联动转发绝对目标和跟随设置，各图独立动画。
