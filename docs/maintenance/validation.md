@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-01 线性轴直接反查分数下标（用户定）
+
+Algorithm `363fa98` 移除线性反查的非有限输入检查和小步长阈值。零步长用静态分支，非零步长直接换算并钳位。FamilyCore `3dd4b21` 核对两种步长的编译期结果。
+
+Algorithm 的 Windows/MSVC 和 Linux/GCC 测试各 5/5，Linux 检查覆盖 NaN、正负无穷、极小和零步长。FamilyCore 功率谱测试、仿真 `sim_forward`、主程序 Release 构建及 8 秒启动冒烟通过，标准错误与上轮一致。
+
 ## 2026-12-01 依据继承关系区分轴类型（用户定）
 
 Algorithm `01a0312` 删除轴上的 `uniform` 标志，`MappingLike` 接受线性与表轴家族，`LinearMappingLike` 供调用方判断线性轴。FamilyCore `b5d1601`、ChartCore `7e62234` 和 CDL5 `1bbf502` 接入类型判断。

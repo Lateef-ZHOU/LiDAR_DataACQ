@@ -60,7 +60,7 @@
 - `DAQFrames.h` 统一风廓线帧、径向风/CNR 和风廓线反演入口，删除 `RadialWind.h` 与 `WindProfile.h`，行为不变。
 - 删除 `DAQChannel`/`TypedDAQCollector`，四个官邸持有具体 Frame 的收集状态。采集结果复用 `AcqSaver::WindChannel` 的通道名、原谱、径向风和 CNR。实物型号另持去本底谱供绘图。反演结果用 `AcqSaver::ProfileChannel` 将通道名与风廓线配对后交给绘图和落盘。
 - `windAt`/`hasValidGrid` 从 FamilyCore 迁入 `LidarForward`，风场读取归仿真官邸，族层 `WindProfile` 只保留多波束反演。
-- 单调 Mapping 新增 `indexAt` 逆映射；风廓线查询统一按高度和运行时缩放反查分数下标，支持递减轴与负缩放，非单调 `TableMapping` 不参与反查。
+- 单调轴用 `indexAt()` 反查分数下标。线性轴直接按步长换算，零步长按静态情形返回 0。风廓线查询支持递减轴与负缩放，在把反查结果转为数组下标前检查有限性。
 - 各轴公开继承 `Mapping<Count>`。基类要求点数为正，用静态点数和虚 `at()` 实现分数下标插值，网格也用该点数定长。按继承关系区分线性和表轴，`LinearMappingLike` 给绘图和保存选分支。反查约束接受带反查接口的线性轴和已校验的单调表轴。
 - `Grid2D.h`、`Array1D.h` 和 `AxisMapping.h` 归 Algorithm，ChartCore 和 FamilyCore 直接使用。DAQ 功率谱 `PowerSpectrum<Range, Frequency, Wind>` 继承仅带行列轴的双精度网格，频点与风速映射要求同长度。`Grid2D` 保留受保护的构造和析构，平滑读取网格基类并返回具体功率谱。带时间的风廓线帧由 ChartCore 的 `DataArrays.h` 提供。
 - GMB 请求改为启动预检逐束构造，三个任务协程只接收有效 `GMBParameters` 集合；QML 预览与正式启动共用 `paramsFor`，删除 `withinTravel`。DAQ 参数跨官邸归属与误递问题单列待办，本轮未改 DAQ 请求链。
