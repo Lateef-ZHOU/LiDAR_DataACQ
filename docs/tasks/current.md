@@ -65,6 +65,7 @@
 - `Grid2D.h`、`Array1D.h` 和 `AxisMapping.h` 归 Algorithm，ChartCore 和 FamilyCore 直接使用。DAQ 功率谱 `PowerSpectrum<Range, Frequency, Wind>` 继承仅带行列轴的双精度网格，频点与风速映射要求同长度。`Grid2D` 保留受保护的构造和析构，平滑读取网格基类并返回具体功率谱。带时间的风廓线帧由 ChartCore 的 `DataArrays.h` 提供。
 - GMB 请求改为启动预检逐束构造，三个任务协程只接收有效 `GMBParameters` 集合；QML 预览与正式启动共用 `paramsFor`，删除 `withinTravel`。DAQ 参数跨官邸归属与误递问题单列待办，本轮未改 DAQ 请求链。
 - `WorldPoseHistory`/`WorldPoseHistoryPtr` 从 `GimbalModel.h` 移至 ChartCore 的 `ChartTypes.h`；角度图、QML 转交和仿真采样行为不变，通用容器策略待绘图库框架整理时统一处理。
+- 风羽空图的上下界取自同一个轴的首个可见门和覆盖终点，有帧后两界都按帧的投影高度计算。无遮蔽时保留起始高度，遮蔽时以首个可见门归零。
 - 3.1.1 将 CDL5 第 480 m 的镜面门作为绘图 0 m，距离轴与风羽高度均从 0 开始；3.1.0 绘图使用去噪谱，径向风/CNR 也由去噪谱拟合，采集 JSON 仍保存未去噪原谱及全量轴。镜面遮蔽只归图页配置，不进入帧或 Collector。
 - Algorithm 的 `LeastSquaresFit<N>` 接收系数数组和固定上下界，候选参数先钳位再求值。模型由一个入口同时返回模型值与偏导。高斯保留原预分析器和具名参数，峰宽下界为 `1e-6` bin。
 - 本地开发版 CDL5 将峰频改为线性多普勒换算 `v = 0.775 × (fMHz − 80)` m/s。采集 JSON 的三路风速轴写入 `startWind` 和 `windStep`，混合距离轴继续用逐门坐标。显示风速轴仍为 −90～90 m/s。
