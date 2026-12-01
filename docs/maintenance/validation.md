@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-01 映射覆盖终点经 at 取得（用户定）
+
+Algorithm `afeb385` 删除线性轴和表轴的 `stop` 成员。ChartCore `1943f72` 在绘图规格中用 `at(count)` 取得覆盖终点，并按显示原点换算 `rangeStop`。FamilyCore `af5cf6c` 与 CDL5 `58a599d` 核对覆盖终点。
+
+Algorithm 在 Windows/MSVC 和 Linux/GCC 各通过 5/5。FamilyCore 功率谱、CDL5 Collector、主程序 Release 构建、装配测试和 8 秒启动冒烟通过，标准错误与上轮一致。
+
 ## 2026-12-01 线性轴直接反查分数下标（用户定）
 
 Algorithm `363fa98` 移除线性反查的非有限输入检查和小步长阈值。零步长用静态分支，非零步长直接换算并钳位。FamilyCore `3dd4b21` 核对两种步长的编译期结果。
