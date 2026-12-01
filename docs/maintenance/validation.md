@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-01 映射基类提供共用插值（用户定）
+
+Algorithm `84e1773` 将 `interpolate()` 放入 `Mapping<Derived>`，`MappingLike` 检查公开、无歧义继承及派生类提供的轴参数和整数取值。FamilyCore `232b24e` 适配缺测风速和读取计数两个保存测试映射。
+
+Algorithm 公开头独立编译及 Windows/MSVC、Linux/GCC 测试各 5/5，覆盖三种内置映射和接口齐全但未继承基类的反例。FamilyCore 公开头、功率谱及保存测试通过。主程序 Release 增量构建及 8 秒离屏冒烟通过，标准错误与上轮一致。
+
 ## 2026-12-01 单调映射收口坐标表反查（用户定）
 
 Algorithm `de6e903` 删除接收任意数组的 `indexAtEdges`。二分反查由 `NonLinearMapping::indexAt()` 对自身已验证的单调坐标表执行。`MonotonicMappingLike` 继续约束反查接口，`LinearMapping` 和 `TableMapping` 的接口保持原样。

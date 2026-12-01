@@ -61,7 +61,7 @@
 - 删除 `DAQChannel`/`TypedDAQCollector`，四个官邸持有具体 Frame 的收集状态。采集结果复用 `AcqSaver::WindChannel` 的通道名、原谱、径向风和 CNR。实物型号另持去本底谱供绘图。反演结果用 `AcqSaver::ProfileChannel` 将通道名与风廓线配对后交给绘图和落盘。
 - `windAt`/`hasValidGrid` 从 FamilyCore 迁入 `LidarForward`，风场读取归仿真官邸，族层 `WindProfile` 只保留多波束反演。
 - 单调 Mapping 新增 `indexAt` 逆映射；风廓线查询统一按高度和运行时缩放反查分数下标，支持递减轴与负缩放，非单调 `TableMapping` 不参与反查。
-- 三种 Mapping 统一支持分数下标插值；径向风直接使用 `Wind::interpolate`，删除独立 `windAtBin` 辅助函数。
+- 三种映射公开继承各自的 `Mapping<自身类型>`，由基类统一提供分数下标插值。径向风直接调用 `Wind::interpolate`。
 - `Grid2D.h`、`Array1D.h` 和 `AxisMapping.h` 归 Algorithm，ChartCore 和 FamilyCore 直接使用。DAQ 功率谱 `PowerSpectrum<Range, Frequency, Wind>` 继承仅带行列轴的双精度网格，频点与风速映射要求同长度。`Grid2D` 保留受保护的构造和析构，平滑读取网格基类并返回具体功率谱。带时间的风廓线帧由 ChartCore 的 `DataArrays.h` 提供。
 - GMB 请求改为启动预检逐束构造，三个任务协程只接收有效 `GMBParameters` 集合；QML 预览与正式启动共用 `paramsFor`，删除 `withinTravel`。DAQ 参数跨官邸归属与误递问题单列待办，本轮未改 DAQ 请求链。
 - `WorldPoseHistory`/`WorldPoseHistoryPtr` 从 `GimbalModel.h` 移至 ChartCore 的 `ChartTypes.h`；角度图、QML 转交和仿真采样行为不变，通用容器策略待绘图库框架整理时统一处理。
