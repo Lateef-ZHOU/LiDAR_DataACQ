@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-01 单调校验归非线性映射（用户定）
+
+Algorithm `c3b9cf0` 将坐标表单调校验收进 `NonLinearMapping` 私有成员。常规编译测试经类型覆盖升序、降序和相等坐标，FamilyCore `93f3b93` 移除保存测试对原内部函数的调用。
+
+Algorithm 的 Windows/MSVC、Linux/GCC 测试各 5/5。另用 GCC 编译探针确认坐标折返、非有限值和点数不足分别触发对应断言。Windows FamilyCore 的保存和功率谱测试通过。主程序 Release 增量构建及 8 秒离屏冒烟通过，标准错误与上轮一致。
+
 ## 2026-12-01 映射基类提供共用插值（用户定）
 
 Algorithm `84e1773` 将 `interpolate()` 放入 `Mapping<Derived>`，`MappingLike` 检查公开、无歧义继承及派生类提供的轴参数和整数取值。FamilyCore `232b24e` 适配缺测风速和读取计数两个保存测试映射。
