@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-01 单调映射收口坐标表反查（用户定）
+
+Algorithm `de6e903` 删除接收任意数组的 `indexAtEdges`。二分反查由 `NonLinearMapping::indexAt()` 对自身已验证的单调坐标表执行。`MonotonicMappingLike` 继续约束反查接口，`LinearMapping` 和 `TableMapping` 的接口保持原样。
+
+Algorithm 公开头独立编译及 Windows/MSVC、Linux/GCC 测试各 5/5，Windows FamilyCore 功率谱和 CDL5 Collector 测试通过。主程序 Windows Release 增量构建和 8 秒离屏冒烟通过，标准错误与上轮一致。
+
 ## 2026-12-01 移除普通网格空子类（用户定）
 
 Algorithm `f4f2d5c` 删除 `PlainGrid2D`，保留 `Grid2D` 受保护的构造和析构。平滑沿行按基类引用读数据，返回具体输入类型。ChartCore `3190ec7` 的曲面图测试使用局部夹具，FamilyCore `c3d715f` 直接使用 `PowerSpectrum` 验证对象约束。
