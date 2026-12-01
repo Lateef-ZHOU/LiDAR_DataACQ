@@ -63,7 +63,7 @@ TabPane {
                 id: homBarb
                 readonly property var spec: root.homPlotConfiguration
                 configuration: ({ heightBins: spec.rows, maxHeight: spec.rows * spec.gateSpacing,
-                    windowSeconds: spec.barbWindow, columnSeconds: spec.barbColumn })
+                    capacity: spec.barbCapacity, columnSeconds: spec.barbColumn })
                 Connections {
                     target: root.device
                     function onHomProfileReady(profile) { homBarb.appendColumn(profile) }
@@ -76,7 +76,7 @@ TabPane {
                 id: cdlBarb
                 readonly property var spec: root.cdlPlotConfiguration
                 configuration: ({ heightBins: spec.rows, maxHeight: spec.rows * spec.gateSpacing,
-                    windowSeconds: spec.barbWindow, columnSeconds: spec.barbColumn })
+                    capacity: spec.barbCapacity, columnSeconds: spec.barbColumn })
                 Connections {
                     target: root.device
                     function onCdlProfileReady(profile) { cdlBarb.appendColumn(profile) }

@@ -37,7 +37,7 @@ inline SimSamplingInput samplingInput(RxTime begin)
 
 inline void angleHistorySampling()
 {
-    AngleChartItem chart({{"windowSeconds", 2.0}, {"historySeconds", 10.0}, {"intervalSeconds", 0.02}});
+    AngleChartItem chart({{"capacity", 550}, {"intervalSeconds", 0.02}});
     const RxTime begin{std::chrono::duration_cast<RxTime::duration>(std::chrono::nanoseconds{1700000000123456700LL})};
     chart.append(begin, 0, 0, 359, 10);
     chart.append(begin + std::chrono::milliseconds(20), 0, 0, 359, 10);

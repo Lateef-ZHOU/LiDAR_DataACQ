@@ -46,12 +46,12 @@ ApplicationWindow {
         AngleChartItem {
             objectName: "configurationAngle"
             width: 800; height: 400
-            configuration: ({ windowSeconds: 14, intervalSeconds: 3 })
+            configuration: ({ capacity: 6, intervalSeconds: 3 })
         }
         WindBarbItem {
             objectName: "configurationBarb"
             width: 800; height: 400
-            configuration: ({ heightBins: 2, windowSeconds: 14, columnSeconds: 3, maxHeight: 100 })
+            configuration: ({ heightBins: 2, capacity: 6, columnSeconds: 3, maxHeight: 100 })
         }
     }
     Loader {

@@ -15,7 +15,7 @@
 class WindVectorGeometryProbe : public WindBarbItem
 {
 public:
-    WindVectorGeometryProbe() : WindBarbItem(QVariantMap{{"heightBins", 1}, {"windowSeconds", 20.0},
+    WindVectorGeometryProbe() : WindBarbItem(QVariantMap{{"heightBins", 1}, {"capacity", 22},
         {"columnSeconds", 1.0}, {"maxHeight", 100.0}}) { setSize(QSizeF(400, 400)); }
 
     std::vector<QSGGeometry::ColoredPoint2D> geometry(const std::optional<LinAlg::Vec3> &wind)

@@ -490,10 +490,9 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         std::chrono::duration<double>(SqafConfig::uplinkInterval).count(),
         std::chrono::duration<double>(McztConfig::uplinkInterval).count(),
         std::chrono::duration<double>(SimGimbalConfig::uplinkInterval).count()};
-    const std::array<double, 3> windows{
-        std::chrono::duration<double>(SqafConfig::angleChartWindow).count(),
-        std::chrono::duration<double>(McztConfig::angleChartWindow).count(),
-        std::chrono::duration<double>(SimGimbalConfig::angleChartWindow).count()};
+    const std::array<int, 3> capacities{
+        SqafConfig::angleHistoryCapacity, McztConfig::angleHistoryCapacity,
+        SimGimbalConfig::angleHistoryCapacity};
     for (int i = 0; i < 7; ++i)
     {
         const auto row = pages[i].toMap();
@@ -694,7 +693,7 @@ void checkWorkbench(Workbench &workbench, QQuickWindow &window, const QDir &outp
         }
         if (i < 3)
         {
-            const QVariantMap expected{{"windowSeconds", windows[i]}, {"intervalSeconds", intervals[i]}, {"historySeconds", 3600.0}};
+            const QVariantMap expected{{"capacity", capacities[i]}, {"intervalSeconds", intervals[i]}};
             const auto item = std::find_if(angleItems.cbegin(), angleItems.cend(), [&](auto *candidate) {
                 return candidate->property("device").template value<QObject *>() == device;
             });

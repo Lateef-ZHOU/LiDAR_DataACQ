@@ -40,7 +40,7 @@ TabPane {
                 id: barb
                 readonly property var spec: root.plotConfiguration
                 configuration: ({ heightBins: spec.rows, maxHeight: spec.rows * spec.gateSpacing,
-                    windowSeconds: spec.barbWindow, columnSeconds: spec.barbColumn })
+                    capacity: spec.barbCapacity, columnSeconds: spec.barbColumn })
                 Connections {
                     target: root.device
                     function onProfileReady(profile) { barb.appendColumn(profile) }

@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-01 时间图以保留历史确定横轴（用户定）
+
+ChartCore `aff2bee` 移除固定时间窗口。空图和单点用一个名义采样间隔，多点用最早和最新保留时刻。各官邸直接给容量，沿用原点数。激光与温控继续共用遥测组合图，横轴联动转发绝对目标和跟随设置，各图独立动画。
+
+Windows Release 的 ChartCore CTest 4/4。角度回归验证空图、早于系统当前时刻的首帧、60 秒缺口和出环收窄。遥测验证在接收数据、缩放、拖动和复位之后各图收敛到相同横轴目标。主程序配套本地源码增量构建及 8 秒离屏冒烟通过，标准错误与基线一致。验证日志见 ChartCore `build-current/sample-time-bounds-final-*` 和主程序 `build/sample-time-bounds-*`。
+
 ## 2026-12-01 Array1D 迁入 Algorithm（用户定）
 
 Algorithm `b7e01f0` 提供 `Grid/Array1D.h`。ChartCore `6eb0caf` 和 FamilyCore `7679015` 直接包含该头，维持静态轴、定长存储和 `shareValues()` 共用控制块。带墙钟时间的风廓线帧继续由 ChartCore 的 `DataArrays.h` 提供。
