@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-01 平滑复用 Vec3 除法（用户定）
+
+Algorithm `41d1d20` 删除 `normalizeWeights()`。两轴都在 `smoothGrid()` 中先按最大项缩放，再通过 `Vec3::operator/` 归一化。
+
+Algorithm 的 Windows/MSVC 和 Linux/GCC 测试各 5/5，两端以 1 和 4 线程验证平滑数值，覆盖最大有限权重与最小正权重。FamilyCore 功率谱测试、主程序 Release 增量构建及 8 秒离屏冒烟通过，标准错误与上轮一致。
+
 ## 2026-12-01 平滑权重统一使用 Vec3（用户定）
 
 Algorithm `0c302ba` 复用 `LinAlg::Vec3` 表示归一化结果和两遍平滑的权重。普通网格编译测试核对两遍的签名。
