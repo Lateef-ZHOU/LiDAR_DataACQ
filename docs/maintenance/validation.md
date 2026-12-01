@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-01 Array1D 迁入 Algorithm（用户定）
+
+Algorithm `b7e01f0` 提供 `Grid/Array1D.h`。ChartCore `6eb0caf` 和 FamilyCore `7679015` 直接包含该头，维持静态轴、定长存储和 `shareValues()` 共用控制块。带墙钟时间的风廓线帧继续由 ChartCore 的 `DataArrays.h` 提供。
+
+Windows/MSVC 和 Linux/GCC 的 Algorithm 各 5/5，公开头独立编译通过。Windows ChartCore 4/4，FamilyCore 的保存、进料、谱和剖面相关用例 5/5。主程序 Release 构建及 8 秒离屏冒烟通过，标准错误与基线一致。验证使用配套本地源码。
+
 ## 2026-12-01 拟合参数数组与固定边界（用户定）
 
 Algorithm `8383c18` 将通用迭代器收为 `LeastSquaresFit<N>`。初值和结果用定长数组，逐项固定上下界在求值前执行。模型合并求值与偏导入口。高斯保留具名 `Params` 和旧预分析器，峰宽下界取 `1e-6` bin，其余系数无界。
