@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-01 映射按线性轴和表轴分层（用户定）
+
+Algorithm `3983884` 用 `NonLinearMappingBase` 共用 `NonLinearMapping` 和 `TableMapping` 的表及正向接口。`MonotonicMappingLike` 接受带反查的线性轴和已校验的单调表轴。
+
+Algorithm 的 Windows/MSVC 和 Linux/GCC 测试各 5/5，编译断言覆盖继承关系和任意表伪装反查的拒绝。GCC 单独确认折返表触发单调轴断言。FamilyCore 的公开头、功率谱和保存测试，CDL5 Collector 测试，以及主程序 Release 增量构建和 8 秒离屏冒烟通过，标准错误与上轮一致。
+
 ## 2026-12-01 平滑权重数值由调用方负责（用户定）
 
 Algorithm `a4477ba` 移除平滑自己的权重符号及权重和有限性检查。读取 `Vec3` 除法结果前仍确认其有值。负权重和非有限权重用例验证可完成调用，不约束其数值结果。
