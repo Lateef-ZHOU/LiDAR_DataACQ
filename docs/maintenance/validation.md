@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-01 网格平滑直接三项乘加（用户定）
+
+Algorithm `5d7a862` 在两遍循环内直接写三项乘加，移除 `weighted()` 和零权重格点特判。有限格点继续验证边缘延拓和大权重归一化。
+
+Algorithm 的 Windows/MSVC 和 Linux/GCC 测试各 5/5，两端以 1 和 4 线程复核平滑数值。FamilyCore 功率谱测试、主程序 Release 增量构建及 8 秒离屏冒烟通过，标准错误与上轮一致。
+
 ## 2026-12-01 平滑线程数交给 OpenMP（用户定）
 
 Algorithm `69a5fe4` 移除两遍平滑的 `workers` 参数和 `smoothGrid()` 的线程数计算。两遍按整行静态分配，线程数由 OpenMP 运行时确定。
