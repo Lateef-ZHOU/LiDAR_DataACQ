@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-02 非线性反查按轴向判界（用户定）
+
+Algorithm `8048dd1` 在编译期选定比较器，供严格越界判断和二分共用。平轴的有限输入返回 0，精确命中取第一个匹配项，区间内通过迭代器取相邻点。
+
+Windows/MSVC 和 Linux/GCC 的公开头编译及 CTest 各通过 5/5。回归覆盖递增、递减、重复尾值、正负有限极值、平轴和非有限输入。Windows 的 FamilyCore 功率谱测试、CDL5 Collector 测试及主程序 Release 增量构建、`laser_assembly` 和 8 秒离屏冒烟通过，启动标准错误与上轮一致。
+
 ## 2026-12-02 线性反查使用 std::clamp（用户定）
 
 Algorithm `f812c45` 保留零步长返回 0 的入口，非零步长直接按公式换算并用 `std::clamp` 限制到覆盖区间。
