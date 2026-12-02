@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-02 普通表与单调表共用基类（用户定）
+
+Algorithm `6096cf0` 让 `NonLinearMappingBase<Generator>` 直接生成并保存坐标，实现两类表的正向查值。单调子类通过静态断言校验基类的坐标，并实现独立反查接口 `MonotonicMapping<Count>`。`MonotonicMappingLike` 同时要求正向和反查能力。
+
+Windows/MSVC 和 Linux/GCC 的公开头及 CTest 各通过 5/5。编译期验证两类表继承同一个基类并共享数组，普通表接受折返和非有限坐标，单调表按预期触发断言。Windows 的 FamilyCore 功率谱和保存、CDL5 Collector、仿真公开头、`sim_forward` 和 `sim_synthesis` 均通过。主程序 Release 增量构建、`laser_assembly`、入口 QML 检查和 8 秒离屏冒烟通过，类型注册警告和启动标准错误与上轮一致。
+
 ## 2026-12-02 表生成器改用结构约束（用户定）
 
 Algorithm `f421f5d` 删除 `TableGenerator` 基类。具体生成器直接声明静态 `size` 和 `makeCoordinates()`，由 `TableGeneratorLike` 核对至少两项和返回类型。坐标按生成器类型静态共享，普通表和单调表引用同一数组。CDL5 `6cb30d9` 与 FamilyCore `3fdf6e4` 迁移具体生成器和测试夹具。
