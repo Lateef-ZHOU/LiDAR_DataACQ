@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-02 线性反查使用 std::clamp（用户定）
+
+Algorithm `f812c45` 保留零步长返回 0 的入口，非零步长直接按公式换算并用 `std::clamp` 限制到覆盖区间。
+
+Windows/MSVC 和 Linux/GCC 的公开头编译及 CTest 各通过 5/5。Linux 编译期检查覆盖正、负、零步长、区间内下标和上下界，Windows 上 FamilyCore 的 `family_spectrum` 通过。主程序 Release 增量构建与 8 秒离屏冒烟通过，启动标准错误与上轮一致。
+
 ## 2026-12-02 区间内使用 std::lerp（用户定）
 
 Algorithm `5433e5c` 检查下标的有限性并直接返回边界值，区间内将相邻坐标和小数部分交给 `std::lerp`。
