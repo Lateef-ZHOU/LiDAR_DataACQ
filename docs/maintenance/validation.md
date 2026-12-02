@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-02 表轴直接引用生成器坐标表（用户定）
+
+Algorithm `7da1971` 删除 `TableEdges`，将静态坐标表归到 `TableGenerator` 并按具体生成器类型区分。普通表和单调表通过常量引用共用同一份数组。表类型由纯虚 `operator()` 的固定返回值推导，MSVC 的 `C4268` 在重跑时消失。
+
+Windows/MSVC 和 Linux/GCC 的公开头、单调表编译拒绝检查及 CTest 各通过 5/5，坐标表同址断言通过。主程序 Release 增量构建、`laser_assembly` 及 8 秒离屏冒烟通过，启动标准错误与上轮一致。
+
 ## 2026-12-02 生成器入口约束表长（用户定）
 
 Algorithm `cf44d96` 将坐标项数下限收到 `TableGenerator<N>` 的模板约束。零项和一项在计算点数前被拒绝，两项坐标形成一点轴。`Mapping<Count>` 继续要求正点数。
