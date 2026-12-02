@@ -8,6 +8,8 @@ Algorithm `5433e5c` 检查下标的有限性并直接返回边界值，区间内
 
 Windows/MSVC 和 Linux/GCC 的公开头编译及 CTest 各通过 5/5。Linux 探针验证了异号有限极值的插值中点、两端返回和非有限下标。主程序 Release 增量构建、`laser_assembly` 和 8 秒离屏冒烟通过，启动标准错误与上轮一致。
 
+同日，Algorithm `2494446` 将小数部分直接作为 `std::lerp` 的第三个参数。Windows/MSVC 和 Linux/GCC 的公开头编译及 CTest 各通过 5/5。主程序 Release 增量构建与 8 秒离屏冒烟通过，启动标准错误与上轮一致。
+
 ## 2026-12-02 插值直接返回两个端点（用户定）
 
 Algorithm `515077d` 先检查有限性，再在边界直接返回 `at(0)` 或 `at(count)`。区间内用原始下标计算整数部分和小数部分。
