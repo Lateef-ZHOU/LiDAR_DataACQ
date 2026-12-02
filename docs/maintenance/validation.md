@@ -2,6 +2,14 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-02 表生成器改用结构约束（用户定）
+
+Algorithm `f421f5d` 删除 `TableGenerator` 基类。具体生成器直接声明静态 `size` 和 `makeCoordinates()`，由 `TableGeneratorLike` 核对至少两项和返回类型。坐标按生成器类型静态共享，普通表和单调表引用同一数组。CDL5 `6cb30d9` 与 FamilyCore `3fdf6e4` 迁移具体生成器和测试夹具。
+
+Windows/MSVC 和 Linux/GCC 的 Algorithm 公开头、编译期正反例及 CTest 各通过 5/5。验证零项和一项被拒绝、两项形成一点轴、坐标同址。Windows 的 FamilyCore 功率谱和保存、CDL5 Collector、主程序 Release 增量构建、`laser_assembly`、入口 QML 检查及 8 秒离屏冒烟通过。主程序类型注册警告和启动标准错误与上轮一致。
+
+独立风廓线探针编译通过，完整运行仍触发上轮已用旧源码复现的线性小数网格断言。仅在临时副本隔离该用例后，其余检查通过，包含本轮迁移的递减表轴查询。
+
 ## 2026-12-02 表生成器使用 CRTP（用户定）
 
 Algorithm `44c630f` 在 `TableGenerator<Derived, N>` 中调用具体类型的静态 `makeCoordinates()` 并保存一份坐标表。表轴直接引用 `Generator::coordinates`。CDL5 `299ce04` 迁移混合距离门的原有分段公式，FamilyCore `f3a5163` 和主程序同步适配测试夹具。
