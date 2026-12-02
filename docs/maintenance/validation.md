@@ -2,6 +2,14 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-02 表生成器使用 CRTP（用户定）
+
+Algorithm `44c630f` 在 `TableGenerator<Derived, N>` 中调用具体类型的静态 `makeCoordinates()` 并保存一份坐标表。表轴直接引用 `Generator::coordinates`。CDL5 `299ce04` 迁移混合距离门的原有分段公式，FamilyCore `f3a5163` 和主程序同步适配测试夹具。
+
+Windows/MSVC 和 Linux/GCC 的 Algorithm 公开头、编译正反例及 CTest 各通过 5/5。验证删除默认构造的生成器仍可用，缺少生成函数或返回错误长度时被拒绝，普通表和单调表的坐标同址。Windows 的 FamilyCore 功率谱和保存、CDL5 Collector、主程序 Release 增量构建、`laser_assembly`、入口 QML 检查和 8 秒离屏冒烟通过。主程序类型注册警告和启动标准错误与上轮一致。
+
+风廓线探针编译通过，完整运行命中已有的线性小数网格精确节点断言。用改动前的 Algorithm `7da1971` 头文件和主程序 `ab914d3` 原测试源码按同一编译配置重编，也复现同一断言。仅在临时副本隔离该用例后，其余用例全部通过，包含迁移后的递减表轴查询。
+
 ## 2026-12-02 表轴直接引用生成器坐标表（用户定）
 
 Algorithm `7da1971` 删除 `TableEdges`，将静态坐标表归到 `TableGenerator` 并按具体生成器类型区分。普通表和单调表通过常量引用共用同一份数组。表类型由纯虚 `operator()` 的固定返回值推导，MSVC 的 `C4268` 在重跑时消失。

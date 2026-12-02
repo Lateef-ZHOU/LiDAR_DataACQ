@@ -17,9 +17,9 @@ bool close(double a, double b) { return std::abs(a - b) < 1e-9; }
 using GridRange = LinearMapping<30.0, 30.0, 3>;
 using FractionalRange = LinearMapping<0.0, 0.1, 5>;
 using SingleRange = LinearMapping<0.0, 60.0, 1>;
-struct DescendingProfileEdges final : TableGenerator<4>
+struct DescendingProfileEdges final : TableGenerator<DescendingProfileEdges, 4>
 {
-    [[nodiscard]] constexpr std::array<double, size> operator()() const noexcept override
+    [[nodiscard]] static consteval std::array<double, size> makeCoordinates() noexcept
     { return {90.0, 60.0, 30.0, 0.0}; }
 };
 using DescendingProfileRange = NonLinearMapping<DescendingProfileEdges>;
