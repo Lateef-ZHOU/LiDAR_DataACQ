@@ -1,5 +1,6 @@
 #include <optional>
 #include <cmath>
+#include <cstddef>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
@@ -23,10 +24,10 @@ Cdl5Channels sampleChannels(double x)
         using Range = typename Frame::RowAxisType;
         using Frequency = typename Frame::ColumnAxisType;
         auto spectrum = std::make_unique<Frame>();
-        for (int row = 0; row < Range::count; ++row)
-            for (int bin = 0; bin < Frequency::count; ++bin) {
-                const double f = (bin - (42.0 + channelIndex * 15.0)) / 9.0;
-                const double r = (row - 200.0) / 100.0;
+        for (std::size_t row = 0; row < Range::count; ++row)
+            for (std::size_t bin = 0; bin < Frequency::count; ++bin) {
+                const double f = (static_cast<double>(bin) - (42.0 + channelIndex * 15.0)) / 9.0;
+                const double r = (static_cast<double>(row) - 200.0) / 100.0;
                 (*spectrum)[row * Frequency::count + bin] = 1.0 + (100 + 10 * std::sin(x)) * std::exp(-f*f-r*r);
             }
         std::shared_ptr<const Frame> shared = std::move(spectrum);

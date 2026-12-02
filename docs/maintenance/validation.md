@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-02 映射点数改用 size_t（用户定）
+
+Algorithm `796b3b6` 将 `Mapping::count` 改为 `std::size_t`。插值直接以 `count` 为上界，保留非有限输入检查，模板参数继续检查点数为正。FamilyCore `ea34132` 和 ChartCore `80e5bc7` 在有符号 OpenMP 循环和 Qt 尺寸边界转换。CDL5 `8815bd5` 及主程序装配夹具用 `std::size_t` 遍历轴。
+
+Algorithm 在 Windows/MSVC 和 Linux/GCC 各通过 5/5。Windows 上 FamilyCore 公开头编译及测试通过 4/4，ChartCore 通过 2/2，CDL5 Collector 通过 1/1。主程序 Release 增量构建及 `laser_assembly` 通过，8 秒离屏启动冒烟的标准错误与上轮一致。
+
 ## 2026-12-02 表轴使用虚生成器接口（用户定）
 
 Algorithm `fb87163` 的 `TableGenerator<N>` 以纯虚 `operator()` 规定返回 `std::array<double, N>`，`TableGeneratorLike` 检查公开继承和默认构造。表轴在编译期通过该接口生成坐标表。FamilyCore `0bcc61f` 和 CDL5 `68e0055` 接入生成器类型。
