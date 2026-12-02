@@ -2,6 +2,14 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-02 表映射命名与继承检查（用户定）
+
+Algorithm `a2e4309` 将共同基类、单调表和任意表分别命名为 `TableMapping`、`MonotonicTableMapping` 和 `ArbitraryTableMapping`。任意表接受各种坐标顺序，包括恰好单调的表。单调表经共同基类继承 `Mapping`，另从独立接口 `MonotonicMapping` 提供反查。FamilyCore `da64d22` 和 CDL5 `47994d6` 适配新类型名。
+
+Windows/MSVC 和 Linux/GCC 的 Algorithm 公开头、无歧义转换断言、单调表编译拒绝检查及 CTest 各通过 5/5。Windows 的 FamilyCore 功率谱和保存、CDL5 Collector、主程序 Release 增量构建、`laser_assembly`、入口 QML 检查和 8 秒离屏冒烟均通过。类型注册警告和启动标准错误与上轮一致。
+
+风廓线探针编译通过，完整运行触发已有的线性小数网格断言。临时副本隔离该用例后，其余检查通过，包含改名后的递减表轴查询。
+
 ## 2026-12-02 普通表与单调表共用基类（用户定）
 
 Algorithm `6096cf0` 让 `NonLinearMappingBase<Generator>` 直接生成并保存坐标，实现两类表的正向查值。单调子类通过静态断言校验基类的坐标，并实现独立反查接口 `MonotonicMapping<Count>`。`MonotonicMappingLike` 同时要求正向和反查能力。

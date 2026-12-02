@@ -24,7 +24,7 @@ struct DescendingProfileEdges final
     [[nodiscard]] static consteval std::array<double, size> makeCoordinates() noexcept
     { return {90.0, 60.0, 30.0, 0.0}; }
 };
-using DescendingProfileRange = NonLinearMapping<DescendingProfileEdges>;
+using DescendingProfileRange = MonotonicTableMapping<DescendingProfileEdges>;
 static_assert(ValueObject<DescendingProfileEdges>);
 using Frame = WindProfileFrame<GridRange>;
 std::shared_ptr<const Frame> frameAt(RxTime at, double speed)
