@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-02 映射模板点数统一为 size_t（用户定）
+
+Algorithm `eff0172` 将基类和线性轴的模板点数改为 `std::size_t`，保留正点数约束。表轴先要求生成器至少有两项，再使用 `Generator::size - 1`。插值以整数 `count` 读取覆盖终点，二维网格在编译期拒绝行列乘积溢出。
+
+Windows/MSVC 和 Linux/GCC 的公开头编译及 CTest 各通过 5/5。编译期覆盖空表、单项表、两项表、最大点数的插值终点和网格尺寸溢出。GCC 探针确认零点数线性轴触发正点数断言。使用本地 Algorithm 的主程序 Release 增量构建、`laser_assembly` 和 8 秒离屏冒烟通过，启动标准错误与上轮一致。
+
 ## 2026-12-02 映射点数改用 size_t（用户定）
 
 Algorithm `796b3b6` 将 `Mapping::count` 改为 `std::size_t`。插值直接以 `count` 为上界，保留非有限输入检查，模板参数继续检查点数为正。FamilyCore `ea34132` 和 ChartCore `80e5bc7` 在有符号 OpenMP 循环和 Qt 尺寸边界转换。CDL5 `8815bd5` 及主程序装配夹具用 `std::size_t` 遍历轴。
