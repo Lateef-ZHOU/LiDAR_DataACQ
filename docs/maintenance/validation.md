@@ -2,6 +2,14 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-02 坐标项数与末点下标统一（用户定）
+
+Algorithm `a6bb162` 让表轴直接以坐标项数为 `count`，线性轴与表轴的插值、反查都以 `count - 1` 为末点。ChartCore `09c693d` 以末点坐标交付 `rangeStop`，非均匀配置逐点给坐标。单点图使用既有桶宽生成可绘制视窗。CDL5 `7d89966` 的混合表为 420 项，3600 m 处切换，末项 14340 m。FamilyCore `cbbd120` 同步预期，保存仍按数据点逐项写出。
+
+Windows/MSVC 与 Linux/GCC 的 Algorithm 公开头、编译期反例和 CTest 各通过 5/5。Windows 的 ChartCore 公开头、`module_smoke`、`wind`，FamilyCore 功率谱和保存，以及 CDL5 Collector 和离屏图页测试均通过。主程序 Release 增量构建、`laser_assembly`、入口 QML 检查与 8 秒离屏冒烟通过，类型注册警告和启动标准错误与上轮一致。
+
+风廓线探针编译通过，完整运行触发既有小数网格精确节点断言。临时副本隔离该用例后，其余检查通过，包含三项坐标的递减表。
+
 ## 2026-12-02 表映射命名与继承检查（用户定）
 
 Algorithm `a2e4309` 将共同基类、单调表和任意表分别命名为 `TableMapping`、`MonotonicTableMapping` 和 `ArbitraryTableMapping`。任意表接受各种坐标顺序，包括恰好单调的表。单调表经共同基类继承 `Mapping`，另从独立接口 `MonotonicMapping` 提供反查。FamilyCore `da64d22` 和 CDL5 `47994d6` 适配新类型名。

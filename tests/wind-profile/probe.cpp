@@ -20,9 +20,9 @@ using FractionalRange = LinearMapping<0.0, 0.1, 5>;
 using SingleRange = LinearMapping<0.0, 60.0, 1>;
 struct DescendingProfileEdges final
 {
-    static constexpr std::size_t size = 4;
+    static constexpr std::size_t size = 3;
     [[nodiscard]] static consteval std::array<double, size> makeCoordinates() noexcept
-    { return {90.0, 60.0, 30.0, 0.0}; }
+    { return {90.0, 60.0, 30.0}; }
 };
 using DescendingProfileRange = MonotonicTableMapping<DescendingProfileEdges>;
 static_assert(ValueObject<DescendingProfileEdges>);
