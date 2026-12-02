@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-02 单调轴使用纯虚反查（用户定）
+
+Algorithm `5f32d81` 新增 `MonotonicMapping<Count>`，由纯虚 `indexAt()` 约束线性轴和单调表轴。两种表轴按生成器共享一份静态坐标表。SimCardDevice `cc076ae` 从帧已有的轴对象反查，FamilyCore `d863f28` 和 CDL5 `518004a` 同步适配测试。
+
+Algorithm 在 Windows/MSVC 和 Linux/GCC 的公开头构建、两项编译拒绝及 CTest 各通过 5/5。新增断言验证经基类反查、普通表的同名函数反例及同一生成器的表地址共用。Windows 的 FamilyCore 功率谱、CDL5 Collector、SimCardDevice 公开头、`sim_forward` 与 `sim_synthesis` 通过。主程序 Release 增量构建、`laser_assembly`、入口 QML 检查及 8 秒离屏冒烟通过。类型注册警告和启动标准错误均与上轮一致。
+
 ## 2026-12-02 非线性轴共用编译期比较器（用户定）
 
 Algorithm `3e4c091` 在编译期先检查坐标有限性，再选定排序方向。单调校验只调用一次 `is_sorted`，越界判断和二分共用同一个比较器。
