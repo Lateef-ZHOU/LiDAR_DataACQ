@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-02 普通表直接使用 TableMapping（用户定）
+
+Algorithm `36d11c3` 删除任意表的空子类及对应的分类和继承断言。普通表直接用 `TableMapping` 验证查值、插值、折返与非有限表值，并核对它和单调表共用坐标数组。FamilyCore `001c8da` 的逐点风速测试也直接使用 `TableMapping`。
+
+Windows/MSVC 和 Linux/GCC 均通过 Algorithm 公开头编译、单调表编译拒绝检查和 CTest 5/5。Windows/MSVC 的 FamilyCore 增量构建通过，隔离上次生成的入口测试夹具后 CTest 通过 16/16。主程序 Release 增量构建、`laser_assembly` 与 8 秒离屏启动冒烟通过，启动标准错误与字体提示基线一致。
+
 ## 2026-12-02 单调表在断言中检查有限性（用户定）
 
 Algorithm `2324190` 让比较器仅按首尾坐标选型，有限性检查直接写在静态断言中，通过后才执行排序检查。
