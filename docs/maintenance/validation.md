@@ -14,6 +14,8 @@ Windows/MSVC 和 Linux/GCC 的公开头、既有单调表编译拒绝检查及 C
 
 同日，Algorithm `e99a55b` 注明首点与末点等值的处理缘由，并在编译期核对递减表 `{30, 15, 15}` 查询 `15` 返回下标 `1`、查询 `14` 返回下标 `2`。Windows/MSVC 和 Linux/GCC 的公开头、编译拒绝检查及 CTest 各通过 5/5。主程序 Release 增量构建和 8 秒离屏冒烟通过，启动标准错误与上轮一致。
 
+同日，Algorithm `1439c6c` 将表轴二分调用换为 `std::ranges::lower_bound`。Windows/MSVC 和 Linux/GCC 均通过递增及递减表的重复尾值断言，公开头与 CTest 各通过 5/5。主程序 Release 增量构建和 8 秒离屏冒烟通过，启动标准错误与上轮一致。
+
 ## 2026-12-02 坐标项数与末点下标统一（用户定）
 
 Algorithm `a6bb162` 让表轴直接以坐标项数为 `count`，线性轴与表轴的插值、反查都以 `count - 1` 为末点。ChartCore `09c693d` 以末点坐标交付 `rangeStop`，非均匀配置逐点给坐标。单点图使用既有桶宽生成可绘制视窗。CDL5 `7d89966` 的混合表为 420 项，3600 m 处切换，末项 14340 m。FamilyCore `cbbd120` 同步预期，保存仍按数据点逐项写出。
