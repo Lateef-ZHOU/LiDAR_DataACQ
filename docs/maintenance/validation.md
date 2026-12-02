@@ -2,6 +2,14 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-02 表轴使用虚生成器接口（用户定）
+
+Algorithm `fb87163` 的 `TableGenerator<N>` 以纯虚 `operator()` 规定返回 `std::array<double, N>`，`TableGeneratorLike` 检查公开继承和默认构造。表轴在编译期通过该接口生成坐标表。FamilyCore `0bcc61f` 和 CDL5 `68e0055` 接入生成器类型。
+
+Algorithm 在 Windows/MSVC 和 Linux/GCC 各通过 5/5。GCC 编译探针验证错误的数组元素类型和运行时生成均被拒绝。FamilyCore 公开头、功率谱和保存，CDL5 Collector，主程序 Release 构建、Qt 装配和 8 秒启动冒烟均通过。
+
+风廓线专项仍失败于线性小数网格精确节点断言。用改动前的 Algorithm `5e4eec4` 头文件及原测试源码复跑，得到相同错误。单独隔离该断言的临时副本中，其余用例通过，包括新的递减表轴生成器。
+
 ## 2026-12-01 表轴生成函数限定返回 double 数组（用户定）
 
 Algorithm `3a6c188` 约束所有表轴入口，要求生成函数可在编译期调用并按值返回 `std::array<double, N>`。点数从返回类型推导，类型签名继续使用生成函数。

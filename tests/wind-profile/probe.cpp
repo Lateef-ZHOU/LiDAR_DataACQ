@@ -2,6 +2,7 @@
 #include "DAQFamily/DAQFrames.h"
 #include "WallClockHistory.h"
 #include "LidarForward.h"
+#include "ObjectPolicy.h"
 #include "RunBase.h" // RxTime
 #include <array>
 #include <cstdio>
@@ -16,8 +17,13 @@ bool close(double a, double b) { return std::abs(a - b) < 1e-9; }
 using GridRange = LinearMapping<30.0, 30.0, 3>;
 using FractionalRange = LinearMapping<0.0, 0.1, 5>;
 using SingleRange = LinearMapping<0.0, 60.0, 1>;
-constexpr std::array<double, 4> descendingProfileEdges() { return {90.0, 60.0, 30.0, 0.0}; }
-using DescendingProfileRange = NonLinearMapping<descendingProfileEdges>;
+struct DescendingProfileEdges final : TableGenerator<4>
+{
+    [[nodiscard]] constexpr std::array<double, size> operator()() const noexcept override
+    { return {90.0, 60.0, 30.0, 0.0}; }
+};
+using DescendingProfileRange = NonLinearMapping<DescendingProfileEdges>;
+static_assert(ValueObject<DescendingProfileEdges>);
 using Frame = WindProfileFrame<GridRange>;
 std::shared_ptr<const Frame> frameAt(RxTime at, double speed)
 {
