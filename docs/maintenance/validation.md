@@ -8,6 +8,8 @@ Algorithm `3e4c091` 在编译期先检查坐标有限性，再选定排序方向
 
 Windows/MSVC 和 Linux/GCC 配置时均通过普通表编译对照，并确认首尾相等的折返表及含无穷坐标的表触发单调映射的静态断言。公开头编译及 CTest 各通过 5/5。Windows 的 FamilyCore 功率谱、CDL5 Collector、主程序 Release 增量构建、`laser_assembly` 和 8 秒离屏冒烟均通过，启动标准错误与上轮一致。
 
+同日，Algorithm `c9bc76d` 将单调判定直接写入 `static_assert`。Windows/MSVC 和 Linux/GCC 均通过普通表编译对照，两项反例命中内联后的断言，公开头编译及 CTest 各通过 5/5。主程序 Release 增量构建和 8 秒离屏冒烟通过，启动标准错误与上轮一致。
+
 ## 2026-12-02 非线性反查按轴向判界（用户定）
 
 Algorithm `8048dd1` 在编译期选定比较器，供严格越界判断和二分共用。平轴的有限输入返回 0，精确命中取第一个匹配项，区间内通过迭代器取相邻点。
