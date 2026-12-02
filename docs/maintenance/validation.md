@@ -8,6 +8,8 @@ Algorithm `cf44d96` 将坐标项数下限收到 `TableGenerator<N>` 的模板约
 
 Windows/MSVC 和 Linux/GCC 的公开头、既有单调表编译拒绝检查及 CTest 各通过 5/5。Windows 的 `saving_contract` 在默认临时目录下创建失败，给测试进程指定构建目录下的临时区后通过，包含单频点保存。主程序 Release 增量构建及 8 秒离屏冒烟通过，启动标准错误与上轮一致。
 
+同日，Algorithm `bc12a13` 将 `Mapping` 的正点数判据移入 `requires`。Windows/MSVC 和 Linux/GCC 都验证 `Mapping<0>` 被拒绝、`Mapping<1>` 及两项坐标表放行。公开头与 CTest 各通过 5/5。主程序 Release 增量构建和 8 秒离屏冒烟通过，启动标准错误与上轮一致。
+
 ## 2026-12-02 单调轴使用纯虚反查（用户定）
 
 Algorithm `5f32d81` 新增 `MonotonicMapping<Count>`，由纯虚 `indexAt()` 约束线性轴和单调表轴。两种表轴按生成器共享一份静态坐标表。SimCardDevice `cc076ae` 从帧已有的轴对象反查，FamilyCore `d863f28` 和 CDL5 `518004a` 同步适配测试。
