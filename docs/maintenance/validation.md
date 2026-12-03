@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 构造拟合参数范围时校验并钳位（用户定）
+
+Algorithm `911c210` 以私有继承 `LinAlg::Vec3` 的 `ParameterRange` 持有下界、初值和上界。构造时抛出 `std::invalid_argument` 拒绝非法区间，合法区间先钳住初值再交给拟合。候选参数复用范围对象的钳位操作。
+
+Windows/MSVC Release 公开头编译通过，Algorithm CTest 通过 5/5，包括构造时的两端钳位和反序拒绝，以及禁止公开转回 `Vec3&` 的编译期断言。FamilyCore 径向风算法与功率谱测试通过 2/2。
+
 ## 2026-12-03 拟合误差和正规方程采用不同求值入口（用户定）
 
 Algorithm `a864273` 的误差计算调用 `valueAt()`，默认从 `evaluate()` 取函数值。高斯覆写 `valueAt()`，用与组合求值相同的指数表达式直接算值。正规方程通过 `evaluate()` 一次取得值和偏导。
