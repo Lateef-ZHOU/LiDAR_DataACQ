@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 主元高斯消元求解函数重命名（用户定）
+
+Algorithm `3b0aef2` 将公开求解入口改名为 `LinAlg::solveByPivotedGaussianElimination()`，拟合器与换主元、奇异矩阵的现有测试改用该名称。
+
+Windows/MSVC Release 公开头编译通过，Algorithm CTest 通过 5/5，FamilyCore 径向风算法与功率谱测试通过 2/2。
+
 ## 2026-12-03 线性求解直接接收方阵和列向量（用户定）
 
 Algorithm `2705f6e` 的 `LinAlg::solve()` 按值接收 `Matrix<N, N>` 和 `ColumnVector<N>`，返回 `std::optional<ColumnVector<N>>`。消元换主元时同步交换右端项，拟合器分别组装并传入正规方程的两部分。
