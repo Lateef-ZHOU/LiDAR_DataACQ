@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 线性求解并入矩阵头（用户定）
+
+Algorithm `482a35b` 将增广矩阵求解 `LinAlg::solve()` 移入 `Matrix.h`，删除独立的 `LinearSystem.h`。核对迁移前后的求解函数实现一致。
+
+Windows/MSVC Release 公开头编译通过，Algorithm CTest 通过 5/5，FamilyCore 径向风算法和功率谱测试通过 2/2。
+
 ## 2026-12-03 行列向量复用定长矩阵（用户定）
 
 Algorithm `b7e3177` 用 `Matrix<1, N>` 与 `Matrix<N, 1>` 定义行列向量别名，移除专用 `Vec3` 和 `Mat3`。`SO3` 使用三阶方阵，分量通过只读入口访问。方阵提供单位矩阵及伴随矩阵求逆，三阶及以下按余子式展开行列式，保留三维求逆的 `1e-15` 判据。ChartCore `b3e1f7f`、FamilyCore `031f364`、SimCardDevice `02fd5bf`、cdl5Device `1c7c3cf` 迁移风层、旋转、标定、仿真和测试用法。

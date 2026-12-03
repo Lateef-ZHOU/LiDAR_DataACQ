@@ -67,7 +67,7 @@
 - `WorldPoseHistory`/`WorldPoseHistoryPtr` 从 `GimbalModel.h` 移至 ChartCore 的 `ChartTypes.h`；角度图、QML 转交和仿真采样行为不变，通用容器策略待绘图库框架整理时统一处理。
 - 风羽空图的上下界取自同一个轴的首个可见门和覆盖终点，有帧后两界都按帧的投影高度计算。无遮蔽时保留起始高度，遮蔽时以首个可见门归零。
 - 3.1.1 将 CDL5 第 480 m 的镜面门作为绘图 0 m，距离轴与风羽高度均从 0 开始；3.1.0 绘图使用去噪谱，径向风/CNR 也由去噪谱拟合，采集 JSON 仍保存未去噪原谱及全量轴。镜面遮蔽只归图页配置，不进入帧或 Collector。
-- Math 的 `LinAlg::Matrix<Row, Col>` 要求行列数均为正。同尺寸矩阵可逐元素加减，`matrix * scalar` 可数乘，`matrix / scalar` 在除数绝对值小于 `1e-12` 时返回空。它也可与 `Matrix<Col, RightCol>` 相乘，返回 `Matrix<Row, RightCol>`，内维由类型匹配。`transpose()` 返回 `Matrix<Col, Row>`。
+- Math 的 `LinAlg::Matrix<Row, Col>` 要求行列数均为正。同尺寸矩阵可逐元素加减，`matrix * scalar` 可数乘，`matrix / scalar` 在除数绝对值小于 `1e-12` 时返回空。它也可与 `Matrix<Col, RightCol>` 相乘，返回 `Matrix<Row, RightCol>`，内维由类型匹配。`transpose()` 返回 `Matrix<Col, Row>`。`Matrix.h` 提供增广矩阵求解 `LinAlg::solve()`。
 - `LinAlg::SquareMatrix<N>` 继承 `Matrix<N, N>`，提供单位矩阵、行列式、代数余子式和求逆。三阶及以下按余子式展开行列式，高阶用选主元消元。
 - `LinAlg::RowVector<N>` 和 `LinAlg::ColumnVector<N>` 分别是 `Matrix<1, N>` 和 `Matrix<N, 1>` 的别名。`SO3` 公开继承 `SquareMatrix<3>`，分量通过只读的 `operator()(row, col)` 访问。
 - Algorithm 的 `LeastSquaresFit<N, SampleCount>` 在编译期确定参数个数和样本数，`fit()` 借用定长观测视图。拟合在按值传入的 `ParameterRanges` 上原地迭代，并返回该 `const ParameterRanges`。范围对象固定上下界，构造和更新时均钳位并拒绝非有限值。误差下降时保留试写值，候选被拒时恢复本轮旧值。纯虚函数 `predict()` 返回整行 `std::array<double, SampleCount>`，误差计算以等长视图读取观测和预测。主循环调用 `evaluate()` 返回整行函数值与偏导，`normalEquations()` 组装行主序连续存储的 `LinAlg::Matrix<N, N + 1>`，交给 Math 的 `LinAlg::solve()` 求解。径向风按频点数实例化 `GaussFit` 并借出定长谱行。高斯预分析生成初值，范围对象拒绝非有限初值时交回原估计结果。峰宽下界为 `1e-6` bin，目标序列按零基频点下标拟合。
