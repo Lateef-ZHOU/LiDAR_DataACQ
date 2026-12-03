@@ -70,7 +70,7 @@
 - Math 的 `LinAlg::Matrix<Row, Col>` 要求行列数均为正。同尺寸矩阵可逐元素加减，`matrix * scalar` 可数乘，`matrix / scalar` 在除数绝对值小于 `1e-12` 时返回空。它也可与 `Matrix<Col, RightCol>` 相乘，返回 `Matrix<Row, RightCol>`，内维由类型匹配。`transpose()` 返回 `Matrix<Col, Row>`。`LinAlg::solveByPivotedGaussianElimination()` 按列选主元做高斯消元，直接接收系数方阵和右端列向量，返回可选的解列向量。
 - `LinAlg::SquareMatrix<N>` 继承 `Matrix<N, N>`，提供单位矩阵、行列式、代数余子式和求逆。三阶及以下按余子式展开行列式，高阶用选主元消元。
 - `LinAlg::RowVector<N>` 和 `LinAlg::ColumnVector<N>` 分别是 `Matrix<1, N>` 和 `Matrix<N, 1>` 的别名。`SO3` 公开继承 `SquareMatrix<3>`，分量通过只读的 `operator()(row, col)` 访问。
-- Algorithm 的 `LeastSquaresFit<N, SampleCount>` 在编译期确定参数个数和样本数，`fit()` 借用定长观测视图，按值传入 `ParameterRanges` 并返回 `const ParameterRanges`。范围对象固定上下界，构造和更新时均钳位并拒绝非有限值。每轮在参数副本上生成和评估候选，整组误差下降后才写回各项值。纯虚函数 `predict()` 返回 `ColumnVector<SampleCount>`，与观测列向量相减后用 `LinAlg::norm2()` 计算平方误差。主循环调用 `evaluate()` 返回雅可比矩阵和预测列向量，`normalEquations()` 分别组装系数方阵和右端列向量，交给 `LinAlg::solveByPivotedGaussianElimination()` 求参数增量。径向风按频点数实例化 `GaussFit` 并借出定长谱行。高斯预分析生成初值，范围对象拒绝非有限初值时交回原估计结果。峰宽下界为 `1e-6` bin，目标序列按零基频点下标拟合。
+- Algorithm 的 `LeastSquaresFit<N, SampleCount>` 在编译期确定参数个数和样本数，`fit()` 借用定长观测视图，按值传入 `ParameterRanges` 并返回 `const ParameterRanges`。范围对象固定上下界，负责按方向和步长倍率计算并钳位候选值。每轮在参数副本上评估候选，整组误差下降后直接写回相同区间内已校验的值。纯虚函数 `predict()` 返回 `ColumnVector<SampleCount>`，与观测列向量相减后用 `LinAlg::norm2()` 计算平方误差。主循环调用 `evaluate()` 返回雅可比矩阵和预测列向量，`normalEquations()` 分别组装系数方阵和右端列向量，交给 `LinAlg::solveByPivotedGaussianElimination()` 求参数增量。径向风按频点数实例化 `GaussFit` 并借出定长谱行。高斯预分析生成初值，范围对象拒绝非有限初值时交回原估计结果。峰宽下界为 `1e-6` bin，目标序列按零基频点下标拟合。
 - 本地开发版 CDL5 将峰频改为线性多普勒换算 `v = 0.775 × (fMHz − 80)` m/s。采集 JSON 的三路风速轴写入 `startWind` 和 `windStep`，混合距离轴继续用逐门坐标。显示风速轴仍为 −90～90 m/s。
 - 2.5.3 铭辰任务到位的水平容差调为 0.2°，俯仰仍为 0.05°，停稳等待不变。
 
