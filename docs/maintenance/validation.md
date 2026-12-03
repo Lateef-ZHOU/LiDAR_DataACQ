@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 定长矩阵支持加减和数乘（用户定）
+
+Algorithm `216e911` 为 `LinAlg::Matrix<Row, Col>` 加入同尺寸矩阵逐元素加减及 `matrix * scalar`。三种操作均按值返回同尺寸矩阵。
+
+Windows/MSVC Release 公开头编译通过，Algorithm CTest 通过 5/5。编译期核对 `2×3` 矩阵三种操作的全部元素和结果类型，并拒绝同元素数但行列不同的矩阵加减。FamilyCore 径向风算法和功率谱测试通过 2/2。
+
 ## 2026-12-03 矩阵行列数要求为正（用户定）
 
 Algorithm `f39e6d9` 将正行列数设为 `Matrix` 类型约束，删除取行和乘法里的零尺寸分支。`bc70c07` 移除行列乘积上界检查，最终约束为 `Row > 0 && Col > 0`。
