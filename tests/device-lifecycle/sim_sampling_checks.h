@@ -18,7 +18,7 @@ static std::vector<unsigned char> samplingSendBytes(const QByteArray &bytes)
 // 固定输入便于验证线程与窗口；沿真实 Handle/合成器/Collector 接口，不替换取数机制。
 using SceneFrame = WindProfileFrame<SimCardRange>;
 static std::shared_ptr<const SceneFrame> sceneFrame(RxTime at,
-    std::initializer_list<std::optional<LinAlg::Vec3>> values, double elevation = 90)
+    std::initializer_list<std::optional<LinAlg::ColumnVector<3>>> values, double elevation = 90)
 {
     auto result = std::make_shared<SceneFrame>(at, elevation);
     if (values.size()) {
@@ -31,7 +31,7 @@ static std::shared_ptr<const SceneFrame> sceneFrame(RxTime at,
 inline SimSamplingInput samplingInput(RxTime begin)
 {
     LidarForward::Detector detector{2, 16, 0, 60, 1, -8, 10, 0.2, 500, 2, 1, 0, 65535};
-    auto profile = sceneFrame(begin, {LinAlg::Vec3{5, 0, 0}, LinAlg::Vec3{5, 0, 0}});
+    auto profile = sceneFrame(begin, {LinAlg::ColumnVector<3>{5, 0, 0}, LinAlg::ColumnVector<3>{5, 0, 0}});
     return {std::make_shared<const WorldPoseHistory>(WorldPoseHistory{{begin, WorldModel(0, 0)}}), {{profile, {detector, 0, 10, 7}}}};
 }
 
@@ -77,7 +77,7 @@ inline void synthesisHistory()
     require(!dense.synthesize(1, begin, end, frequent).isEmpty(), "high-frequency angles rounded every subinterval to zero");
     require(missing.synthesize(1, begin, end, {}).isEmpty(), "missing history produced a spectrum");
     auto varying = stationary;
-    auto changedProfile = sceneFrame(begin + std::chrono::milliseconds(500), {LinAlg::Vec3{0, 5, 0}, LinAlg::Vec3{0, 5, 0}});
+    auto changedProfile = sceneFrame(begin + std::chrono::milliseconds(500), {LinAlg::ColumnVector<3>{0, 5, 0}, LinAlg::ColumnVector<3>{0, 5, 0}});
     varying.scenes.push_back({changedProfile, stationary.scenes.front().settings});
     SimSpectrumGenerator fieldChange;
     require(fieldChange.synthesize(1, begin, end, varying) != base, "synthesis ignored wind history");

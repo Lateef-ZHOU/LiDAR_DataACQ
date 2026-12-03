@@ -141,7 +141,7 @@ int main(int argc, char **argv)
         ((column.profile = [] {
             using Frame = std::remove_const_t<typename decltype(column.profile)::element_type>;
             auto frame = std::make_shared<Frame>(std::chrono::system_clock::now(), 30.0);
-            frame->fill(LinAlg::Vec3{3, 4, 1});
+            frame->fill(LinAlg::ColumnVector<3>{3, 4, 1});
             return frame;
         }()), ...);
     }, profiles);

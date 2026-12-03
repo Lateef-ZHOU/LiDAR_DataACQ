@@ -2,6 +2,14 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 行列向量复用定长矩阵（用户定）
+
+Algorithm `b7e3177` 用 `Matrix<1, N>` 与 `Matrix<N, 1>` 定义行列向量别名，移除专用 `Vec3` 和 `Mat3`。`SO3` 使用三阶方阵，分量通过只读入口访问。方阵提供单位矩阵及伴随矩阵求逆，三阶及以下按余子式展开行列式，保留三维求逆的 `1e-15` 判据。ChartCore `b3e1f7f`、FamilyCore `031f364`、SimCardDevice `02fd5bf`、cdl5Device `1c7c3cf` 迁移风层、旋转、标定、仿真和测试用法。
+
+配套本地源码的 Windows/MSVC Release 构建通过。Algorithm CTest 5/5，ChartCore CTest 4/4，FamilyCore CTest 16/16，SimCardDevice 与 CDL5 各 4/4。ChartCore 的遥测拖动测试复跑通过。CDL5 流水线使用构建目录下的临时目录。模块边界探针补入 ChartCore 数据头路径后通过 1/1。
+
+主程序 Release 整编未报告 C++ 编译警告，CTest 通过 8/8，Workbench QML 检查通过。离屏启动满 8 秒，标准错误为空。设备生命周期探针重新编译，CTest 通过 8/8。独立风廓线探针重新编译通过，十进制节点用例失败。改动前的头文件也将 `0.30000000000000004` 反查为 `3.0000000000000004`，因邻门缺测而返回空。证据见 `build-wind-history/matrix-types-baseline.log`。
+
 ## 2026-12-03 定长矩阵支持转置（用户定）
 
 Algorithm `8de3abb` 的 `Matrix<Row, Col>::transpose()` 按值返回 `Matrix<Col, Row>`，将元素从 `[row][col]` 写到 `[col][row]`。

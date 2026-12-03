@@ -34,7 +34,7 @@
 
 - 任务与单卡测试按值接收 `lock` 和设备名单，DeviceCore 在 `std::coroutine_traits` 中逐项检查两者的声明类型。promise 按引用改写帧内指针。拒锁时先回滚，业务以 `if (!lock) co_return;` 结束。任务和单卡测试在协程调用返回时用 `done()` 判定，同步结束就清槽，挂起就保留。对本次启动的任务，`TaskBase::start()` 返回任务是否仍在运行。协程按值持有设备名单，业务直接读取形参，promise 自持设备引用名单，负责试锁、失败回滚和释锁。
 
-- 风廓线帧仅以距离映射为模板参数。风羽与仿真场景入环时把测量时刻和原帧份额存为墙钟元素；历史按元素时刻排序和抽取。反演和仿真填完逐层风矢量后发布只读共享指针。保存仍由调用方传入同步帧时间，原帧的测量时刻可与文件时间不同。
+- 风廓线帧仅以距离映射为模板参数，每层为 `std::optional<LinAlg::ColumnVector<3>>`。风羽与仿真场景入环时把测量时刻和原帧份额存为墙钟元素，历史按元素时刻排序和抽取。反演和仿真填完逐层风矢量后发布只读共享指针。保存由调用方传入同步帧时间，原帧的测量时刻可与文件时间不同。
 - FamilyCore 的采集帧和风廓线文件使用 `JsonDocument<2>` 保存 `frame` 和 `channels`。文档继承根 `JsonObject<2>`，构造时只接收成员。`AcqSaver` 创建会话目录并将最终路径传给 `save(path)`。文件流在 `save` 内部打开、写入并关闭。节点写出失败时逐层返回 `false`，停止写入后续字段和数组元素。`save` 确认文件关闭且流状态正常后返回 `true`，失败返回 `false`，中断时文件可只含部分 JSON。`JsonObject<N>` 按值持有 `JsonMember` 数组。`JsonMember` 是值对象，字段名按值复制，多态节点以只读份额共享。空指针省略该字段，显式 `JsonNull` 写为 `null`。`saveWind` 和 `saveProfile` 分别显式接收 WindChannel 和 ProfileChannel。型号元组按原顺序展开为通道引用，另传帧时间、设备名和采集参数。两种 JSON 均写入 `frame.card`。径向风与 CNR 由 `AcqSaver::JsonNumber` 共享原始定长数组写出，谱行、坐标和风层直接从本帧遍历。
 
 - 采集卡与三个任务统一传递 `RxTime`。保存路径为 `<根>/<设备_会话时间>/<类型_帧时间>.json`。任务与单卡测试共用 `sessionDir(设备名, 会话时间)` 生成完整目录名。`fileName(类型, 帧时间)` 生成文件名，类型取 `wind` 或 `profile`。会话时间取本地开始时间到秒，文件名和 JSON 帧时间取本地帧时间到毫秒。
@@ -68,7 +68,8 @@
 - 风羽空图的上下界取自同一个轴的首个可见门和覆盖终点，有帧后两界都按帧的投影高度计算。无遮蔽时保留起始高度，遮蔽时以首个可见门归零。
 - 3.1.1 将 CDL5 第 480 m 的镜面门作为绘图 0 m，距离轴与风羽高度均从 0 开始；3.1.0 绘图使用去噪谱，径向风/CNR 也由去噪谱拟合，采集 JSON 仍保存未去噪原谱及全量轴。镜面遮蔽只归图页配置，不进入帧或 Collector。
 - Math 的 `LinAlg::Matrix<Row, Col>` 要求行列数均为正。同尺寸矩阵可逐元素加减，`matrix * scalar` 可数乘，`matrix / scalar` 在除数绝对值小于 `1e-12` 时返回空。它也可与 `Matrix<Col, RightCol>` 相乘，返回 `Matrix<Row, RightCol>`，内维由类型匹配。`transpose()` 返回 `Matrix<Col, Row>`。
-- `LinAlg::SquareMatrix<N>` 继承 `Matrix<N, N>`，以选主元消元求行列式，通过删行列和乘符号求代数余子式。
+- `LinAlg::SquareMatrix<N>` 继承 `Matrix<N, N>`，提供单位矩阵、行列式、代数余子式和求逆。三阶及以下按余子式展开行列式，高阶用选主元消元。
+- `LinAlg::RowVector<N>` 和 `LinAlg::ColumnVector<N>` 分别是 `Matrix<1, N>` 和 `Matrix<N, 1>` 的别名。`SO3` 公开继承 `SquareMatrix<3>`，分量通过只读的 `operator()(row, col)` 访问。
 - Algorithm 的 `LeastSquaresFit<N, SampleCount>` 在编译期确定参数个数和样本数，`fit()` 借用定长观测视图。拟合在按值传入的 `ParameterRanges` 上原地迭代，并返回该 `const ParameterRanges`。范围对象固定上下界，构造和更新时均钳位并拒绝非有限值。误差下降时保留试写值，候选被拒时恢复本轮旧值。纯虚函数 `predict()` 返回整行 `std::array<double, SampleCount>`，误差计算以等长视图读取观测和预测。主循环调用 `evaluate()` 返回整行函数值与偏导，`normalEquations()` 组装行主序连续存储的 `LinAlg::Matrix<N, N + 1>`，交给 Math 的 `LinAlg::solve()` 求解。径向风按频点数实例化 `GaussFit` 并借出定长谱行。高斯预分析生成初值，范围对象拒绝非有限初值时交回原估计结果。峰宽下界为 `1e-6` bin，目标序列按零基频点下标拟合。
 - 本地开发版 CDL5 将峰频改为线性多普勒换算 `v = 0.775 × (fMHz − 80)` m/s。采集 JSON 的三路风速轴写入 `startWind` 和 `windStep`，混合距离轴继续用逐门坐标。显示风速轴仍为 −90～90 m/s。
 - 2.5.3 铭辰任务到位的水平容差调为 0.2°，俯仰仍为 0.05°，停稳等待不变。
