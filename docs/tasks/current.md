@@ -60,7 +60,7 @@
 - `DAQFrames.h` 统一风廓线帧、径向风/CNR 和风廓线反演入口，删除 `RadialWind.h` 与 `WindProfile.h`，行为不变。
 - 删除 `DAQChannel`/`TypedDAQCollector`，四个官邸持有具体 Frame 的收集状态。采集结果复用 `AcqSaver::WindChannel` 的通道名、原谱、径向风和 CNR。实物型号另持去本底谱供绘图。反演结果用 `AcqSaver::ProfileChannel` 将通道名与风廓线配对后交给绘图和落盘。
 - `windAt`/`hasValidGrid` 从 FamilyCore 迁入 `LidarForward`，风场读取归仿真官邸，族层 `WindProfile` 只保留多波束反演。
-- 单调轴公开继承独立的反查接口 `MonotonicMapping<Count>`，由它要求实现纯虚 `indexAt()`。`MonotonicMappingLike` 在 `MappingLike` 上追加同一点数的反查约束。仿真通过帧已有的共享轴对象 `frame.axis` 反查分数下标。线性轴直接按步长换算，零步长返回 0。风廓线查询支持递减轴与负缩放，在把反查结果转为数组下标前检查有限性。
+- 单调轴公开继承非模板反查接口 `MonotonicMapping`，由它要求实现纯虚 `indexAt()`。点数由 `Mapping<Count>` 提供。`MonotonicMappingLike` 在 `MappingLike` 上追加公开、无歧义地继承 `MonotonicMapping` 的要求。仿真通过帧已有的共享轴对象 `frame.axis` 反查分数下标。线性轴直接按步长换算，零步长返回 0。风廓线查询支持递减轴与负缩放，在把反查结果转为数组下标前检查有限性。
 - 各轴公开继承 `Mapping<Count>`。模板点数、静态 `count` 和 `at()` 下标均为 `std::size_t`，点数须为正。每项坐标对应一个数据点，末点通过 `at(count - 1)` 读取。插值和反查以首末点为界，图的 `rangeStop` 使用末点坐标。Qt 配置和需要有符号下标的 OpenMP 循环在各自入口转换。表生成器声明静态坐标项数 `size`，用静态 `makeCoordinates()` 给出坐标，表轴直接以 `size` 为点数。`TableMapping<Generator>` 可直接用于任意顺序的表坐标。`MonotonicTableMapping` 共用同一份坐标和正向查值，在编译期校验坐标有限且单调，提供反查。`MappingLike` 只检查点数、公开继承与默认构造。`LinearMappingLike` 单独识别线性轴。保存对其他轴按 `at()` 写出逐点坐标。绘图沿用现有的线性轴和坐标表分支。
 - `Grid2D.h`、`Array1D.h` 和 `AxisMapping.h` 归 Algorithm，ChartCore 和 FamilyCore 直接使用。DAQ 功率谱 `PowerSpectrum<Range, Frequency, Wind>` 继承仅带行列轴的双精度网格，频点与风速映射要求同长度。`Grid2D` 保留受保护的构造和析构，平滑读取网格基类并返回具体功率谱。带时间的风廓线帧由 ChartCore 的 `DataArrays.h` 提供。
 - GMB 请求改为启动预检逐束构造，三个任务协程只接收有效 `GMBParameters` 集合；QML 预览与正式启动共用 `paramsFor`，删除 `withinTravel`。DAQ 参数跨官邸归属与误递问题单列待办，本轮未改 DAQ 请求链。

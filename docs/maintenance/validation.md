@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 单调轴共用非模板反查接口（用户定）
+
+Algorithm `cb3c5b9` 将 `MonotonicMapping` 改为非模板基类，线性轴和单调表共用反查接口。点数由 `Mapping<Count>` 提供，`MonotonicMappingLike` 要求满足 `MappingLike` 并公开、无歧义地继承反查基类。已逐行核对两种 `indexAt()` 实现。
+
+Windows/MSVC 和 Linux/GCC 的 Algorithm 增量构建、公开头编译与 CTest 各通过 5/5，包含通过共同基类引用反查的断言。Windows 的实际 `windAt()` 探针通过线性轴、递增表和递减表插值检查，并确认只实现反查的类型无法通过 `MonotonicMappingLike`。SimCardDevice 的 `sim_forward` 和 `sim_synthesis` 均通过。
+
 ## 2026-12-02 通用轴准入与线性判定分离（用户定）
 
 Algorithm `fb4b13b` 让 `MappingLike` 只检查点数、公开继承与默认构造，由 `LinearMappingLike` 判定线性。表轴重载已删除。独立轴可以通过通用约束。FamilyCore `394bf1c` 从实际文件读回 `ranges`、`freqs`、`winds` 及缩放后的 `heights`，核对它们由 `at()` 取值。已有线性和表轴的 JSON 格式继续由原回归检查。
