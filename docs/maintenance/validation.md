@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 拟合误差比较等长视图（用户定）
+
+Algorithm `33e2e6f` 用两份共用样本数模板参数的 `span` 计算平方误差。每次拟合分配一份预测缓冲并在候选之间复用，动态入口按观测长度建立缓冲。FamilyCore `67baaf4` 按频点数以定长只读视图借用谱行。
+
+Windows/MSVC Release 公开头编译通过，Algorithm CTest 通过 5/5，包含定长和动态拟合。编译探针接受同宽定长视图，拒绝不同宽度以及定长与动态视图混用。FamilyCore 径向风算法与功率谱测试通过 2/2，配置有 Qt6TaskTree 缺失及 GuiPrivate 版本提示。
+
 ## 2026-12-03 拟合初值有效性归范围对象（用户定）
 
 Algorithm `409b195` 在 `ParameterRange` 构造时检查钳位后的初值，仍非有限时抛出 `std::domain_error`。迭代器直接读取初值。高斯遇到这类初值时交回原预分析结果。
