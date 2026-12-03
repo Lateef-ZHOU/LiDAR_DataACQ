@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 定长矩阵支持转置（用户定）
+
+Algorithm `8de3abb` 的 `Matrix<Row, Col>::transpose()` 按值返回 `Matrix<Col, Row>`，将元素从 `[row][col]` 写到 `[col][row]`。
+
+Windows/MSVC Release 公开头编译通过，Algorithm CTest 通过 5/5。编译期核对 `2×3` 矩阵转置后的 `3×2` 类型和全部六个元素。FamilyCore 径向风算法和功率谱测试通过 2/2。
+
 ## 2026-12-03 方阵提供行列式与代数余子式（用户定）
 
 Algorithm `46c77d0` 在 `Matrix.h` 中加入 `SquareMatrix<N>`，公开继承 `Matrix<N, N>`。行列式采用选主元消元，代数余子式按零基行列删除对应行列并乘符号。一阶方阵的代数余子式为 `1`。
