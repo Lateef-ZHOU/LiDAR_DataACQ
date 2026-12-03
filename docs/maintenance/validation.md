@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 共用单轴平滑实现均值窗（用户定）
+
+Algorithm `caead61` 增加 `smoothAverage()`。均值、Hann、高斯分别生成窗向量，统一交给 `smoothAlong()` 归一化并扫描网格。
+
+Windows/MSVC Release 公开头编译与 Algorithm CTest 5/5 通过。平滑在 1、4 个 OpenMP 线程下通过，均值回归覆盖两个方向和两种窗口长度。FamilyCore 以配套本地源码运行径向风和功率谱专项，2/2 通过。
+
 ## 2026-12-03 单轴网格平滑（用户定）
 
 Algorithm `c870082` 提供静态选轴的 `smoothAlong()`、`smoothHann()` 和 `smoothGaussian()`。每次按所选轴迭代，边缘取最近端点，交回同一具体类型的只读共享网格。FamilyCore `2c0c786` 将功率谱验证迁到单轴入口。
