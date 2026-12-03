@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 拟合参数以只读三元组输入（用户定）
+
+Algorithm `5d39188` 用 `std::array<LinAlg::Vec3, N>` 合并下界、初值和上界。每次拟合开始时从只读输入取出初值，迭代只更新局部系数。高斯目标序列通过 `std::span<const double>` 借用，频点下标和峰宽使用 bin。
+
+Windows/MSVC Release 公开头编译通过，Algorithm CTest 通过 5/5，覆盖高斯初值、求值和上下界投影。FamilyCore 的径向风算法与功率谱测试通过 2/2。
+
 ## 2026-12-03 两遍平滑使用独占暂存缓冲（用户定）
 
 Algorithm `88f84cc` 让 `smoothGrid()` 独占连续双精度堆缓冲。行步骤通过定长视图写入，列步骤借用 `std::span<const double>` 读取并构造最终的 `Grid`。保留权重归一化、边界延拓和 OpenMP 逐行并行。
