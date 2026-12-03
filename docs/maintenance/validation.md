@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 在参数副本上评估拟合候选（用户定）
+
+Algorithm `7e5dcee` 每轮在参数副本上钳位候选值并计算真实误差，误差下降后才将各项值写回当前参数。
+
+Windows/MSVC Release 公开头编译通过，Algorithm CTest 通过 5/5，覆盖拟合候选接受与拒绝。FamilyCore 径向风算法与功率谱测试通过 2/2。
+
 ## 2026-12-03 预测和平方误差统一使用列向量（用户定）
 
 Algorithm `1d56c5c` 的 `predict()` 返回 `ColumnVector<SampleCount>`。初始和候选参数的平方误差均调用 `LinAlg::norm2(observed - predicted)`。
