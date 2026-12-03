@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 整行预测按值返回定长数组（用户定）
+
+Algorithm `9a1a2d9` 的 `predict()` 直接返回 `std::array<double, SampleCount>`。平方误差在调用期间借用定长观测和预测视图，拟合器移除了独立预测缓冲的堆分配。
+
+Windows/MSVC Release 公开头编译通过，Algorithm CTest 通过 5/5。FamilyCore 径向风算法和功率谱测试通过 2/2。
+
 ## 2026-12-03 拟合要求编译期确定样本数（用户定）
 
 Algorithm `99511f7` 移除动态长度实例和推导入口。`LeastSquaresFit` 和 `GaussFit` 以定长视图接收样本，预测缓冲按类模板给出的点数分配。径向风按 `Frequency::count` 实例化高斯。
