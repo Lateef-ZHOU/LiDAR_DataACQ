@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 拟合直接迭代参数范围（用户定）
+
+Algorithm `d2e8465` 在按值传入的 `ParameterRanges` 上钳位并试写候选。拒绝候选时恢复本轮备份的参数值，最终返回该 `const ParameterRanges`。模型直接借读范围对象，高斯以拟合结果的值构造现有 `Params`。
+
+Windows/MSVC Release 公开头编译通过，Algorithm CTest 通过 5/5。平方模型的首个候选增大误差，回归断言返回的范围恢复初值。FamilyCore 径向风算法与功率谱测试通过 2/2。
+
 ## 2026-12-03 参数范围直接更新候选值（用户定）
 
 Algorithm `a4ef638` 的 `ParameterRange` 直接持有 const 上下界和可更新的值。构造和候选更新共用 `setValue()`，钳位后为有限值才覆写。迭代器复用一份本地范围，候选误差下降后才替换当前系数。范围对象可拷贝、移动构造，固定上下界使整对象赋值受限。
