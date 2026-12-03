@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 矩阵行列数要求为正（用户定）
+
+Algorithm `f39e6d9` 将正行列数设为 `Matrix` 类型约束，删除取行和乘法里的零尺寸分支。`bc70c07` 移除行列乘积上界检查，最终约束为 `Row > 0 && Col > 0`。
+
+Windows/MSVC Release 公开头编译通过，Algorithm CTest 通过 5/5，编译期断言覆盖零行、零列拒绝及矩形相乘。FamilyCore 径向风算法和功率谱测试通过 2/2。
+
 ## 2026-12-03 定长矩阵支持矩形相乘（用户定）
 
 Algorithm `e16c894` 在 `LinAlg::Matrix<Row, Col>` 中加入 `operator*`。右矩阵的行数与左矩阵的列数相同，所得矩阵保留左侧行数和右侧列数。
