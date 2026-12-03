@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 预测和平方误差统一使用列向量（用户定）
+
+Algorithm `1d56c5c` 的 `predict()` 返回 `ColumnVector<SampleCount>`。初始和候选参数的平方误差均调用 `LinAlg::norm2(observed - predicted)`。
+
+Windows/MSVC Release 公开头编译通过，Algorithm CTest 通过 5/5，FamilyCore 径向风算法与功率谱测试通过 2/2。
+
 ## 2026-12-03 主元高斯消元求解函数重命名（用户定）
 
 Algorithm `3b0aef2` 将公开求解入口改名为 `LinAlg::solveByPivotedGaussianElimination()`，拟合器与换主元、奇异矩阵的现有测试改用该名称。
