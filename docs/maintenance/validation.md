@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 拟合要求编译期确定样本数（用户定）
+
+Algorithm `99511f7` 移除动态长度实例和推导入口。`LeastSquaresFit` 和 `GaussFit` 以定长视图接收样本，预测缓冲按类模板给出的点数分配。径向风按 `Frequency::count` 实例化高斯。
+
+Windows/MSVC Release 公开头编译通过，Algorithm CTest 通过 5/5。编译期断言覆盖动态视图和长度不符时的拒绝，运行回归覆盖定长子视图、空谱和短谱。FamilyCore 径向风算法与功率谱测试通过 2/2。
+
 ## 2026-12-03 样本数提到拟合类模板（用户定）
 
 Algorithm `7ab7ddd` 将样本数放入 `LeastSquaresFit<N, SampleCount>`，统一 `fit()`、整行预测和误差比较的视图长度。高斯以 `GaussFit<SampleCount>` 接入，动态长度用 `std::dynamic_extent`。FamilyCore `fdc5cff` 按频点数实例化高斯拟合器。
