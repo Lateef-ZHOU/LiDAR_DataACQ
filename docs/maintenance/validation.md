@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 通用线性求解归 Math（用户定）
+
+Algorithm `da29e5a` 的 `Math/LinearSystem.h` 提供 `LinAlg::solve()`。求解器按值接收定长增广矩阵并返回解，选主元及回代沿用原判据。拟合器组装带阻尼的正规方程并调用通用求解器取得参数增量。
+
+Windows/MSVC Release 公开头编译通过，Algorithm CTest 通过 5/5，Math 冒烟覆盖需要换主元的方程和奇异方程。FamilyCore 径向风算法和功率谱测试通过 2/2。
+
 ## 2026-12-03 主循环求值后组装正规方程（用户定）
 
 Algorithm `90e3682` 的拟合主循环调用 `evaluate()` 返回整行函数值与偏导。`normalEquations()` 以只读引用接收求值结果，结合观测和阻尼组装增广矩阵。
