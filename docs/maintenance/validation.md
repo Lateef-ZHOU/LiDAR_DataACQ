@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 拟合范围公开使用 Vec3 分量（用户定）
+
+Algorithm `1032dc2` 的 `ParameterRange` 公开继承 `LinAlg::Vec3`，构造时明确接收下界、初值、上界，校验和钳位完成后写入基类。迭代器直接读取分量。候选投影使用两端比较，应对公开基类可整体赋值的接口。
+
+Windows/MSVC Release 公开头编译通过，Algorithm CTest 通过 5/5，覆盖公开继承、三值构造、基类分量读回和反序拒绝。FamilyCore 径向风算法与功率谱测试通过 2/2。
+
 ## 2026-12-03 构造拟合参数范围时校验并钳位（用户定）
 
 Algorithm `911c210` 以私有继承 `LinAlg::Vec3` 的 `ParameterRange` 持有下界、初值和上界。构造时抛出 `std::invalid_argument` 拒绝非法区间，合法区间先钳住初值再交给拟合。候选参数复用范围对象的钳位操作。
