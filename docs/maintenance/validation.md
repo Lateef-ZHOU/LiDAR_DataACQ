@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 样本数提到拟合类模板（用户定）
+
+Algorithm `7ab7ddd` 将样本数放入 `LeastSquaresFit<N, SampleCount>`，统一 `fit()`、整行预测和误差比较的视图长度。高斯以 `GaussFit<SampleCount>` 接入，动态长度用 `std::dynamic_extent`。FamilyCore `fdc5cff` 按频点数实例化高斯拟合器。
+
+Windows/MSVC Release 公开头编译通过，Algorithm CTest 通过 5/5。编译期核对定长与动态类型推导，并确认定长高斯拒绝不同长度的 `span`。FamilyCore 径向风算法和功率谱测试通过 2/2，配置仍报告 Qt6TaskTree 和 GuiPrivate 提示。
+
 ## 2026-12-03 模型直接实现整行预测（用户定）
 
 Algorithm `43b2331` 将 `predict()` 收紧为纯虚函数，模型对一组参数一次写满调用方借出的预测视图。线性和平方测试模型也直接提供整行实现。
