@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 拟合误差和正规方程采用不同求值入口（用户定）
+
+Algorithm `a864273` 的误差计算调用 `valueAt()`，默认从 `evaluate()` 取函数值。高斯覆写 `valueAt()`，用与组合求值相同的指数表达式直接算值。正规方程通过 `evaluate()` 一次取得值和偏导。
+
+Windows/MSVC Release 公开头编译通过，Algorithm CTest 通过 5/5。三样本单轮测试核对了六次只求值和三次组合求值，线性模型继续验证默认实现。FamilyCore 的径向风算法与功率谱测试通过 2/2。
+
 ## 2026-12-03 拟合参数以只读三元组输入（用户定）
 
 Algorithm `5d39188` 用 `std::array<LinAlg::Vec3, N>` 合并下界、初值和上界。每次拟合开始时从只读输入取出初值，迭代只更新局部系数。高斯目标序列通过 `std::span<const double>` 借用，频点下标和峰宽使用 bin。
