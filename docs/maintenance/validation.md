@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 拟合初值有效性归范围对象（用户定）
+
+Algorithm `409b195` 在 `ParameterRange` 构造时检查钳位后的初值，仍非有限时抛出 `std::domain_error`。迭代器直接读取初值。高斯遇到这类初值时交回原预分析结果。
+
+Windows/MSVC Release 公开头编译通过，Algorithm CTest 通过 5/5，覆盖有限边界钳位无穷初值、拒绝 NaN 与无界无穷初值、高斯非有限谱行的原有返回行为。FamilyCore 径向风算法与功率谱测试通过 2/2。
+
 ## 2026-12-03 拟合范围公开使用 Vec3 分量（用户定）
 
 Algorithm `1032dc2` 的 `ParameterRange` 公开继承 `LinAlg::Vec3`，构造时明确接收下界、初值、上界，校验和钳位完成后写入基类。迭代器直接读取分量。候选投影使用两端比较，应对公开基类可整体赋值的接口。
