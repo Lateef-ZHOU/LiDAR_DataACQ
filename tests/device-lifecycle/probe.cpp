@@ -663,7 +663,7 @@ void liveDevices()
             const auto &values = std::get<0>(*channels).spectrum;
             using Frame = std::remove_cvref_t<decltype(*values)>;
             require(values && Frame::rowAxis.count == SimCardConfig::geometry.row
-                    && Frame::columnAxis.count == SimCardConfig::geometry.col
+                    && Frame::ColumnAxisType::count == SimCardConfig::geometry.col
                     && Frame::rowAxis.step == SimCardConfig::gateSpacingM, "invalid live spectrum");
             ++frames;
         });

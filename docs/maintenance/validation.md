@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 二维网格从类型读取列轴参数（用户定）
+
+Algorithm `6dd3c37` 删除 `Grid2D::columnAxis`。行轴对象 `rowAxis` 继续供非均匀曲面读取坐标，列轴参数通过 `ColumnAxisType` 读取。主程序生命周期探针使用 `Frame::ColumnAxisType::count` 核对仿真谱帧列数。
+
+Windows/MSVC 和 Linux/GCC 的 Algorithm 公开头编译和 CTest 各通过 5/5。用实际 `SimCardChannels` 帧和配置编译通过了轴检查。Windows 以相邻仓库源码重建生命周期探针，`device_lifecycle` 通过 1/1。
+
 ## 2026-12-03 一维数组固定为双精度（用户定）
 
 Algorithm `be1ba16` 将 `Array1D` 收为单轴模板，底层数组和 `Base` 都使用 `std::array<double, Axis::count>`。既有计算、绘图和保存调用沿用 `Array1D<Axis>`。
