@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 Math 提供行列定长矩阵（用户定）
+
+Algorithm `acb26c6` 在 `Math/Matrix.h` 的 `Vec3` 前加入 `LinAlg::Matrix<Row, Col>`。类型默认零初始化，通过 `[row][col]` 访问元素。正规方程返回 `Matrix<N, N + 1>`，通用求解直接接收该类型。
+
+Windows/MSVC Release 公开头编译通过，Algorithm CTest 通过 5/5。Math 冒烟覆盖定长矩阵的换主元求解和奇异方程。FamilyCore 径向风算法和功率谱测试通过 2/2。
+
 ## 2026-12-03 通用线性求解归 Math（用户定）
 
 Algorithm `da29e5a` 的 `Math/LinearSystem.h` 提供 `LinAlg::solve()`。求解器按值接收定长增广矩阵并返回解，选主元及回代沿用原判据。拟合器组装带阻尼的正规方程并调用通用求解器取得参数增量。
