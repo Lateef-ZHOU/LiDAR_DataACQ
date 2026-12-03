@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 定长矩阵支持标量除法（用户定）
+
+Algorithm `4fb2431` 的 `matrix / scalar` 返回 `std::optional<Matrix<Row, Col>>`。除数绝对值小于 `1e-12` 时返回空，其余逐元素相除。
+
+Windows/MSVC Release 公开头编译通过，Algorithm CTest 通过 5/5。测试覆盖普通负除数的全部结果元素、正负零、阈值及其内侧。FamilyCore 径向风算法和功率谱测试通过 2/2。
+
 ## 2026-12-03 定长矩阵支持加减和数乘（用户定）
 
 Algorithm `216e911` 为 `LinAlg::Matrix<Row, Col>` 加入同尺寸矩阵逐元素加减及 `matrix * scalar`。三种操作均按值返回同尺寸矩阵。
