@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 线性求解直接接收方阵和列向量（用户定）
+
+Algorithm `2705f6e` 的 `LinAlg::solve()` 按值接收 `Matrix<N, N>` 和 `ColumnVector<N>`，返回 `std::optional<ColumnVector<N>>`。消元换主元时同步交换右端项，拟合器分别组装并传入正规方程的两部分。
+
+Windows/MSVC Release 公开头编译通过，Algorithm CTest 通过 5/5，冒烟覆盖换主元、奇异矩阵及解的列向量类型。FamilyCore 径向风算法与功率谱测试通过 2/2。
+
 ## 2026-12-03 线性求解并入矩阵头（用户定）
 
 Algorithm `482a35b` 将增广矩阵求解 `LinAlg::solve()` 移入 `Matrix.h`，删除独立的 `LinearSystem.h`。核对迁移前后的求解函数实现一致。
