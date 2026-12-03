@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 两遍平滑使用独占暂存缓冲（用户定）
+
+Algorithm `88f84cc` 让 `smoothGrid()` 独占连续双精度堆缓冲。行步骤通过定长视图写入，列步骤借用 `std::span<const double>` 读取并构造最终的 `Grid`。保留权重归一化、边界延拓和 OpenMP 逐行并行。
+
+Windows/MSVC 和 Linux/GCC 的公开头编译及 Algorithm CTest 各通过 5/5，覆盖两遍平滑的数值、边界和输入为空。临时多构造一个 `Grid` 时，新增的构造次数断言用例失败。Windows 重新构建并运行 FamilyCore 的 `family_spectrum`，通过 1/1。
+
 ## 2026-12-03 二维网格从类型读取列轴参数（用户定）
 
 Algorithm `6dd3c37` 删除 `Grid2D::columnAxis`。行轴对象 `rowAxis` 继续供非均匀曲面读取坐标，列轴参数通过 `ColumnAxisType` 读取。主程序生命周期探针使用 `Frame::ColumnAxisType::count` 核对仿真谱帧列数。
