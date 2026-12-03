@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 一维数组固定为双精度（用户定）
+
+Algorithm `be1ba16` 将 `Array1D` 收为单轴模板，底层数组和 `Base` 都使用 `std::array<double, Axis::count>`。既有计算、绘图和保存调用沿用 `Array1D<Axis>`。
+
+Windows/MSVC 和 Linux/GCC 的 Algorithm 公开头编译及 CTest 各通过 5/5。Windows 的 FamilyCore 公开头、`family_spectrum` 与 `saving_contract` 通过。ChartCore 公开头和 `wind` 通过，风图用例包含底层数组份额的同址和保活检查。
+
 ## 2026-12-03 单调轴共用非模板反查接口（用户定）
 
 Algorithm `cb3c5b9` 将 `MonotonicMapping` 改为非模板基类，线性轴和单调表共用反查接口。点数由 `Mapping<Count>` 提供，`MonotonicMappingLike` 要求满足 `MappingLike` 并公开、无歧义地继承反查基类。已逐行核对两种 `indexAt()` 实现。
