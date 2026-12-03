@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-03 定长矩阵支持矩形相乘（用户定）
+
+Algorithm `e16c894` 在 `LinAlg::Matrix<Row, Col>` 中加入 `operator*`。右矩阵的行数与左矩阵的列数相同，所得矩阵保留左侧行数和右侧列数。
+
+Windows/MSVC Release 公开头编译通过，Algorithm CTest 通过 5/5。编译期核对 `2×3` 乘 `3×4` 的形状和八个元素，并覆盖不匹配内维、结果尺寸乘积溢出和零内维。FamilyCore 径向风算法和功率谱测试通过 2/2。
+
 ## 2026-12-03 定长矩阵使用连续数组（用户定）
 
 Algorithm `3bc936d` 将 `LinAlg::Matrix<Row, Col>` 的存储改为单个 `std::array<double, Row * Col>`。矩阵按行主序排列，左值矩阵提供定长行视图。消元换主元时交换两行的元素。
