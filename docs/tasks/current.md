@@ -1,6 +1,8 @@
-# 当前进度（2026-12-01）
+# 当前进度（2026-12-04）
 
 ## 已完成
+
+- Windows x64 3.2.0 实测版已发布，标签 `v3.2.0` 对应 `b89f079`。以 GitHub 的 18 项锁定提交完成空目录构建、四设备三任务装配和发行 ZIP 解压冒烟。本机原启动入口使用同一可执行文件。[Windows Release](https://github.com/Lateef-ZHOU/LiDAR_DataACQ/releases/tag/v3.2.0)
 
 - 角度图、风羽图和遥测图按点数保留数据。空图和单点显示一个名义采样间隔，多点横轴按最早和最新保留样本确定。组合图转发绝对横轴目标，各图自行跑动画。
 
@@ -71,13 +73,13 @@
 - `LinAlg::SquareMatrix<N>` 继承 `Matrix<N, N>`，提供单位矩阵、行列式、代数余子式和求逆。三阶及以下按余子式展开行列式，高阶用选主元消元。
 - `LinAlg::RowVector<N>` 和 `LinAlg::ColumnVector<N>` 分别是 `Matrix<1, N>` 和 `Matrix<N, 1>` 的别名。`SO3` 公开继承 `SquareMatrix<3>`，分量通过只读的 `operator()(row, col)` 访问。
 - Algorithm 的 `LeastSquaresFit<N, SampleCount>` 在编译期确定参数个数和样本数，`fit()` 借用定长观测视图，按值传入 `ParameterRanges` 并返回 `const ParameterRanges`。范围对象固定上下界，通过 `applyDelta()` 将 LM 增量加到当前值并钳位。每轮在参数副本上评估候选，整组误差下降后直接写回相同区间内已校验的值。纯虚函数 `predict()` 返回 `ColumnVector<SampleCount>`，与观测列向量相减后用 `LinAlg::norm2()` 计算平方误差。主循环调用 `evaluate()` 返回雅可比矩阵和预测列向量，`normalEquations()` 分别组装系数方阵和右端列向量，交给 `LinAlg::solveByPivotedGaussianElimination()` 求参数增量。径向风按频点数实例化 `GaussFit` 并借出定长谱行。高斯预分析生成初值，范围对象拒绝非有限初值时交回原估计结果。峰宽下界为 `1e-6` bin，目标序列按零基频点下标拟合。
-- 本地开发版 CDL5 将峰频改为线性多普勒换算 `v = 0.775 × (fMHz − 80)` m/s。6、15、30、60 m 四路采集和风廓线 JSON 各保存完整的 240 门和均匀轴。图页为 6m、15m（混合）、30m，显示时把 15 m 完整结果与 60 m 槽下标 60 起的结果拼接。显示风速轴为 −90～90 m/s。
+- 3.2.0 的 CDL5 按线性多普勒换算 `v = 0.775 × (fMHz − 80)` m/s。6、15、30、60 m 四路采集和风廓线 JSON 各保存完整的 240 门和均匀轴。图页为 6m、15m（混合）、30m，显示时把 15 m 完整结果与 60 m 槽下标 60 起的结果拼接。显示风速轴为 −90～90 m/s。
 - CDL5 按槽使用 `DAQCollector::makeSmoothedRowFit()`。各槽去本底后沿完整的距离轴做三门均值，再从同一份均值谱生成 Hann 7 点和高斯 3 点两路。Hann 谱用现有估计器起步，最多粗拟合 5 轮。高斯谱接收粗拟合的 `GaussianParams`，其正式拟合结果用于出风与 CNR。各槽分别反演风廓线，显示拼接使用已计算的结果。
 - 2.5.3 铭辰任务到位的水平容差调为 0.2°，俯仰仍为 0.05°，停稳等待不变。
 
 - 2.5.2 铭辰俯仰定位和扇扫使用 0°～180°，上下行按同一报码方向换算。水平安装时世界角实时回显保留越顶分支。CDL5 图页依次为 6m、15m（混合）、30m。
 
-- CDL5 本地联调将 15 m 近段与 60 m 远段接成 420 门，图页标题为「15m」，与 6 m、30 m 两路一起显示和保存。2.5.1 功率谱按实际斜距绘制，Windows 发行构建固定 FamilyCore、ChartCore 和 CDL5 的远端提交。
+- 2.5.1 的 CDL5 将 15 m 近段与 60 m 远段接成 420 门，与 6 m、30 m 两路一起显示和保存。该版功率谱按实际斜距绘制，Windows 发行构建固定 FamilyCore、ChartCore 和 CDL5 的远端提交。
 - Windows 2.5.0 四设备测试版已通过用户测试。该发行版接入 CDL5 60 m 硬件槽和铭辰 −90°～270° 本机俯仰测试范围，按 GitHub 完整提交固定依赖。实体 CDL5 已更新 PS/PL，正式 BridgeCore 的重启和四个硬件槽实测见 BridgeCore 的验证记录。
 
 - GMB 收包解码链统一 `std::span<const unsigned char>`：FamilyCore `4196d13`、Mczt `3ff65f7`、Sqaf `4e2c4bb`、SimGimbal `76987c1`、主程序 `d557e06`

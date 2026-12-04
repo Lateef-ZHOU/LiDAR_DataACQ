@@ -2,6 +2,14 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-04 Windows 3.2.0 实测版（用户定）
+
+`v3.2.0` 指向 `b89f079`。按依赖顺序推送并核对 17 个有新提交的仓库，UICore 使用已发布的固定提交。Windows/MSVC 从空目录拉取全部 18 项 GitHub 锁定源码，逐项核对完整提交号，Release 构建通过。入口 QML 使用 CMake 生成的参数直接检查通过，并行目标的 TCM232 元类型生成报错见 `qmllint.log`。
+
+装配验证通过，覆盖 4 台设备、3 个任务、9 个 CDL5 图页及混合通道读数。CDL5 专项复跑 4/4，同一实采帧四束离线回放核对四路均匀保存和显示接缝。运行包和 ZIP 解压后均通过干净 PATH 的 8 秒启动检查。原启动入口使用同一可执行文件。
+
+GitHub Release 附 Windows x64 运行包、第三方源码与 SHA256 清单。构建与验证日志见 `build/v320-release/`，本地归档见 `dist/`。[Windows Release](https://github.com/Lateef-ZHOU/LiDAR_DataACQ/releases/tag/v3.2.0)
+
 ## 2026-12-04 CDL5 只在显示时拼接距离门（用户定）
 
 CDL5 `b37699a` 对 6、15、30、60 m 四路分别计算并保存完整的 240 门。采集和风廓线 JSON 均为四路均匀轴。三组图继续按 6m、15m、30m 显示，15m 图在 3600 m 接入 60 m 槽下标 60 起的结果。
