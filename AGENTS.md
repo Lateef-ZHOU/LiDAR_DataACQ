@@ -14,7 +14,7 @@
 ## 现状快照（2026-11-21）
 
 **版本与发布**
-- Windows Release 3.1.1 为四设备三任务测试版，18 项自有依赖从 GitHub 固定构建，见 [Windows 运行说明](docs/windows-release.md)。
+- Windows Release 3.2.0 为四设备三任务测试版，18 项自有依赖从 GitHub 固定构建，见 [Windows 运行说明](docs/windows-release.md)。
 - 版本号只写在 CMakeLists.txt 的 `project(VERSION)`；规则见 CHANGELOG 开头。
 
 **装配**（`include/Workbench.qml`，`include/` 只有工作台启动与静态装配）
@@ -29,7 +29,7 @@
 - 发布构建从空构建目录拉取锁定提交。日常联调仍可使用 `build/` 的源码覆盖与 `build/run_LiDAR_DataACQ.cmd` 启动入口。
 
 **硬件测试口径**
-- cdl5Device 上位机适配 PL `0x26111901` 和配套 PS。ADC0 的四个硬件槽各 240 门 × 240 频点。图页依次显示 6m、15m（混合）、30m，三路都保存，混合距离门在 3600 m 从 15 m 切到 60 m。功率谱、径向风与 CNR 使用实际斜距；零风速参考共用 80 MHz。
+- cdl5Device 上位机适配 PL `0x26111901` 和配套 PS。ADC0 的四个硬件槽各 240 门 × 240 频点，独立扣本底、拟合、反演和保存。图页依次显示 6m、15m（混合）、30m，15m 图在 3600 m 接上 60 m 后段。零风速参考共用 80 MHz。
 - 铭辰本机俯仰行程为 0°～180°，两端分别对应 −9000、+9000。任务到位容差为水平 0.2°、俯仰 0.05°。本地开发版各云台的实时世界角与任务、落盘统一由 `worldOf` 换算。
 - 板端 PS 维护源码在 cdl5Device 本地分支 `codex/board-ps-local`，公开分支不含。
 - 未经用户明确授权，不操作板卡、FPGA、root 镜像、eMMC，不发出光命令。
