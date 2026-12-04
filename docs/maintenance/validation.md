@@ -2,6 +2,14 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-04 CDL5 两段平滑拟合（用户定）
+
+Algorithm `652b2b4` 增加 `GaussianParams` 外部初值入口。FamilyCore `ece70b7` 将均值谱的两路平滑和逐门粗、正式拟合放在 `DAQCollector`。CDL5 `917c705` 接入该入口，Hann 7 点谱粗拟合上限为 5 轮，高斯 3 点谱直接采用粗拟合参数。三门均值按装配后的谱行相邻关系计算。
+
+Windows/MSVC Release 公开头与 CDL5 设备构建通过。Algorithm CTest 5/5，FamilyCore 处理、保存和算法专项 4/4，CDL5 4/4。以构建目录作为保存和流水线用例的临时目录。
+
+四槽实采帧 `real-frame.bin` 通过四束 UDP 离线回放。采集、剖面 JSON 覆盖 240、240、420 门，原谱逐点匹配输入，900 门风速和 CNR 均为数值。四束回放与保存以 4 个 OpenMP 线程运行约 0.25 秒。详见 CDL5 `VALIDATION.md`。
+
 ## 2026-12-03 共用单轴平滑实现均值窗（用户定）
 
 Algorithm `caead61` 增加 `smoothAverage()`。均值、Hann、高斯分别生成窗向量，统一交给 `smoothAlong()` 归一化并扫描网格。
