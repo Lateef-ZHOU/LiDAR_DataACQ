@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-05 HandleCore 本地覆盖的主程序验证（用户定）
+
+从主程序 `3ab883c` 导出源码，在独立目录用 Windows x64 MSVC 和 Ninja 构建 Release。构建只用本地回冻的 HandleCore `2e9275d` 替代固定版 `be2d310`，其余 17 项自有依赖逐项核对为 3.2.0 的固定提交，其中视强为 `dc185cf`、镭晟为 `17b4e89`。编译日志确认实际包含本地 HandleCore 的串口头，三个固定提交保持。视强和镭晟的测试改动留在各自仓库。
+
+独立构建成功，新可执行文件离屏启动后存活 8 秒，标准错误与字体提示基线逐字节一致，标准输出为空。验证范围为 Release 构建和启动。依赖清单、构建日志和 `smoke-result.json` 位于 `build/local-handlecore-2e9275d/`。
+
 ## 2026-12-04 Windows 3.2.0 实测版（用户定）
 
 `v3.2.0` 指向 `b89f079`。按依赖顺序推送并核对 17 个有新提交的仓库，UICore 使用已发布的固定提交。Windows/MSVC 从空目录拉取全部 18 项 GitHub 锁定源码，逐项核对完整提交号，Release 构建通过。入口 QML 使用 CMake 生成的参数直接检查通过，并行目标的 TCM232 元类型生成报错见 `qmllint.log`。
