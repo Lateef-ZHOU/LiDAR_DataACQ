@@ -8,7 +8,7 @@
   {
     "module": "HandleCore",
     "id": "lidar_handle_core",
-    "sha": "2e9275d3402b702701637581ff0bc0b5a0f510fb",
+    "sha": "be2d310ecf48459b89529de8de3fc16351be7dea",
     "origin": "https://github.com/Lateef-ZHOU/HandleCore.git"
   },
   {
@@ -20,13 +20,13 @@
   {
     "module": "TaskCore",
     "id": "lidar_familycore",
-    "sha": "ece70b7fb8c3895513bf3ab9c0ba11ab153f07bf",
+    "sha": "eaf89bd3e85ad4843b35a8913f315d3edf1a4c54",
     "origin": "https://github.com/Lateef-ZHOU/TaskCore.git"
   },
   {
     "module": "ChartCore",
     "id": "lidar_chartcore",
-    "sha": "b3e1f7f0e5c525ba2111465128a3c63cec039ef6",
+    "sha": "d01ca75ce1e53908a0965627ed2da2c3f41866ea",
     "origin": "https://github.com/Lateef-ZHOU/ChartCore.git"
   },
   {
@@ -38,7 +38,7 @@
   {
     "module": "cdl5Device",
     "id": "lidar_cdl5device",
-    "sha": "b37699a53e7a61b2ff097d1bc880c83f6615b19c",
+    "sha": "8eb94ae39e22b4b87f5e8b1e80044bdc69df7a97",
     "origin": "https://github.com/Lateef-ZHOU/cdl5Device.git"
   },
   {
