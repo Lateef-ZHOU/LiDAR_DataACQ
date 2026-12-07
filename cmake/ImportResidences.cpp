@@ -1,13 +1,16 @@
 #include <QtQml/QQmlExtensionPlugin>
-Q_IMPORT_QML_PLUGIN(LidarSqafDevicePlugin)
 Q_IMPORT_QML_PLUGIN(LidarMcztDevicePlugin)
-Q_IMPORT_QML_PLUGIN(LidarSimGimbalDevicePlugin)
-Q_IMPORT_QML_PLUGIN(LidarHfnlDevicePlugin)
-Q_IMPORT_QML_PLUGIN(LidarLidarQDevicePlugin)
-Q_IMPORT_QML_PLUGIN(LidarSimCardDevicePlugin)
 Q_IMPORT_QML_PLUGIN(LidarFixedTaskPlugin)
 Q_IMPORT_QML_PLUGIN(LidarCycleTaskPlugin)
 Q_IMPORT_QML_PLUGIN(LidarSnakeTaskPlugin)
 Q_IMPORT_QML_PLUGIN(LidarRayshiningPlugin)
 Q_IMPORT_QML_PLUGIN(LidarCdl5Plugin)
 Q_IMPORT_QML_PLUGIN(Tcm232TypesPlugin)
+
+#ifdef LIDAR_WITH_ALL_RESIDENCES
+Q_IMPORT_QML_PLUGIN(LidarSqafDevicePlugin)
+Q_IMPORT_QML_PLUGIN(LidarHfnlDevicePlugin)
+Q_IMPORT_QML_PLUGIN(LidarLidarQDevicePlugin)
+Q_IMPORT_QML_PLUGIN(LidarSimGimbalDevicePlugin)
+Q_IMPORT_QML_PLUGIN(LidarSimCardDevicePlugin)
+#endif

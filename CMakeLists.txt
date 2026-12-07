@@ -30,7 +30,6 @@ endif()
 set(CMAKE_PREFIX_PATH
         "C:/CPPLibrary/Qt/6.11.2/msvc2022_64"
         "C:/CPPLibrary/NPCap"
-        "C:/CPPLibrary/libserialport"
 )
 
 # ============================================================
@@ -47,13 +46,14 @@ find_package(Qt6 REQUIRED COMPONENTS
 )
 
 # 固定提交的 Handle 库；各可选目标传递所需头文件和依赖。
-set(HANDLECORE_WITH_SERIAL ON)
+set(HANDLECORE_WITH_SERIAL OFF)
 set(HANDLECORE_WITH_PCAP ON)
 include(cmake/HandleDependency.cmake)
 set(FAMILYCORE_WITH_QML ON)
 set(FAMILYCORE_WITH_PCAP_FORMS ON)
 include(cmake/CoreModules.cmake)
 include(cmake/UIModules.cmake)
+set(LIDAR_WITH_ALL_RESIDENCES OFF)
 include(cmake/Residences.cmake)
 
 # ============================================================

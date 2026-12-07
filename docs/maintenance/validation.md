@@ -2,6 +2,16 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-07 四设备 UDP 构建（用户定）
+
+正式目标只链接默认四台设备和三个任务对应的七个 QML 插件。主程序关闭 HandleCore 的串口目标，温控、镭晟只编入其 UDP 后端和页面。生命周期和仿真绘图探针继续配置完整的十二个官邸插件，并保留串口。打包脚本的 QML 导入路径与正式装配一致。
+
+用本地 HandleCore `2e9275d`、TCM232Device `100a675` 和 RayshiningDevice `ccb9b4a` 源码覆盖，其余所用依赖沿用 3.2.0 固定源码。固定提交保持。现有温控和镭晟固定版本尚未提供纯 UDP 选项，当前构建需本地覆盖两个库。
+
+Windows x64 MSVC Release 整编通过。正式 exe 的导入表保留 `wpcap.dll`，没有 `libserialport.dll`。在 PATH 不含 libserialport 的情况下离屏启动存活 8 秒，运行模块清单也没有 libserialport，标准错误与基线逐字节一致。既有装配探针核对四设备、三任务和九个 CDL5 图页通过。
+
+设备生命周期探针完成完整装配和链接，仿真绘图探针核对了完整构建配置。温控纯串口配置完成构建，串口交付 CTest 1/1 通过。日志、导入表和 `smoke-result.json` 见 `build/udp-only-20261207/`。
+
 ## 2026-12-05 HandleCore 本地覆盖的主程序验证（用户定）
 
 从主程序 `3ab883c` 导出源码，在独立目录用 Windows x64 MSVC 和 Ninja 构建 Release。构建只用本地回冻的 HandleCore `2e9275d` 替代固定版 `be2d310`，其余 17 项自有依赖逐项核对为 3.2.0 的固定提交，其中视强为 `dc185cf`、镭晟为 `17b4e89`。编译日志确认实际包含本地 HandleCore 的串口头，三个固定提交保持。视强和镭晟的测试改动留在各自仓库。

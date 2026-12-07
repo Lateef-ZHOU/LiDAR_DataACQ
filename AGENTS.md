@@ -20,7 +20,7 @@
 **装配**（`include/Workbench.qml`，`include/` 只有工作台启动与静态装配）
 - 设备页：铭辰转台 `McztModule`、CDL5 10 kHz `Cdl5Module`、温控网口 `Tcm232UdpModule`、激光网口 `LaserUdpModule`。
 - 任务页：单轴 `FixedTaskModule`、环形四轴 `CycleTaskModule`、蛇形四轴 `SnakeTaskModule`；三个任务只登记铭辰（GMB）与 CDL5（DAQ）族引用。
-- 其他官邸库保留并链接，但不实例化；恢复时只在 Workbench.qml 重新声明并接回名单。
+- 本地正式构建只链接上述四台设备和三个任务。生命周期与仿真绘图探针继续使用全量装配。
 - 网口端点：Windows 192.168.100.200 ↔ 板端 192.168.100.100；CDL5 UDP 55200、激光 55100、温控 55300。界面只选网卡，不要求给系统网卡配置这些 IP；对端 MAC 由 ARP 学习。
 
 **依赖与构建入口**

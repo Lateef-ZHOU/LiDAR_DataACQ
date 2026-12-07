@@ -6,7 +6,7 @@
 # 收什么、从哪儿收：
 #   · Qt：windeployqt 收 dll、平台插件、QML 模块（从应用 include\ 扫 import，并解析独立公共 QML 模块）；本程序自己的 QML 已编进 exe，不用收。
 #   · VC 运行库：msvcp140 / vcruntime140 那几个，从 BuildTools 的 Redist 目录拷（windeployqt --compiler-runtime 给的是安装包，不如直接带 dll）。
-#   · 其余 dll（libserialport 及其间接依赖）：按 dumpbin 的依赖表从 exe 起递归，只从下列依赖与 VC OpenMP 目录取；系统 dll 不拷。
+#   · 其余 dll：按 dumpbin 的依赖表从 exe 起递归，只从下列依赖与 VC OpenMP 目录取；系统 dll 不拷。
 #     Npcap 运行库/驱动由目标电脑自行安装，不再随包分发；启动脚本加入已安装的系统 Npcap 路径。
 # 验证：把 PATH 清到只剩系统目录，从产物目录启动（见 scripts\check_dist.ps1）。压 zip 与建 Release 在 scripts\release.ps1。
 param([string]$Out = "", [string]$BuildDir = "")
@@ -18,7 +18,7 @@ $BuildDir = (Resolve-Path -LiteralPath $BuildDir).Path
 $exe = "$BuildDir\Release\LiDAR_DataACQ.exe"
 $qt = "C:\CPPLibrary\Qt\6.11.2\msvc2022_64"
 # Qt 的直接依赖由 windeployqt 收；递归检查补齐第三方库的间接依赖。
-$dirs = @("C:\CPPLibrary\libserialport\bin", "$qt\bin")
+$dirs = @("$qt\bin")
 $dumpbin = (Get-ChildItem "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1).FullName
 $crt = (Get-ChildItem "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT" -Directory | Select-Object -First 1).FullName
 if (-not (Test-Path $exe)) { throw "先整编 Release：$exe 不存在" }
@@ -37,8 +37,8 @@ $log = "$Out\..\windeployqt.log"
 # 经 cmd 跑：它往 stderr 写的提示（如 dxcompiler.dll 找不到）在 PowerShell 5.1 里会被当成错误记录
 $qmlImportRoots = @("$BuildDir\modules\UICore", "$BuildDir\modules\ChartCore",
                     "$BuildDir\modules\FamilyCore\optional\qml")
-foreach ($residence in @('SqafDevice', 'McztDevice', 'SimGimbalDevice', 'HfnlDevice',
-                          'LidarQDevice', 'SimCardDevice', 'FixedTask', 'CycleTask', 'SnakeTask', 'RayshiningDevice', 'cdl5Device', 'TCM232Device')) {
+foreach ($residence in @('McztDevice', 'cdl5Device', 'TCM232Device', 'RayshiningDevice',
+                          'FixedTask', 'CycleTask', 'SnakeTask')) {
     $qmlImportRoots += "$BuildDir\residences\$residence"
 }
 $qmlImportArgs = ($qmlImportRoots | ForEach-Object { '--qmlimport "' + $_ + '"' }) -join ' '
