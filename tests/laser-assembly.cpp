@@ -1,4 +1,6 @@
 #include <optional>
+#include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
@@ -15,6 +17,7 @@
 #include <LaserUdpDevice.h>
 #include <Device.h>
 #include <DAQFamily/DAQFrames.h>
+#include <QuickChartItem.h>
 #include <Wind2DItem.h>
 #include <WindBarbItem.h>
 
@@ -36,6 +39,21 @@ Cdl5Channels sampleChannels(double x)
     };
     return std::make_shared<Cdl5Channels::element_type>(channel.operator()<Cdl5SixFrame>(0),
         channel.operator()<Cdl5ThirtyFrame>(1), channel.operator()<Cdl5MixedFrame>(2));
+}
+
+// 探针按当前源码的信号签名选择图页组，适用于发布固定版和本地热图版。
+template<class Device>
+constexpr bool hasTimedChannels = requires(Device &device, const Cdl5Channels &channels, RxTime at) {
+    device.channelsReady(channels, at, at);
+};
+
+template<class Device>
+void publishSample(Device &device, const Cdl5Channels &channels, RxTime begin, RxTime end)
+{
+    if constexpr (hasTimedChannels<Device>)
+        Q_EMIT device.channelsReady(channels, begin, end);
+    else
+        Q_EMIT device.channelsReady(channels);
 }
 
 int main(int argc, char **argv)
@@ -74,17 +92,32 @@ int main(int argc, char **argv)
     }
     auto *laser = qobject_cast<Rayshining::LaserUdpDevice *>(qmlAttachedPropertiesObject<Rayshining::LaserUdpDevice>(devices.at(3)));
     if (!laser || laser->isOpen() || laser->parent() != devices.at(3)) return 6;
+    QStringList plotTitles{QStringLiteral("功率谱"), QStringLiteral("径向风")};
+    if constexpr (hasTimedChannels<Cdl5Device>)
+        plotTitles.append(QStringLiteral("径向风热度图"));
+    plotTitles.append(QStringLiteral("风廓线"));
+    const auto chartPageCount = 3 * plotTitles.size();
+    std::array<QuickChartItem *, 3> heatmaps{};
     {
         const int labels[] = {6, 15, 30};
         QQmlListReference plots(devices.at(1), "mainPages");
-        if (plots.count() != 9) return 10;
+        if (plots.count() != chartPageCount) return 10;
         for (int channel = 0; channel < 3; ++channel) {
             const int step = labels[channel];
             const bool mixed = step == 15;
             const QString prefix = QStringLiteral("%1m·").arg(labels[channel]);
-            for (int plot = 0; plot < 3; ++plot)
-                if (!plots.at(3 * channel + plot)->property("title").toString().startsWith(prefix)) return 10;
-            auto *radial = plots.at(3 * channel + 1)->property("contentItem").value<QObject *>();
+            const auto firstPage = channel * plotTitles.size();
+            for (qsizetype plot = 0; plot < plotTitles.size(); ++plot)
+                if (plots.at(firstPage + plot)->property("title").toString() != prefix + plotTitles[plot]) return 10;
+            if constexpr (hasTimedChannels<Cdl5Device>) {
+                auto *heatmap = qobject_cast<QuickChartItem *>(
+                    plots.at(firstPage + 2)->property("contentItem").value<QObject *>());
+                if (!heatmap || heatmap->property("configuration").toMap().value("rangeMask").toInt() != Cdl5MirrorM / step)
+                    return 20;
+                heatmap->setSize({800, 500});
+                heatmaps[channel] = heatmap;
+            }
+            auto *radial = plots.at(firstPage + 1)->property("contentItem").value<QObject *>();
             if (!radial) return 16;
             for (const auto &name : {"windSpeed", "cnr"}) {
                 auto *plot = qobject_cast<Wind2DItem *>(radial->property(QByteArray(name) == "windSpeed" ? "windPlot" : "cnrPlot").value<QObject *>());
@@ -121,7 +154,18 @@ int main(int argc, char **argv)
             || !qobject_cast<Wind2DItem *>(radial->property("cnrPlot").value<QObject *>())) return 13;
     }
     const auto sampleFrames = sampleChannels(0);
-    Q_EMIT cdl5->channelsReady(sampleFrames);
+    const auto sampleEnd = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+    publishSample(*cdl5, sampleFrames, sampleEnd - std::chrono::seconds(1), sampleEnd);
+    if constexpr (hasTimedChannels<Cdl5Device>) {
+        const double end = std::chrono::duration<double>(sampleEnd.time_since_epoch()).count();
+        constexpr std::array gateEnds{960.0, 13920.0, 6720.0};
+        for (std::size_t i = 0; i < heatmaps.size(); ++i) {
+            const auto &heatmap = *heatmaps[i];
+            if (heatmap.xAxis().lo != end - 1.0 || heatmap.xAxis().hi != end
+                || heatmap.yAxis().lo != 0.0 || heatmap.yAxis().hi != gateEnds[i])
+                return 21;
+        }
+    }
     const auto &mixed = std::get<2>(*sampleFrames);
     auto *mixedPage = cdlPage->findChild<QObject *>(QStringLiteral("radialADC2"));
     for (const auto *role : {"windPlot", "cnrPlot"}) {
@@ -166,6 +210,7 @@ int main(int argc, char **argv)
     });
     pages.start(800);
     QTimer sample;
+    constexpr std::chrono::milliseconds samplePeriod{100};
     int i = 0;
     QObject::connect(&sample, &QTimer::timeout, &app, [&] {
         const double x = ++i * 0.15;
@@ -174,9 +219,10 @@ int main(int argc, char **argv)
              {"pa1Current", 3 + std::sin(x) * 0.2}, {"pa2Current", 2 + std::cos(x) * 0.3},
              {"pa3Current", 1 + std::sin(x) * 0.3}, {"sdCurrent", 0.03 + std::sin(x) * 0.005},
              {"voltage", 24 + std::cos(x) * 0.1}, {"pztOffset", 2 + std::cos(x) * 0.1}});
-        Q_EMIT cdl5->channelsReady(sampleChannels(x));
+        const auto end = sampleEnd + i * samplePeriod;
+        publishSample(*cdl5, sampleChannels(x), end - samplePeriod, end);
     });
-    if (argc > 1) sample.start(100); // 演示数据仅用于截图，不进入生产程序。
+    if (argc > 1) sample.start(samplePeriod); // 演示数据仅用于截图，不进入生产程序。
     QTimer::singleShot(8000, &app, [&] {
         if (argc > 1) {
             for (auto *view : windows) {
@@ -187,7 +233,10 @@ int main(int argc, char **argv)
         }
         for (const auto *state : backends)
             if (state->property("isOpen").toBool()) { app.exit(8); return; }
-        std::cout << "4 devices, 3 tasks, 9 flat chart pages, mixed 15 m channel and 8 second smoke passed\n";
+        std::cout << "4 devices, 3 tasks, " << chartPageCount << " flat chart pages, mixed 15 m channel";
+        if constexpr (hasTimedChannels<Cdl5Device>)
+            std::cout << ", 3 radial wind heatmaps with shared time bounds";
+        std::cout << " and 8 second smoke passed\n";
         app.quit();
     });
     return app.exec();
