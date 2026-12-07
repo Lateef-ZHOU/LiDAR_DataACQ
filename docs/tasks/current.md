@@ -4,7 +4,7 @@
 
 - Windows x64 3.2.0 实测版已发布，标签 `v3.2.0` 对应 `b89f079`。以 GitHub 的 18 项锁定提交完成空目录构建、四设备三任务装配和发行 ZIP 解压冒烟。本机原启动入口使用同一可执行文件。[Windows Release](https://github.com/Lateef-ZHOU/LiDAR_DataACQ/releases/tag/v3.2.0)
 
-- 本地正式构建只链接默认四台网口设备和三个任务，独立开发探针保留全量装配。温控和镭晟需用本地纯 UDP 源码覆盖，固定提交仍为 3.2.0 版。Windows Release 构建、四设备三任务装配和 8 秒离屏启动通过，正式 exe 无 libserialport 依赖。验证见[维护操作](../maintenance/validation.md)。
+- UDP-only 正式构建只链接默认四台网口设备和三个任务，独立开发探针保留全量装配。主程序 `62b16d4` 在空目录使用 13 项 GitHub 固定提交完成 Windows Release 构建和 8 秒离屏启动。温控固定 `100a675`，镭晟固定 `ccb9b4a`，HandleCore 固定 `be2d310`。exe 版本仍为 3.2.0，无 libserialport 依赖。验证见[维护操作](../maintenance/validation.md)。
 
 - 角度图、风羽图和遥测图按点数保留数据。空图和单点显示一个名义采样间隔，多点横轴按最早和最新保留样本确定。组合图转发绝对横轴目标，各图自行跑动画。
 

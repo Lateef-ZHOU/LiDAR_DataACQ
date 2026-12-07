@@ -2,6 +2,14 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-07 UDP-only 远端固定提交构建（用户定）
+
+从主程序 `62b16d4` 导出源码，在空目录按 CMake 声明从 GitHub 拉取依赖。核对实际参与编译的 13 项源码路径、远端和完整提交，未使用本地源码覆盖。HandleCore 为 `be2d310`，温控为 `100a675`，镭晟为 `ccb9b4a`。
+
+Windows x64 MSVC Release 构建通过，exe 版本为 3.2.0。装配探针确认四台默认设备、三个任务和九个 CDL5 图页。exe 的导入表与启动时加载的模块均无 `libserialport.dll`。主程序离屏运行满 8 秒，stderr 与既有启动基线逐字节一致。
+
+构建记录、`dependency-commits.json`、装配记录、DLL 导入表和 `smoke-result.json` 位于 `build/udp-only-remote-62b16d4/`。验证范围为构建、装配和启动，尚未生成该产物的发行包。
+
 ## 2026-12-07 四设备 UDP 构建（用户定）
 
 正式目标只链接默认四台设备和三个任务对应的七个 QML 插件。主程序关闭 HandleCore 的串口目标，温控、镭晟只编入其 UDP 后端和页面。生命周期和仿真绘图探针继续配置完整的十二个官邸插件，并保留串口。打包脚本的 QML 导入路径与正式装配一致。
