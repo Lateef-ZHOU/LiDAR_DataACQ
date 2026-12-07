@@ -2,6 +2,18 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-07 Windows 3.3.0 UDP-only 正式发布（用户定）
+
+注释标签 `v3.3.0` 指向实际构建提交 `eb04a66f52c046fb52153e42fed9ae70a707ad6d`。在独立干净检出中按 13 项远端固定提交构建 Windows x64 Release，逐项核对提交和来源。FamilyCore 为 `eaf89bd`，ChartCore 为 `d01ca75`，CDL5 为以 `76e3884` 接入两笔绘图改动的 `8eb94ae`。编译与链接零警告。
+
+3.3.0 新 exe 的装配探针退出码为 0，确认四设备、三任务和 12 个 CDL5 图页。程序离屏运行 8.010 秒，stderr 与发行构建基线逐字节一致。exe 导入表、启动时加载的模块和运行 ZIP 均无 `libserialport.dll`。
+
+- `LiDAR_DataACQ-3.3.0-udp-only-win64.zip` 中的 3.3.0 exe 与已验证构建的 SHA256 一致，307 份许可逐项匹配。解压后用干净 PATH 启动 8 秒通过，额外 stderr 行数为 0。
+- `LiDAR_DataACQ-3.3.0-udp-only-third-party-sources.zip` 内恰好为 339 项材料及内部 `SHA256SUMS.txt`，逐项校验通过。
+- `LiDAR_DataACQ-3.3.0-udp-only-SHA256SUMS.txt` 记录两份 ZIP 的 SHA256，数值与实际文件一致。
+
+GitHub Release 已正式发布，说明采用 `CHANGELOG` 的 3.3.0 小节。三份附件的远端大小及 SHA256 均与本地一致。构建、冒烟和远端核对记录见 `build/udp-only-3.3.0/`，发行附件见 `dist/udp-only-3.3.0/`。 [Windows Release](https://github.com/Lateef-ZHOU/LiDAR_DataACQ/releases/tag/v3.3.0)
+
 ## 2026-12-07 CDL5 动态镜面与四种谱源（用户定）
 
 CDL5 右栏「绘图」分区提供镜面斜距和功率谱显示源。镜面初始值为 480 m，输入范围为 0 至 1,428 m，给 6 m 曲面至少保留两行。结束编辑即向三路应用新遮蔽，各路从达到输入斜距的第一门归零。可见曲面用已有帧立即重绘，隐藏曲面在切回时用缓存帧重绘。径向风和 CNR 从全帧重新取值，热图和风廓线沿用已有历史。

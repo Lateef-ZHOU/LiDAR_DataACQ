@@ -2,6 +2,8 @@
 
 ## 已完成
 
+- Windows x64 3.3.0 UDP-only 已正式发布，注释标签 `v3.3.0` 指向构建提交 `eb04a66`。干净目录从 13 项远端固定依赖构建，四设备三任务、12 个 CDL5 图页和解压包 8 秒冒烟通过。运行 ZIP、源码与许可 ZIP 和 SHA256 清单已上传，远端三份附件均与本地核验值一致。 [Windows Release](https://github.com/Lateef-ZHOU/LiDAR_DataACQ/releases/tag/v3.3.0) · [维护验证](../maintenance/validation.md)
+
 - Windows x64 3.2.0 实测版已发布，标签 `v3.2.0` 对应 `b89f079`。以 GitHub 的 18 项锁定提交完成空目录构建、四设备三任务装配和发行 ZIP 解压冒烟。该版发布时使用同一可执行文件作为本机启动入口。[Windows Release](https://github.com/Lateef-ZHOU/LiDAR_DataACQ/releases/tag/v3.2.0)
 
 - Windows x64 3.2.1 UDP-only 已正式发布，注释标签 `v3.2.1` 指向构建提交 `3354b95`。运行包 ZIP、第三方源码与许可 ZIP、SHA256 清单均已上传，远端三份附件的 SHA-256 均与本地一致。运行包解压后的干净 PATH 8 秒冒烟通过。 [Windows Release](https://github.com/Lateef-ZHOU/LiDAR_DataACQ/releases/tag/v3.2.1) · [维护验证](../maintenance/validation.md)
@@ -10,7 +12,7 @@
 
 - 3.2.1 在 `192.168.128.174` 的有线「以太网」完成两项实机只读验收。铭辰转台水平角、俯仰角和世界角持续回读，镭晟型号及设备状态可回读，温度、电流和电压趋势持续更新。[维护验证](../maintenance/validation.md)
 
-- CDL5 绘图控件完成本地集成。镜面斜距结束编辑后按三路各自的首个可见门重绘，热图和风廓线沿用已有历史。功率谱可在同一帧的原始、均值、均值＋Hann 和均值＋高斯谱之间切换，15 m 混合图沿用先处理后拼接。FamilyCore `eaf89bd`、ChartCore `d01ca75` 和 CDL5 `c933472` 配套完成离屏图页检查、实采帧离线回放、主程序装配与 8 秒冒烟。集成产物在 `build/cdl5-plot-controls/`。[维护验证](../maintenance/validation.md)
+- CDL5 绘图随 Windows 3.3.0 交付。镜面斜距结束编辑后按三路各自的首个可见门重绘，热图和风廓线沿用已有历史。功率谱可在同一帧的原始、均值、均值＋Hann 和均值＋高斯谱之间切换，15 m 混合图先分别处理再拼接。发布使用 FamilyCore `eaf89bd`、ChartCore `d01ca75` 和 CDL5 合并提交 `8eb94ae`。 [维护验证](../maintenance/validation.md)
 
 - 角度图、风羽图和遥测图按点数保留数据。空图和单点显示一个名义采样间隔，多点横轴按最早和最新保留样本确定。组合图转发绝对横轴目标，各图自行跑动画。
 
