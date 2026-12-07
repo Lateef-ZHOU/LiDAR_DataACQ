@@ -2,9 +2,11 @@
 
 ## 已完成
 
-- Windows x64 3.2.0 实测版已发布，标签 `v3.2.0` 对应 `b89f079`。以 GitHub 的 18 项锁定提交完成空目录构建、四设备三任务装配和发行 ZIP 解压冒烟。本机原启动入口使用同一可执行文件。[Windows Release](https://github.com/Lateef-ZHOU/LiDAR_DataACQ/releases/tag/v3.2.0)
+- Windows x64 3.2.0 实测版已发布，标签 `v3.2.0` 对应 `b89f079`。以 GitHub 的 18 项锁定提交完成空目录构建、四设备三任务装配和发行 ZIP 解压冒烟。该版发布时使用同一可执行文件作为本机启动入口。[Windows Release](https://github.com/Lateef-ZHOU/LiDAR_DataACQ/releases/tag/v3.2.0)
 
 - Windows x64 3.2.1 UDP-only 已正式发布，注释标签 `v3.2.1` 指向构建提交 `3354b95`。运行包 ZIP、第三方源码与许可 ZIP、SHA256 清单均已上传，远端三份附件的 SHA-256 均与本地一致。运行包解压后的干净 PATH 8 秒冒烟通过。 [Windows Release](https://github.com/Lateef-ZHOU/LiDAR_DataACQ/releases/tag/v3.2.1) · [维护验证](../maintenance/validation.md)
+
+- 本机默认入口 `build/run_LiDAR_DataACQ.cmd` 已切到 3.2.1 解压目录。实际启动的前台截图确认四个设备页和三个任务页，运行约 8 秒后程序与启动脚本均已退出。未连接设备或启动任务。 [维护验证](../maintenance/validation.md)
 
 - 角度图、风羽图和遥测图按点数保留数据。空图和单点显示一个名义采样间隔，多点横轴按最早和最新保留样本确定。组合图转发绝对横轴目标，各图自行跑动画。
 

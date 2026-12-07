@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-07 Windows 3.2.1 本机启动入口切换（用户定）
+
+本机 `build/run_LiDAR_DataACQ.cmd` 改为调用 `dist/udp-only-3.2.1/unpacked/LiDAR_DataACQ/启动.cmd`，删除原入口额外设置的 Qt 和 libserialport 路径。脚本按本机 OEM 936 保存。桌面快捷方式继续打开原 `build` 目录，CMake 的入口生成规则保持。
+
+从本机入口实际启动，进程路径为 `dist/udp-only-3.2.1/unpacked/LiDAR_DataACQ/LiDAR_DataACQ.exe`，窗口标题为「LiDAR 数据采集系统 3.2.1」。前台截图确认四个设备页为铭辰转台、国实 CDL5、业贤温控和镭晟激光器，三个任务页为单轴采集、环形四轴和蛇形四轴。本次进程运行 8.027 秒后受控结束，启动脚本也已退出。未连接设备或启动任务。
+
 ## 2026-12-07 Windows 3.2.1 UDP-only 正式发布（用户定）
 
 GitHub Release 已正式发布。注释标签 `v3.2.1` 指向 Windows Release 构建提交 `3354b95eb12c40f3d685a59e564c974c651eda84`，发布说明使用该提交的 CHANGELOG 3.2.1 小节。现有运行包、源码与许可包和外层清单直接上传。 [Windows Release](https://github.com/Lateef-ZHOU/LiDAR_DataACQ/releases/tag/v3.2.1)
