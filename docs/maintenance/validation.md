@@ -2,6 +2,18 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-07 Windows 3.2.1 UDP-only 正式发布（用户定）
+
+GitHub Release 已正式发布。注释标签 `v3.2.1` 指向 Windows Release 构建提交 `3354b95eb12c40f3d685a59e564c974c651eda84`，发布说明使用该提交的 CHANGELOG 3.2.1 小节。现有运行包、源码与许可包和外层清单直接上传。 [Windows Release](https://github.com/Lateef-ZHOU/LiDAR_DataACQ/releases/tag/v3.2.1)
+
+| 附件 | GitHub SHA-256 核对 |
+| --- | --- |
+| `LiDAR_DataACQ-3.2.1-udp-only-win64.zip` | 与本地文件一致 |
+| `LiDAR_DataACQ-3.2.1-udp-only-third-party-sources.zip` | 与本地文件一致 |
+| `LiDAR_DataACQ-3.2.1-udp-only-SHA256SUMS.txt` | 与本地文件一致 |
+
+发布后通过 GitHub 接口核对三份附件的名称、上传状态、大小与 SHA-256，均匹配本地核验结果。验收沿用运行包解压后的干净 PATH 8 秒冒烟记录，stderr 与发行包基线逐字节一致。本地附件与冒烟记录位于 `dist/udp-only-3.2.1/`。
+
 ## 2026-12-07 Windows 3.2.1 远端构建与启动验证（用户定）
 
 从主程序 `3354b95` 导出源码，在空目录使用 GitHub 固定源码构建 Windows x64 MSVC Release。实际参与构建的 13 项源目录、远端及完整提交均与声明匹配，未用本地源码覆盖。固定依赖与 `62b16d4` 验证时一致。
