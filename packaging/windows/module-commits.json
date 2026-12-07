@@ -1,0 +1,80 @@
+[
+  {
+    "module": "Algorithm",
+    "id": "lidar_algorithm",
+    "sha": "652b2b427d815030f58346ed05fe6735da649b2e",
+    "origin": "https://github.com/Lateef-ZHOU/Algorithm.git"
+  },
+  {
+    "module": "HandleCore",
+    "id": "lidar_handle_core",
+    "sha": "2e9275d3402b702701637581ff0bc0b5a0f510fb",
+    "origin": "https://github.com/Lateef-ZHOU/HandleCore.git"
+  },
+  {
+    "module": "DeviceCore",
+    "id": "lidar_devicecore",
+    "sha": "373e384ef919323288a09fc05978d9a8a969b34f",
+    "origin": "https://github.com/Lateef-ZHOU/DeviceCore.git"
+  },
+  {
+    "module": "TaskCore",
+    "id": "lidar_familycore",
+    "sha": "ece70b7fb8c3895513bf3ab9c0ba11ab153f07bf",
+    "origin": "https://github.com/Lateef-ZHOU/TaskCore.git"
+  },
+  {
+    "module": "ChartCore",
+    "id": "lidar_chartcore",
+    "sha": "b3e1f7f0e5c525ba2111465128a3c63cec039ef6",
+    "origin": "https://github.com/Lateef-ZHOU/ChartCore.git"
+  },
+  {
+    "module": "UICore",
+    "id": "lidar_uicore",
+    "sha": "3a855fdcfd12b33e8d7d1079090380f1c09183fc",
+    "origin": "https://github.com/Lateef-ZHOU/UICore.git"
+  },
+  {
+    "module": "cdl5Device",
+    "id": "lidar_cdl5device",
+    "sha": "b37699a53e7a61b2ff097d1bc880c83f6615b19c",
+    "origin": "https://github.com/Lateef-ZHOU/cdl5Device.git"
+  },
+  {
+    "module": "RayshiningDevice",
+    "id": "lidar_rayshiningdevice",
+    "sha": "ccb9b4a746221bd9e7ca10578abdce5fe22be0b4",
+    "origin": "https://github.com/Lateef-ZHOU/RayshiningDevice.git"
+  },
+  {
+    "module": "TCM232Device",
+    "id": "lidar_tcm232device",
+    "sha": "100a675bbb807792ee0f1c7ce04a4f951733e4d5",
+    "origin": "https://github.com/Lateef-ZHOU/TCM232Device.git"
+  },
+  {
+    "module": "McztDevice",
+    "id": "lidar_mcztdevice",
+    "sha": "eaa5d0da32478cefb3fc954b6613ef311cafb13e",
+    "origin": "https://github.com/Lateef-ZHOU/McztDevice.git"
+  },
+  {
+    "module": "FixedTask",
+    "id": "lidar_fixedtask",
+    "sha": "4fd7a780bffe7e19714c28787d7a98c3f79cdc4f",
+    "origin": "https://github.com/Lateef-ZHOU/FixedTask.git"
+  },
+  {
+    "module": "CycleTask",
+    "id": "lidar_cycletask",
+    "sha": "072f67e589fb6b51ef26ac72808c4861899695ca",
+    "origin": "https://github.com/Lateef-ZHOU/CycleTask.git"
+  },
+  {
+    "module": "SnakeTask",
+    "id": "lidar_snaketask",
+    "sha": "6b225189412cce543b7c53f487782f88d0ba33f9",
+    "origin": "https://github.com/Lateef-ZHOU/SnakeTask.git"
+  }
+]

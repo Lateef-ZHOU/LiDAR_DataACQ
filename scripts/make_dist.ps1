@@ -1,6 +1,6 @@
 ﻿# make_dist.ps1 —— 把 Release 的 exe 与全部运行时 dll 收进一个目录，别的机器解压即用。
 #
-# 用法（仓库根，先整编 Release）：powershell -ExecutionPolicy Bypass -File scripts\make_dist.ps1 [-Out <目录>] [-BuildDir <构建目录>]
+# 用法：scripts\make_dist.ps1 [-Out <目录>] [-BuildDir <构建目录>] [-Exe <程序路径>] [-LicenseDir <许可目录>]
 # 产物默认在 dist\LiDAR_DataACQ\（dist 不进仓库）。
 #
 # 收什么、从哪儿收：
@@ -9,28 +9,42 @@
 #   · 其余 dll：按 dumpbin 的依赖表从 exe 起递归，只从下列依赖与 VC OpenMP 目录取；系统 dll 不拷。
 #     Npcap 运行库/驱动由目标电脑自行安装，不再随包分发；启动脚本加入已安装的系统 Npcap 路径。
 # 验证：把 PATH 清到只剩系统目录，从产物目录启动（见 scripts\check_dist.ps1）。压 zip 与建 Release 在 scripts\release.ps1。
-param([string]$Out = "", [string]$BuildDir = "")
+param(
+    [string]$Out = "",
+    [string]$BuildDir = "",
+    [string]$Exe = "",
+    [string]$LicenseDir = ""
+)
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path "$PSScriptRoot\..").Path
 if ($Out -eq "") { $Out = "$repo\dist\LiDAR_DataACQ" }
-if ($BuildDir -eq "") { $BuildDir = "$repo\build" }
+if ($Exe -eq "") {
+    if ($BuildDir -eq "") { $BuildDir = "$repo\build" }
+    $Exe = Join-Path $BuildDir 'Release/LiDAR_DataACQ.exe'
+}
+if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) { throw "先整编 Release：$Exe 不存在" }
+$exeFile = Get-Item -LiteralPath $Exe
+if ($BuildDir -eq "") {
+    $BuildDir = if ($exeFile.Directory.Name -eq 'Release') { $exeFile.Directory.Parent.FullName } else { $exeFile.DirectoryName }
+}
 $BuildDir = (Resolve-Path -LiteralPath $BuildDir).Path
-$exe = "$BuildDir\Release\LiDAR_DataACQ.exe"
+$ver = $exeFile.VersionInfo.ProductVersion.Trim() # 版本来自 exe 的版本资源。
+$useDefaultLicenseDir = $LicenseDir -eq ""
+if ($useDefaultLicenseDir) { $LicenseDir = "$repo\build\release-sources-$ver\licenses" }
+if (-not (Test-Path -LiteralPath $LicenseDir -PathType Container)) { throw "缺少第三方许可目录：$LicenseDir" }
+$LicenseDir = (Resolve-Path -LiteralPath $LicenseDir).Path
 $qt = "C:\CPPLibrary\Qt\6.11.2\msvc2022_64"
 # Qt 的直接依赖由 windeployqt 收；递归检查补齐第三方库的间接依赖。
 $dirs = @("$qt\bin")
 $dumpbin = (Get-ChildItem "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1).FullName
 $crt = (Get-ChildItem "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT" -Directory | Select-Object -First 1).FullName
-if (-not (Test-Path $exe)) { throw "先整编 Release：$exe 不存在" }
 if (-not $dumpbin) { throw "找不到 dumpbin.exe" }
 $openmp = (Get-ChildItem "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Redist\MSVC\*\x64\Microsoft.VC14*.OpenMP" -Directory | Select-Object -First 1).FullName
 if ($openmp) { $dirs += $openmp }
 
-$ver = (Get-Item $exe).VersionInfo.ProductVersion.Trim() # 版本号从 exe 的版本资源取（源头是 CMakeLists 的 project(VERSION) + 变体后缀）
-
 if ((Test-Path -LiteralPath $Out) -and (Get-ChildItem -LiteralPath $Out -Force | Select-Object -First 1)) { throw "输出目录非空，请使用新的版本目录：$Out" }
 New-Item -ItemType Directory -Force $Out | Out-Null
-Copy-Item $exe $Out
+Copy-Item -LiteralPath $exeFile.FullName -Destination "$Out\LiDAR_DataACQ.exe"
 
 # 1 Qt
 $log = "$Out\..\windeployqt.log"
@@ -79,12 +93,13 @@ New-Item -ItemType Directory -Force "$Out\docs" | Out-Null
 Copy-Item "$repo\docs\windows-release.md" "$Out\README.md"
 Copy-Item "$repo\docs\sim\数据格式说明.md" "$Out\docs"
 Copy-Item "$repo\scripts\start_windows.cmd" "$Out\启动.cmd"
-$licenses = "$repo\build\release-sources-$ver\licenses"
-if (-not (Test-Path -LiteralPath $licenses)) { throw "缺少本版第三方许可材料：$licenses" }
-Copy-Item -LiteralPath $licenses -Destination "$Out\licenses" -Recurse
-$rapidJsonLicense = Join-Path $BuildDir 'licenses/RapidJSON.txt'
-if (Test-Path -LiteralPath $rapidJsonLicense -PathType Leaf) {
-    Copy-Item -LiteralPath $rapidJsonLicense -Destination "$Out\licenses\RapidJSON.txt"
+New-Item -ItemType Directory -Force "$Out\licenses" | Out-Null
+Get-ChildItem -LiteralPath $LicenseDir -Force | Copy-Item -Destination "$Out\licenses" -Recurse
+if ($useDefaultLicenseDir) {
+    $rapidJsonLicense = Join-Path $BuildDir 'licenses/RapidJSON.txt'
+    if (Test-Path -LiteralPath $rapidJsonLicense -PathType Leaf) {
+        Copy-Item -LiteralPath $rapidJsonLicense -Destination "$Out\licenses\RapidJSON.txt"
+    }
 }
 
 "LiDAR 数据采集系统 $ver；首次运行请阅读 README.md，再运行 启动.cmd。" | Set-Content -Encoding UTF8 "$Out\说明.txt"
