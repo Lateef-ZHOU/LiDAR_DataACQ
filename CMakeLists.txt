@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(LiDAR_DataACQ VERSION 3.3.0 LANGUAGES CXX)
+project(LiDAR_DataACQ VERSION 3.3.1 LANGUAGES CXX)
 # 版本号只写这一处（2026-10-15 用户定）：主 = 架构（Handle 基 / Device 基 / 设备族 / 协程任务编排）与对外数据格式、接口，
 # 架构不重设计就不变；次 = 架构之上的功能；修 = 优化与小更新。变体分支只改下一行的后缀（如 "-sim"），全量版留空。
 # exe 的版本资源（src/version.rc.in → build/version.rc）、applicationVersion（窗口标题经 Qt.application.version 读）、

@@ -2,16 +2,16 @@ include_guard(GLOBAL)
 include(FetchContent)
 FetchContent_Declare(lidar_cdl5device
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/cdl5Device.git
-    GIT_TAG 8eb94ae39e22b4b87f5e8b1e80044bdc69df7a97
+    GIT_TAG c7e38f95d9801c58acf41659e89aded312d0f2be
     SOURCE_SUBDIR "${LIDAR_RESIDENCE_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/cdl5Device")
 FetchContent_Declare(lidar_tcm232device
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/TCM232Device.git
-    GIT_TAG 100a675bbb807792ee0f1c7ce04a4f951733e4d5
+    GIT_TAG cff50047105672e2a0d77185a256ae54cb33d5e4
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/TCM232Device")
 FetchContent_Declare(lidar_rayshiningdevice
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/RayshiningDevice.git
-    GIT_TAG ccb9b4a746221bd9e7ca10578abdce5fe22be0b4
+    GIT_TAG 5a142fa618c4a01fa694a24a840c1ac003d1e7bd
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/RayshiningDevice")
 FetchContent_Declare(lidar_sqafdevice
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/SqafDevice.git
@@ -20,7 +20,7 @@ FetchContent_Declare(lidar_sqafdevice
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/SqafDevice")
 FetchContent_Declare(lidar_mcztdevice
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/McztDevice.git
-    GIT_TAG eaa5d0da32478cefb3fc954b6613ef311cafb13e
+    GIT_TAG 3ad2ac512128349b7fa0d358a9eb9df6267356a0
     SOURCE_SUBDIR "${LIDAR_RESIDENCE_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/McztDevice")
 FetchContent_Declare(lidar_simgimbaldevice
