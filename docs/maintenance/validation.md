@@ -2,6 +2,18 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-08 Windows 3.3.1 UDP-only 正式发布（用户定）
+
+注释标签 `v3.3.1` 指向构建提交 `7c97024fd9e84c70ea4058905488f27f8fc07d72`。独立干净检出按 13 项远端固定提交构建 Windows x64 Release，逐项核对来源和提交。五项更新为 ChartCore `fd89c01`、CDL5 `c7e38f9`、铭辰 `3ad2ac5`、温控 `cff5004`、镭晟 `5a142fa`。CDL5 的桌面改动接在远端板端更新 `5dc1f97` 之后。
+
+装配探针确认四设备、三任务和 12 个 CDL5 图页。新 exe 版本为 3.3.1，离屏运行 8.009 秒，默认字体环境下 stderr 与 3.3.0 基线逐字节一致。导入表、运行时加载模块和运行包均无 `libserialport.dll`。
+
+- 运行 ZIP 包含 3.3.1 exe 和 307 份许可，exe 与构建产物的 SHA256 一致。解压后用干净 PATH 启动 8 秒通过，stderr 与 3.3.0 解压包一致。
+- 第三方源码与许可 ZIP 包含 339 项材料及内部 `SHA256SUMS.txt`，逐项哈希通过。外部 SHA256 清单列出两个 ZIP。
+- Release 说明采用 CHANGELOG 的 3.3.1 小节。三份附件均已上传，远端大小和 SHA256 与本地一致。匿名请求确认 Release 已正式发布。
+
+主程序和历史安装包仓库已设为公开。主程序、依赖、CDL5、BridgeCore 及配套仓库共 25 个，已核对可匿名访问。发行附件见 `dist/udp-only-3.3.1/`，构建和核对记录见 `build/udp-only-3.3.1/`。 [Windows Release](https://github.com/Lateef-ZHOU/LiDAR_DataACQ/releases/tag/v3.3.1)
+
 ## 2026-12-07 Windows 3.3.0 UDP-only 正式发布（用户定）
 
 注释标签 `v3.3.0` 指向实际构建提交 `eb04a66f52c046fb52153e42fed9ae70a707ad6d`。在独立干净检出中按 13 项远端固定提交构建 Windows x64 Release，逐项核对提交和来源。FamilyCore 为 `eaf89bd`，ChartCore 为 `d01ca75`，CDL5 为以 `76e3884` 接入两笔绘图改动的 `8eb94ae`。编译与链接零警告。
