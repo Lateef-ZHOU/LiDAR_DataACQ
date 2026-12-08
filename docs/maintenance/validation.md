@@ -2,6 +2,14 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-08 Windows 3.3.2 UDP-only 正式发布（用户定）
+
+注释标签 `v3.3.2` 指向构建提交 `9d687a654776f201c5ad22ef129b4e924af8f0e0`。干净目录按 13 项远端固定提交构建 Windows x64 Release。ChartCore 固定到 `d3d20ad`，实际编译的热图两轴桶宽下限为 4 个逻辑像素，缩放档位倍率为 4。
+
+装配确认四设备、三任务和 12 个 CDL5 图页。新 exe 的版本资源为 3.3.2，离屏运行 8.015 秒，stderr 与 3.3.1 的对应基线逐字节一致。导入表和运行时加载模块均无 `libserialport.dll`。
+
+运行 ZIP 的 exe 与构建产物哈希一致，307 份许可逐项匹配。解压后用干净 PATH 启动 8 秒通过，stderr 与上一版解压包一致。第三方源码与许可 ZIP 的 339 项哈希逐项通过。Release 说明采用 CHANGELOG 的 3.3.2 小节，三份附件的远端大小和 SHA256 均与本地一致。运行包已通过匿名访问检查。构建及核对记录见 `build/udp-only-3.3.2/`。 [Windows Release](https://github.com/Lateef-ZHOU/LiDAR_DataACQ/releases/tag/v3.3.2)
+
 ## 2026-12-08 Windows 3.3.1 UDP-only 正式发布（用户定）
 
 注释标签 `v3.3.1` 指向构建提交 `7c97024fd9e84c70ea4058905488f27f8fc07d72`。独立干净检出按 13 项远端固定提交构建 Windows x64 Release，逐项核对来源和提交。五项更新为 ChartCore `fd89c01`、CDL5 `c7e38f9`、铭辰 `3ad2ac5`、温控 `cff5004`、镭晟 `5a142fa`。CDL5 的桌面改动接在远端板端更新 `5dc1f97` 之后。

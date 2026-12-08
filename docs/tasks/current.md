@@ -2,6 +2,8 @@
 
 ## 已完成
 
+- Windows x64 3.3.2 UDP-only 已正式发布，注释标签 `v3.3.2` 指向构建提交 `9d687a6`。ChartCore `d3d20ad` 将径向风热图两轴桶宽下限改为 4 个逻辑像素。远端固定依赖构建、装配和解压包 8 秒启动均通过，三份附件已核对远端 SHA256。 [Windows Release](https://github.com/Lateef-ZHOU/LiDAR_DataACQ/releases/tag/v3.3.2) · [维护验证](../maintenance/validation.md)
+
 - Windows x64 3.3.1 UDP-only 已正式发布，注释标签 `v3.3.1` 指向构建提交 `7c97024`。包含 CDL5 双轴热图抽稀、五种谱源和新版历史长度。13 项远端固定依赖、四设备三任务、12 个 CDL5 图页及解压包 8 秒启动通过。三份附件的远端 SHA256 都与本地一致。主程序、CDL5、BridgeCore 等相关仓库可匿名访问。 [Windows Release](https://github.com/Lateef-ZHOU/LiDAR_DataACQ/releases/tag/v3.3.1) · [维护验证](../maintenance/validation.md)
 
 - Windows x64 3.3.0 UDP-only 已正式发布，注释标签 `v3.3.0` 指向构建提交 `eb04a66`。干净目录从 13 项远端固定依赖构建，四设备三任务、12 个 CDL5 图页和解压包 8 秒冒烟通过。运行 ZIP、源码与许可 ZIP 和 SHA256 清单已上传，远端三份附件均与本地核验值一致。 [Windows Release](https://github.com/Lateef-ZHOU/LiDAR_DataACQ/releases/tag/v3.3.0) · [维护验证](../maintenance/validation.md)
