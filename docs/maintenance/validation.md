@@ -2,6 +2,14 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-10 板端 Web 移植的温控后端验证
+
+以 3.3.2 的四设备三任务装配为移植目标。业贤温控在 ARM64 上复用 `Tcm232Device` 的串口后端。首次离线交叉构建发现旧独立固定依赖仍使用不同版本的串口模板和设备族接口。温控本地提交 `52cff44` 将独立构建的 HandleCore、DeviceCore 和 OthFamily 分别对齐到正式版的 `be2d310`、`373e384` 和 `eaf89bd`，删除 GCC 拒绝的冗余 `using Transport::send` 声明。实际命令继续调用原传输入口。
+
+在 ArchHFNL 的 PetaLinux SDK 中用准确的固定源码构建 Release，开启串口和设备末端，关闭 QML。校验 `ObjectPolicy.h` 与固定 SHA256 一致。`serial_delivery` 为 AArch64 ELF，Qt 依赖仅为 Qt Core。QEMU 以 0 退出，覆盖温控成帧、发送队列、重连和完整设备回报。日志保留在温控仓库 `build/web-migration-arm64/`。Web 接线与真实温控读写待验。
+
+Windows 用相邻源码覆盖构建 Release。无界面 `serial_delivery` 通过，用时 4.87 秒。完整 QML 构建通过，初测在异步串口尚未打开时注入数据而触发 `No fake serial input`。用例改为等连接成功后再注入，复测通过，用时 8.28 秒。Windows 日志保留在温控仓库 `build/web-migration-windows*-ctest.log`。
+
 ## 2026-12-08 Windows 3.3.2 UDP-only 正式发布（用户定）
 
 注释标签 `v3.3.2` 指向构建提交 `9d687a654776f201c5ad22ef129b4e924af8f0e0`。干净目录按 13 项远端固定提交构建 Windows x64 Release。ChartCore 固定到 `d3d20ad`，实际编译的热图两轴桶宽下限为 4 个逻辑像素，缩放档位倍率为 4。
