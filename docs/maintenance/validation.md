@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-10 板端 Web 总控本地验证（用户定）
+
+总控 `8780` 经 WebSocket 管理设备与任务。CDL5 图窗 `8769`、转台和温控图窗 `8770` 使用浏览器标签页。创建任务后分配独立端口，打开和关闭页面只改变订阅，销毁由板端结束原协程后释放任务端口。铭辰沿用 `McztDevice`，CDL5 用原 `Cdl5DmaHandle` 接入采集卡族，单卡和任务共享设备锁，完整原谱与任务时参进入现有 CDSP 和 Worker/WASM。
+
+ARM64 Release 构建与 QEMU 验证通过。QEMU 创建和销毁了原单轴、环形四轴和蛇形四轴任务，核对四束预览，断开设备时拒绝启动，管道 EOF 后退出码为 0。Node 和 Edge 用设备、任务替身及一帧实采 V5 核对了连接、预览、独立任务端口、关页续跑、销毁后端口释放和原谱传递。Windows Release 三个任务插件与主程序重新构建，8 秒离屏启动通过，标准错误只有字体提示。ARM64 产物和日志在 `build/board-workbench-arm64/`，Edge 截图在 `build/board-workbench-web/`。本轮未切换板卡服务，也未运行实机四轴任务。
+
 ## 2026-12-10 铭辰沿用原链路接入板端 Web（用户定）
 
 铭辰 `c2ed456` 将桌面 QML 注册放到独立头，板端使用 Qt Core 创建原 `McztDevice`，经原 `open()` 连接并订阅 `anglesReady` 中的水平和俯仰。ARM64 Release 构建、Windows Release 公开头和 `McztDevice_page`、Edge 双页预览均通过。Web 转台页只提供两轴回读。

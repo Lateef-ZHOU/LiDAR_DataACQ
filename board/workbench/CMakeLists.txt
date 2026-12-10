@@ -1,0 +1,35 @@
+cmake_minimum_required(VERSION 3.28)
+project(LidarBoardWorkbench LANGUAGES CXX)
+
+find_package(Qt6 6.8.3 REQUIRED COMPONENTS Core)
+include(FetchContent)
+set(HANDLECORE_WITH_PCAP ON)
+include(../../cmake/HandleDependency.cmake)
+include(../../cmake/ModuleDependencies.cmake)
+FetchContent_MakeAvailable(lidar_algorithm lidar_devicecore)
+
+foreach(module FAMILYCORE MCZT CDL5 FIXEDTASK CYCLETASK SNAKETASK CHARTCORE RAPIDJSON DMA_PROXY CDL5_CTRL)
+    set(LIDAR_${module}_SOURCE "" CACHE PATH "${module} source checkout")
+    if(NOT IS_DIRECTORY "${LIDAR_${module}_SOURCE}")
+        message(FATAL_ERROR "Set LIDAR_${module}_SOURCE to its source directory")
+    endif()
+endforeach()
+add_subdirectory("${LIDAR_FAMILYCORE_SOURCE}/optional/pcap-forms" pcap-forms)
+
+set(task_base "${LIDAR_FAMILYCORE_SOURCE}/optional/task-support/include")
+add_executable(lidar-workbench main.cpp Cdl5RawDevice.h
+    "${LIDAR_MCZT_SOURCE}/include/McztDevice.h"
+    "${LIDAR_CDL5_SOURCE}/include/AcquisitionHandle.h"
+    "${task_base}/TaskBase.h"
+    "${LIDAR_FIXEDTASK_SOURCE}/include/FixedTask.h"
+    "${LIDAR_CYCLETASK_SOURCE}/include/CycleTask.h"
+    "${LIDAR_SNAKETASK_SOURCE}/include/SnakeTask.h")
+set_target_properties(lidar-workbench PROPERTIES AUTOMOC ON)
+target_include_directories(lidar-workbench PRIVATE
+    "${LIDAR_FAMILYCORE_SOURCE}/include" "${LIDAR_MCZT_SOURCE}/include"
+    "${LIDAR_CDL5_SOURCE}/include" "${LIDAR_DMA_PROXY_SOURCE}" "${LIDAR_CDL5_CTRL_SOURCE}"
+    "${LIDAR_FIXEDTASK_SOURCE}/include" "${LIDAR_CYCLETASK_SOURCE}/include"
+    "${LIDAR_SNAKETASK_SOURCE}/include" "${LIDAR_CHARTCORE_SOURCE}/include" "${task_base}")
+target_include_directories(lidar-workbench SYSTEM PRIVATE "${LIDAR_RAPIDJSON_SOURCE}/include")
+target_link_libraries(lidar-workbench PRIVATE Lidar::DeviceCore Lidar::Algorithm Lidar::PcapForms)
+target_link_options(lidar-workbench PRIVATE "LINKER:--enable-new-dtags")

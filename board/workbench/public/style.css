@@ -1,0 +1,34 @@
+:root { font: 15px/1.5 "Segoe UI", "Microsoft YaHei UI", sans-serif; color: #e8eff7; background: #0d1420; color-scheme: dark; --border: #27364b; --muted: #9aabc0; --panel: #121e2e; font-variant-numeric: tabular-nums; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+header { background: #111b29; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; min-height: 64px; padding: 0 clamp(16px, 4vw, 64px); }
+main { max-width: 1440px; margin: auto; padding: 24px clamp(16px, 4vw, 64px); }
+h1 { font-size: 32px; margin: 0 0 20px; font-weight: 640; }
+h2 { margin: 0 0 12px; font-size: 17px; }
+.layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.panel { padding: 17px 19px; border: 1px solid var(--border); background: var(--panel); border-radius: 10px; }
+.logs { margin-top: 16px; }
+.list, #logs { list-style: none; margin: 0; padding: 0; }
+.list li { border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 0; }
+.list li > div:first-child { min-width: 0; }
+.subtext { display: block; overflow-wrap: anywhere; color: var(--muted); font-size: 13px; }
+.actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+#create { margin-bottom: 10px; }
+a, button, select, input { font: inherit; font-size: 13px; color: inherit; border-radius: 5px; border: 1px solid var(--border); background: #1c2c41; padding: 7px 11px; }
+a, button { cursor: pointer; text-decoration: none; }
+a:hover, button:not(:disabled):hover { background: #294058; }
+button:disabled { color: #8da0b6; cursor: default; opacity: .7; }
+.primary { background: #175b62; border-color: #24727a; }
+#connection { color: #70d7c9; font-size: 13px; }
+#logs { color: var(--muted); max-height: 245px; overflow: auto; }
+#logs li { border-top: 1px solid var(--border); padding: 6px 0; }
+#error { color: #f4b399; }
+fieldset { border: 0; margin: 0; padding: 0; }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin-bottom: 12px; }
+.fields label { font-size: 13px; color: var(--muted); }
+.fields input { width: 100%; margin-top: 4px; }
+#stop { margin-top: 8px; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 9px 18px; }
+dt { color: var(--muted); }
+dd { margin: 0; }
+@media (max-width: 850px) { .layout { grid-template-columns: minmax(0, 1fr); } }

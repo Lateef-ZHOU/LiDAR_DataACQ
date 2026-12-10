@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>采集任务 · LiDAR</title>
+    <link rel="stylesheet" href="/style.css"><script src="/task.js" type="module"></script>
+</head>
+<body>
+    <header><strong>LiDAR 数据采集系统</strong><output id="connection" role="status">正在连接</output></header>
+    <main>
+        <h1 id="name">采集任务</h1>
+        <div class="layout">
+            <section class="panel" aria-labelledby="settings-title">
+                <h2 id="settings-title">波束与采集参数</h2>
+                <form id="settings">
+                    <fieldset disabled>
+                        <div id="beams" class="fields"></div>
+                        <div class="fields">
+                            <label>世界高度角（°）<input type="number" name="elevation" step="any" required value="30"></label>
+                            <label>累积时间（s）<input type="number" name="accum" min="1" required value="1"></label>
+                            <label>停稳等待（s）<input type="number" name="settle" min="2" required value="2"></label>
+                            <label>水平限速（°/s）<input type="number" name="panSpeed" min="0.1" step="0.1" required value="10"></label>
+                            <label>俯仰限速（°/s）<input type="number" name="tiltSpeed" min="0.1" step="0.1" required value="10"></label>
+                        </div>
+                        <div class="actions"><button class="primary" value="start">开始任务</button><button value="preview">预览波束</button></div>
+                    </fieldset>
+                </form>
+                <button id="stop" disabled>停止任务</button>
+            </section>
+            <section class="panel" aria-labelledby="progress-title">
+                <h2 id="progress-title">任务进度</h2>
+                <dl>
+                    <dt>阶段</dt><dd id="phase">—</dd>
+                    <dt>当前波束</dt><dd id="beam">—</dd>
+                    <dt>完成次数</dt><dd id="delivered">—</dd>
+                    <dt>占用设备</dt><dd id="scope">—</dd>
+                </dl>
+                <section id="preview" hidden><h2>波束预览</h2><ol id="preview-beams"></ol></section>
+            </section>
+        </div>
+        <section class="panel logs"><h2>日志</h2><ol id="logs"></ol><output id="error" role="status"></output></section>
+    </main>
+</body>
+</html>
