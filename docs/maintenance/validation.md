@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-10 业贤温控板端只读部署
+
+经 .174 将 `bdd4e54` 的 ARM64 部署包安装到板卡 `/root/apps/lidar-temperature`，Web 地址为 `http://192.168.1.11:8770/`。实测 USB 1.3 解析为 `/dev/ttyUSB0`，回读型号 TCM232、序列号 `232-1794-80D4`，由温控采集子进程独占串口。旧配置对应的 USB 1.2 未枚举。`tcm232-bridge` 已处于停止状态，保持停止。激光 Bridge 和 CDL5 Web `8769` 继续使用原进程，开机登记保持原样。
+
+.174 的 Edge 确认温度、电流和电压三张曲线出图。独立 WebSocket 校验收到 5 个连续实机样本，间隔为 1 秒。现场读数为实际温度 23.89 °C、设定温度 28.00 °C、实际输出关闭、电流 −0.004 A、电压 0.37 V、风扇温度 20.01 °C、转速 0 rpm。验收记录和 Edge 截图位于 .174 的 `work/lidar-temperature-live-20261210/`。
+
 ## 2026-12-10 业贤温控 Web 只读预览
 
 `board/temperature` 独立构建 ARM64 Release，复用温控 `52cff44` 的 `Tcm232Device` 和正式版的 HandleCore、DeviceCore、OthFamily 固定值。读数通过管道交给 Node，再由 `/temperature` WebSocket 推送。程序在板端每秒轮询，页面保留最近 300 个时间样本。
