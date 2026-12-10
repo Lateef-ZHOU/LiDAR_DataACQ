@@ -2,23 +2,26 @@ import { createInterface } from "node:readline";
 import { spawn } from "node:child_process";
 import { pages, channels, receive } from "./web.mjs";
 
-export function telemetryPages() {
+function readoutPage(html, script, endpoint, readSnapshot) {
     const file = (name) => new URL(`../temperature/public/${name}`, import.meta.url);
     const server = pages({
-        "/": [file("index.html"), "text/html"],
-        "/gimbal": [file("gimbal.html"), "text/html"],
+        "/": [file(html), "text/html"],
         "/style.css": [file("style.css"), "text/css"],
-        "/app.js": [file("app.js"), "text/javascript"],
-        "/gimbal.js": [file("gimbal.js"), "text/javascript"],
+        [`/${script}`]: [file(script), "text/javascript"],
         "/trend.js": [file("trend.js"), "text/javascript"],
     });
+    const bus = channels(server, {
+        [endpoint]: (client) => client.send(JSON.stringify({ type: "snapshot", ...readSnapshot() })),
+    });
+    return { server, publish: (message) => bus.broadcast(endpoint, message), close: bus.close };
+}
+
+export function telemetryPages() {
     const temperature = { state: { phase: "offline", reports: {} }, samples: [], lastLog: "" };
     const gimbal = { state: { phase: "waiting" }, samples: [] };
+    const temperaturePage = readoutPage("index.html", "app.js", "/temperature", () => temperature);
+    const gimbalPage = readoutPage("gimbal.html", "gimbal.js", "/gimbal", () => gimbal);
     let gimbalExpiry;
-    const bus = channels(server, {
-        "/temperature": (client) => client.send(JSON.stringify({ type: "snapshot", gimbal: true, ...temperature })),
-        "/gimbal": (client) => client.send(JSON.stringify({ type: "snapshot", ...gimbal })),
-    });
     function accept(device, message) {
         const page = device === "gimbal" ? gimbal : temperature;
         if (message.type === "sample") {
@@ -38,9 +41,15 @@ export function telemetryPages() {
         } else if (device === "temperature" && message.type === "log") {
             page.lastLog = message.message;
         }
-        bus.broadcast(`/${device}`, message);
+        (device === "gimbal" ? gimbalPage : temperaturePage).publish(message);
     }
-    return { server, accept, close() { clearTimeout(gimbalExpiry); return bus.close(); } };
+    return {
+        temperatureServer: temperaturePage.server, gimbalServer: gimbalPage.server, accept,
+        close() {
+            clearTimeout(gimbalExpiry);
+            return Promise.all([temperaturePage.close(), gimbalPage.close()]);
+        },
+    };
 }
 
 export function temperatureConnection(program, port, publish) {

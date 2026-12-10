@@ -72,7 +72,6 @@ function connect() {
         case "snapshot":
             history.splice(0, history.length, ...message.samples);
             byId("mode").hidden = !message.demo;
-            byId("devices").hidden = !message.gimbal;
             showState(message.state);
             showTime();
             showLog(message.lastLog);

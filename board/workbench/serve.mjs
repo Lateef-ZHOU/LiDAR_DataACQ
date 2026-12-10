@@ -167,15 +167,16 @@ export async function workbench({ host, ports, chartServer, createRuntime, tempe
 
     try {
         const results = await Promise.allSettled([listen(total, host, ports.total),
-            listen(telemetry.server, host, ports.telemetry), listen(chartServer, host, ports.spectrum)]);
+            listen(telemetry.temperatureServer, host, ports.temperature), listen(telemetry.gimbalServer, host, ports.gimbal),
+            listen(chartServer, host, ports.spectrum)]);
         const failure = results.find((item) => item.status === "rejected");
         if (failure) throw failure.reason;
-        const [totalPort, telemetryPort, spectrumPort] = results.map((item) => item.value);
-        Object.assign(devices.get("gimbal"), { port: telemetryPort, path: "/gimbal" });
-        Object.assign(devices.get("temperature"), { port: telemetryPort, path: "/" });
+        const [totalPort, temperaturePort, gimbalPort, spectrumPort] = results.map((item) => item.value);
+        Object.assign(devices.get("gimbal"), { port: gimbalPort, path: "/" });
+        Object.assign(devices.get("temperature"), { port: temperaturePort, path: "/" });
         Object.assign(devices.get("cdl5"), { port: spectrumPort, path: "/" });
         runtime = createRuntime(event);
-        return { ports: { total: totalPort, telemetry: telemetryPort, spectrum: spectrumPort }, close };
+        return { ports: { total: totalPort, temperature: temperaturePort, gimbal: gimbalPort, spectrum: spectrumPort }, close };
     } catch (error) {
         await close();
         throw error;
@@ -187,14 +188,16 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
         native: { type: "string" }, "assets-root": { type: "string" }, "temperature-source": { type: "string" }, serial: { type: "string" },
         interface: { type: "string", default: "eth0" }, dma: { type: "string", default: "/dev/cdl5_dma_proxy" },
         host: { type: "string", default: "127.0.0.1" }, port: { type: "string", default: "8780" },
-        "telemetry-port": { type: "string", default: "8770" }, "spectrum-port": { type: "string", default: "8769" },
+        "telemetry-port": { type: "string", default: "8770" }, "gimbal-port": { type: "string", default: "8771" },
+        "spectrum-port": { type: "string", default: "8769" },
     } });
     if (!values.native || !values["assets-root"]) throw new Error("Specify --native and --assets-root");
     const asset = (path) => pathToFileURL(resolve(values["assets-root"], path));
     const { createChartServer } = await import(asset("WebChartPrototype/chart-server.mjs"));
     const format = await import(asset("Cdl5WasmValidation/spectrum-frame.mjs"));
     const app = await workbench({ host: values.host,
-        ports: { total: Number(values.port), telemetry: Number(values["telemetry-port"]), spectrum: Number(values["spectrum-port"]) },
+        ports: { total: Number(values.port), temperature: Number(values["telemetry-port"]),
+            gimbal: Number(values["gimbal-port"]), spectrum: Number(values["spectrum-port"]) },
         chartServer: createChartServer(true, true), temperatureProgram: values["temperature-source"], serial: values.serial,
         createRuntime: (emit) => startRuntime(values.native, [values.interface, values.dma], format, emit),
     });

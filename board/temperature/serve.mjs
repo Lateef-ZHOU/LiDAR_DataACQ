@@ -14,6 +14,7 @@ const { values: options } = parseArgs({ options: {
     "gimbal-interface": { type: "string" },
     host: { type: "string", default: "127.0.0.1" },
     port: { type: "string", default: "8770" },
+    "gimbal-port": { type: "string", default: "8771" },
 } });
 if (options.demo ? options.source || options.serial : !options.source || !options.serial)
     throw new Error("Select --demo or provide both --source and --serial");
@@ -25,33 +26,36 @@ const gimbal = options.demo || gimbalProgram ? createGimbalFeed({
     demo: options.demo, program: gimbalProgram, interfaceName: gimbalInterface,
 }) : undefined;
 
-const assets = new Map([
-    ["/", ["index.html", "text/html"]],
-    ["/style.css", ["style.css", "text/css"]],
-    ["/app.js", ["app.js", "text/javascript"]],
-    ["/trend.js", ["trend.js", "text/javascript"]],
-    ...(gimbal ? [["/gimbal", ["gimbal.html", "text/html"]], ["/gimbal.js", ["gimbal.js", "text/javascript"]]] : []),
-].map(([path, [file, type]]) => [path, {
-    body: readFileSync(new URL(`./public/${file}`, import.meta.url)), type,
-}]));
-const server = createServer((request, response) => {
-    const asset = assets.get(request.url?.split("?", 1)[0]);
-    if (!asset || !["GET", "HEAD"].includes(request.method)) {
-        response.writeHead(404).end();
-        return;
-    }
-    response.writeHead(200, { "Content-Type": `${asset.type}; charset=utf-8`, "Cache-Control": "no-store" });
-    response.end(request.method === "HEAD" ? undefined : asset.body);
-});
+function pageServer(html, script, route, endpoint) {
+    const assets = new Map([
+        ["/", [html, "text/html"]],
+        ["/style.css", ["style.css", "text/css"]],
+        [`/${script}`, [script, "text/javascript"]],
+        ["/trend.js", ["trend.js", "text/javascript"]],
+    ].map(([path, [file, type]]) => [path, {
+        body: readFileSync(new URL(`./public/${file}`, import.meta.url)), type,
+    }]));
+    const server = createServer((request, response) => {
+        const asset = assets.get(request.url?.split("?", 1)[0]);
+        if (!asset || !["GET", "HEAD"].includes(request.method)) {
+            response.writeHead(404).end();
+            return;
+        }
+        response.writeHead(200, { "Content-Type": `${asset.type}; charset=utf-8`, "Cache-Control": "no-store" });
+        response.end(request.method === "HEAD" ? undefined : asset.body);
+    });
+    server.on("upgrade", (request, socket, head) => {
+        if (request.url !== route) {
+            socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+            return;
+        }
+        endpoint.handleUpgrade(request, socket, head, (client) => endpoint.emit("connection", client));
+    });
+    return server;
+}
 const sockets = new WebSocketServer({ noServer: true });
-server.on("upgrade", (request, socket, head) => {
-    const endpoint = request.url === "/temperature" ? sockets : request.url === "/gimbal" ? gimbal?.sockets : undefined;
-    if (!endpoint) {
-        socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
-        return;
-    }
-    endpoint.handleUpgrade(request, socket, head, (client) => endpoint.emit("connection", client));
-});
+const server = pageServer("index.html", "app.js", "/temperature", sockets);
+const gimbalServer = gimbal && pageServer("gimbal.html", "gimbal.js", "/gimbal", gimbal.sockets);
 
 const capacity = 300;
 const samples = [];
@@ -60,7 +64,7 @@ let lastLog = "";
 
 sockets.on("connection", (socket) => {
     socket.on("error", (error) => console.error(error.message));
-    socket.send(JSON.stringify({ type: "snapshot", demo: !!options.demo, state, samples, lastLog, gimbal: !!gimbal }));
+    socket.send(JSON.stringify({ type: "snapshot", demo: !!options.demo, state, samples, lastLog }));
 });
 
 function accept(message) {
@@ -136,12 +140,28 @@ function close() {
     for (const client of sockets.clients) client.terminate();
     sockets.close();
     server.close();
+    gimbalServer?.close();
 }
 
 process.on("SIGINT", close);
 process.on("SIGTERM", close);
-server.listen(Number(options.port), options.host, () => {
-    startSource();
-    gimbal?.start();
-    console.log(`http://${options.host}:${server.address().port}/`);
-});
+function listen(page, port) {
+    return new Promise((resolve, reject) => {
+        page.once("error", reject);
+        page.listen(Number(port), options.host, () => {
+            page.off("error", reject);
+            resolve();
+        });
+    });
+}
+const results = await Promise.allSettled([listen(server, options.port),
+    ...(gimbalServer ? [listen(gimbalServer, options["gimbal-port"])] : [])]);
+const failure = results.find((result) => result.status === "rejected");
+if (failure) {
+    close();
+    throw failure.reason;
+}
+startSource();
+gimbal?.start();
+console.log(`http://${options.host}:${server.address().port}/`);
+if (gimbalServer) console.log(`http://${options.host}:${gimbalServer.address().port}/`);

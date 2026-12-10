@@ -17,4 +17,4 @@ cmake --build build/board-gimbal
 
 ## 接入
 
-先确认板端所选网卡与转台接在同一条网络上，铭辰由该网卡上的 `PcapHandle` 应答其控制端地址 `192.168.6.10`。将 `--gimbal-source /path/to/lidar-gimbal --gimbal-interface eth0` 加到温控 Web 服务启动参数，温控与转台共用 `8770`。
+先确认板端所选网卡与转台接在同一条网络上，铭辰由该网卡上的 `PcapHandle` 应答其控制端地址 `192.168.6.10`。在总控连接转台后，从设备入口打开默认端口 `8771` 的浏览器标签页。 [总控启动说明](../workbench/README.md#启动)

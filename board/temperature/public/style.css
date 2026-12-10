@@ -26,9 +26,6 @@ body { margin: 0; }
     gap: 12px;
 }
 .brand { font-size: 15px; font-weight: 650; }
-.devices:not([hidden]) { display: flex; gap: 5px; margin-right: auto; }
-.devices a { color: var(--muted); text-decoration: none; font-size: 13px; padding: 7px 10px; border-radius: 6px; }
-.devices a:hover, .devices a[aria-current] { color: #e8eff7; background: #233149; }
 .connection { display: flex; align-items: center; gap: 10px; font-size: 13px; }
 .connection > * { border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; }
 #mode { color: #f4c58e; }
@@ -73,7 +70,6 @@ dd { margin: 0; font-weight: 550; text-align: end; overflow-wrap: anywhere; }
 @media (max-width: 610px) {
     aside { grid-template-columns: minmax(0, 1fr); }
     .topbar { flex-wrap: wrap; padding-block: 10px; }
-    .devices:not([hidden]) { order: 1; width: 100%; }
     .connection { gap: 4px; }
     .connection > * { padding: 4px 6px; }
 }
