@@ -32,6 +32,11 @@ function showPhase(phase) {
     label.textContent = labels[phase];
 }
 
+function showState(state) {
+    byId("interface").textContent = state.interfaceName;
+    showPhase(state.phase);
+}
+
 function connect() {
     const url = new URL("/gimbal", location.href);
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
@@ -42,13 +47,12 @@ function connect() {
         case "snapshot":
             history.splice(0, history.length, ...message.samples);
             byId("mode").hidden = !message.demo;
-            byId("interface").textContent = message.state.interfaceName;
-            showPhase(message.state.phase);
+            showState(message.state);
             showSample(history.at(-1));
             redraw();
             break;
         case "state":
-            showPhase(message.state.phase);
+            showState(message.state);
             break;
         case "sample":
             history.push(message);
