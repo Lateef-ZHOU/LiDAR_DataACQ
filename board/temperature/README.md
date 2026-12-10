@@ -30,3 +30,5 @@ node serve.mjs --source /path/to/lidar-temperature --serial /dev/serial/by-path/
 ```
 
 服务默认监听 `127.0.0.1:8770`，可经 SSH 转发访问。局域网联调时可用 `--host` 指定监听地址。
+
+铭辰转台可通过同一服务的 [转台接入参数](../gimbal/README.md#接入) 启用，浏览器在设备导航中切换温控和转台。演示模式可预览两页。

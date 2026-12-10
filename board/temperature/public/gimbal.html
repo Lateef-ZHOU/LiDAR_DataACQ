@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <title>铭辰转台 · LiDAR</title>
+    <link rel="stylesheet" href="/style.css">
+    <script src="/gimbal.js" type="module"></script>
+</head>
+<body>
+    <header class="topbar">
+        <span class="brand">LiDAR 数据采集系统</span>
+        <nav class="devices" aria-label="设备">
+            <a href="/">业贤温控</a><a href="/gimbal" aria-current="page">铭辰转台</a>
+        </nav>
+        <div class="connection"><span id="mode" hidden>演示数据</span><output id="link" aria-live="polite">正在连接</output></div>
+    </header>
+    <main class="gimbal">
+        <div class="heading"><h1>铭辰转台</h1><span id="last">等待回报</span></div>
+        <div class="dashboard">
+            <section class="trends" aria-label="角度趋势">
+                <article class="chart">
+                    <header><h2>转台角</h2><span class="legend"><span class="key temperature">水平</span><span class="key fan">俯仰</span></span></header>
+                    <canvas id="mechanical" aria-label="水平角和俯仰角趋势"></canvas>
+                </article>
+                <article class="chart">
+                    <header><h2>世界角</h2><span class="legend"><span class="key temperature">方位</span><span class="key fan">高度</span></span></header>
+                    <canvas id="world" aria-label="世界方位角和高度角趋势"></canvas>
+                </article>
+            </section>
+            <aside aria-label="转台角度回读">
+                <section class="card identity">
+                    <h2>设备</h2>
+                    <dl>
+                        <div><dt>型号</dt><dd>MCZT46</dd></div>
+                        <div><dt>网卡</dt><dd id="interface">—</dd></div>
+                        <div><dt>安装标定</dt><dd id="mounting">—</dd></div>
+                    </dl>
+                </section>
+                <section class="card">
+                    <h2>转台角</h2>
+                    <dl><div><dt>水平角</dt><dd id="pan">—</dd></div><div><dt>俯仰角</dt><dd id="tilt">—</dd></div></dl>
+                </section>
+                <section class="card">
+                    <h2>世界角</h2>
+                    <dl><div><dt>方位角</dt><dd id="azimuth">—</dd></div><div><dt>高度角</dt><dd id="elevation">—</dd></div></dl>
+                </section>
+            </aside>
+        </div>
+    </main>
+</body>
+</html>
