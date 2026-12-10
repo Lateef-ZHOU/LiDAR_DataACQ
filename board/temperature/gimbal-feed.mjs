@@ -2,12 +2,12 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { WebSocket, WebSocketServer } from "ws";
 
-export function createGimbalFeed({ demo, program, interfaceName, mounting }) {
+export function createGimbalFeed({ demo, program, interfaceName }) {
     const sockets = new WebSocketServer({ noServer: true });
     const capacity = 300;
     const interval = 100;
     const samples = [];
-    const state = { phase: "waiting", interfaceName: demo ? "示例网卡" : interfaceName, mounting };
+    const state = { phase: "waiting", interfaceName: demo ? "示例网卡" : interfaceName };
     let child;
     let timer;
     let expiry;
@@ -45,7 +45,7 @@ export function createGimbalFeed({ demo, program, interfaceName, mounting }) {
     function demoSample(time) {
         const pan = 158 + 4 * Math.sin(time / 3800);
         const tilt = 5 + 1.2 * Math.sin(time / 3100);
-        append({ type: "sample", time, values: { pan, tilt, azimuth: pan, elevation: tilt } });
+        append({ type: "sample", time, values: { pan, tilt } });
     }
 
     function start() {
@@ -55,7 +55,7 @@ export function createGimbalFeed({ demo, program, interfaceName, mounting }) {
             timer = setInterval(() => demoSample(Date.now()), interval);
             return;
         }
-        child = spawn(program, [interfaceName, ...(mounting ?? [])], { stdio: ["pipe", "pipe", "inherit"] });
+        child = spawn(program, [interfaceName], { stdio: ["pipe", "pipe", "inherit"] });
         child.stdin.on("error", (error) => { if (!closing) console.error(error.message); });
         child.on("error", (error) => console.error(error.message));
         createInterface({ input: child.stdout }).on("line", (line) => {

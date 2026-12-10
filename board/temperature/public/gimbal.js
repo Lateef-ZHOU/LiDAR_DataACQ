@@ -1,11 +1,8 @@
 import { clock, drawTrend } from "./trend.js";
 
 const byId = (id) => document.getElementById(id);
-const teal = "#58daca", amber = "#f3b77a";
-const charts = [
-    { canvas: byId("mechanical"), unit: "°", step: 0.5, gap: 250, series: [["pan", teal, true], ["tilt", amber, true]] },
-    { canvas: byId("world"), unit: "°", step: 0.5, gap: 250, series: [["azimuth", teal, true], ["elevation", amber, true]] },
-];
+const chart = { canvas: byId("mechanical"), unit: "°", step: 0.5, gap: 250,
+    series: [["pan", "#58daca", true], ["tilt", "#f3b77a", true]] };
 const labels = { online: "已收到回报", offline: "回报中断", waiting: "等待回报", disconnected: "服务已断开" };
 const history = [];
 let pending = false;
@@ -15,14 +12,14 @@ function redraw() {
     pending = true;
     requestAnimationFrame(() => {
         pending = false;
-        for (const chart of charts) drawTrend(chart, history);
+        drawTrend(chart, history);
     });
 }
 
 new ResizeObserver(redraw).observe(document.querySelector(".trends"));
 
 function showSample(sample) {
-    for (const name of ["pan", "tilt", "azimuth", "elevation"]) {
+    for (const name of ["pan", "tilt"]) {
         const angle = sample?.values[name];
         byId(name).textContent = Number.isFinite(angle) ? `${angle.toFixed(2)}°` : "—";
     }
@@ -46,8 +43,6 @@ function connect() {
             history.splice(0, history.length, ...message.samples);
             byId("mode").hidden = !message.demo;
             byId("interface").textContent = message.state.interfaceName;
-            byId("mounting").textContent = message.state.mounting
-                ? message.state.mounting.map((angle) => `${angle}°`).join(" / ") : "未录入";
             showPhase(message.state.phase);
             showSample(history.at(-1));
             redraw();

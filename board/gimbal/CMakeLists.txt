@@ -2,24 +2,22 @@ cmake_minimum_required(VERSION 3.28)
 project(LidarGimbal LANGUAGES CXX)
 
 find_package(Qt6 6.8.3 REQUIRED COMPONENTS Core)
-find_path(PCAP_INCLUDE_DIR NAMES pcap/pcap.h REQUIRED)
-find_library(PCAP_LIBRARY NAMES pcap REQUIRED)
+include(FetchContent)
+set(HANDLECORE_WITH_SERIAL OFF)
+set(HANDLECORE_WITH_PCAP ON)
+include(../../cmake/HandleDependency.cmake)
+include(../../cmake/ModuleDependencies.cmake)
+FetchContent_MakeAvailable(lidar_algorithm lidar_devicecore)
 
-foreach(module MCZT HANDLECORE FAMILYCORE ALGORITHM)
-    set(LIDAR_${module}_SOURCE "" CACHE PATH "${module} source checkout")
-    if(NOT IS_DIRECTORY "${LIDAR_${module}_SOURCE}/include")
-        message(FATAL_ERROR "Set LIDAR_${module}_SOURCE to the pinned source checkout")
-    endif()
-endforeach()
+if(NOT LIDAR_MCZT_SOURCE OR NOT LIDAR_FAMILYCORE_SOURCE)
+    message(FATAL_ERROR "Set LIDAR_MCZT_SOURCE and LIDAR_FAMILYCORE_SOURCE to the matching source checkouts")
+endif()
+add_subdirectory("${LIDAR_FAMILYCORE_SOURCE}/optional/pcap-forms" pcap-forms)
 
-add_executable(lidar-gimbal main.cpp)
-target_compile_features(lidar-gimbal PRIVATE cxx_std_20)
+add_executable(lidar-gimbal main.cpp "${LIDAR_MCZT_SOURCE}/include/McztDevice.h")
+set_target_properties(lidar-gimbal PROPERTIES AUTOMOC ON)
 target_include_directories(lidar-gimbal PRIVATE
-    "${PCAP_INCLUDE_DIR}"
     "${LIDAR_MCZT_SOURCE}/include"
-    "${LIDAR_HANDLECORE_SOURCE}/include"
-    "${LIDAR_FAMILYCORE_SOURCE}/include"
-    "${LIDAR_ALGORITHM_SOURCE}/include"
-    "${LIDAR_ALGORITHM_SOURCE}/include/Math")
-target_link_libraries(lidar-gimbal PRIVATE Qt6::Core "${PCAP_LIBRARY}")
-set_target_properties(lidar-gimbal PROPERTIES SKIP_BUILD_RPATH TRUE)
+    "${LIDAR_FAMILYCORE_SOURCE}/include")
+target_link_libraries(lidar-gimbal PRIVATE Lidar::DeviceCore Lidar::Algorithm Lidar::PcapForms)
+target_link_options(lidar-gimbal PRIVATE "LINKER:--enable-new-dtags")

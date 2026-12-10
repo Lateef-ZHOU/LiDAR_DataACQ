@@ -12,7 +12,6 @@ const { values: options } = parseArgs({ options: {
     serial: { type: "string" },
     "gimbal-source": { type: "string" },
     "gimbal-interface": { type: "string" },
-    "gimbal-mounting": { type: "string" },
     host: { type: "string", default: "127.0.0.1" },
     port: { type: "string", default: "8770" },
 } });
@@ -20,14 +19,10 @@ if (options.demo ? options.source || options.serial : !options.source || !option
     throw new Error("Select --demo or provide both --source and --serial");
 const gimbalProgram = options["gimbal-source"];
 const gimbalInterface = options["gimbal-interface"];
-const gimbalMounting = options["gimbal-mounting"]?.split(",").map((part) => part.trim());
-if (Boolean(gimbalProgram) !== Boolean(gimbalInterface) || (gimbalMounting && !gimbalProgram))
+if (Boolean(gimbalProgram) !== Boolean(gimbalInterface))
     throw new Error("Supply both --gimbal-source and --gimbal-interface to enable MCZT readout");
-if (gimbalMounting && (gimbalMounting.length !== 3 || gimbalMounting.some((angle) => !angle || !Number.isFinite(Number(angle)))))
-    throw new Error("Set --gimbal-mounting to azimuth,elevation,roll");
 const gimbal = options.demo || gimbalProgram ? createGimbalFeed({
     demo: options.demo, program: gimbalProgram, interfaceName: gimbalInterface,
-    mounting: options.demo ? ["0", "0", "0"] : gimbalMounting,
 }) : undefined;
 
 const assets = new Map([

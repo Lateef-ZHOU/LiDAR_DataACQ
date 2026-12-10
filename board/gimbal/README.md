@@ -1,24 +1,20 @@
 # 铭辰转台 Web 回读
 
-Linux 进程通过 libpcap 接收 MCZT46 的自动上报，复用 `McztVocab` 的帧校验和角度解码。接收筛选使用型号配置的 `192.168.6.6:2000 → 192.168.6.10:1000`。程序只读以太网帧，按 100 ms 间隔向 Web 服务交付角度。页面保留最近 300 个样本。
+Linux 进程实例化原 `McztDevice`，用相同的 `open()` 连接选中的网卡。以太网收发、ARP、型号解帧和设备生命周期沿用原实现。Web 入口只订阅 `anglesReady` 中的水平角和俯仰角，按 100 ms 间隔交给页面，保留最近 300 个样本。
 
 ## 构建
 
-从主程序根目录使用带 Qt Core 和 libpcap 的板端工具链。源码分别使用主程序 3.3.2 固定的铭辰 `3ad2ac5`、HandleCore `be2d310`、FamilyCore `eaf89bd` 和 Algorithm `652b2b4`。
+从主程序根目录用带 Qt Core 和 libpcap 的板端工具链构建。铭辰使用已拆出 QML 注册的 `c2ed456`。FamilyCore 使用主程序固定的 `eaf89bd`，HandleCore、DeviceCore 和 Algorithm 沿用主程序的固定声明。
 
 ```sh
 cmake -S board/gimbal -B build/board-gimbal \
   -DCMAKE_TOOLCHAIN_FILE=/path/to/toolchain.cmake \
   -DCMAKE_BUILD_TYPE=Release \
   -DLIDAR_MCZT_SOURCE=/path/to/McztDevice \
-  -DLIDAR_HANDLECORE_SOURCE=/path/to/HandleCore \
-  -DLIDAR_FAMILYCORE_SOURCE=/path/to/FamilyCore \
-  -DLIDAR_ALGORITHM_SOURCE=/path/to/Algorithm
+  -DLIDAR_FAMILYCORE_SOURCE=/path/to/FamilyCore
 cmake --build build/board-gimbal
 ```
 
 ## 接入
 
-先确认转台的上报确实能到达所选板端网卡。将 `--gimbal-source /path/to/lidar-gimbal --gimbal-interface eth0` 加到温控 Web 服务启动参数，温控与转台共用 `8770`。有现场确认的安装标定时，再传 `--gimbal-mounting 方位角,高度角,翻滚角`，单位为度。世界角由原 `WorldModel` 换算，未传标定时页面只显示实测转台角。
-
-可用 `lidar-gimbal --replay capture.pcap [方位角 高度角 翻滚角]` 离线核对 UDP 和角度解码。
+先确认板端所选网卡与转台接在同一条网络上，铭辰由该网卡上的 `PcapHandle` 应答其控制端地址 `192.168.6.10`。将 `--gimbal-source /path/to/lidar-gimbal --gimbal-interface eth0` 加到温控 Web 服务启动参数，温控与转台共用 `8770`。
