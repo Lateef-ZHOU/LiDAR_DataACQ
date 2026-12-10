@@ -2,6 +2,12 @@
 
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
+## 2026-12-10 业贤温控 Web 只读预览
+
+`board/temperature` 独立构建 ARM64 Release，复用温控 `52cff44` 的 `Tcm232Device` 和正式版的 HandleCore、DeviceCore、OthFamily 固定值。读数通过管道交给 Node，再由 `/temperature` WebSocket 推送。程序在板端每秒轮询，页面保留最近 300 个时间样本。
+
+QEMU 串口替身验证收到 14 条状态和两组连续遥测，核对了型号、输出、风扇和四个趋势值，管道 EOF 后退出码为 0。用同一份记录走 Node 的子进程入口回放到 Edge，逐项回显正确。独立演示模式的三张图持续更新，页面刷新能恢复历史，浏览器页面错误为 0。构建产物和截图分别保留在 `build/board-temperature-arm64/` 和 `build/board-temperature-preview/`。现场温控未连接。
+
 ## 2026-12-10 板端 Web 移植的温控后端验证
 
 以 3.3.2 的四设备三任务装配为移植目标。业贤温控在 ARM64 上复用 `Tcm232Device` 的串口后端。首次离线交叉构建发现旧独立固定依赖仍使用不同版本的串口模板和设备族接口。温控本地提交 `52cff44` 将独立构建的 HandleCore、DeviceCore 和 OthFamily 分别对齐到正式版的 `be2d310`、`373e384` 和 `eaf89bd`，删除 GCC 拒绝的冗余 `using Transport::send` 声明。实际命令继续调用原传输入口。

@@ -1,0 +1,20 @@
+cmake_minimum_required(VERSION 3.28)
+project(LidarTemperature LANGUAGES CXX)
+
+include(FetchContent)
+set(HANDLECORE_WITH_SERIAL ON)
+set(HANDLECORE_WITH_PCAP OFF)
+include(../../cmake/HandleDependency.cmake)
+include(../../cmake/ModuleDependencies.cmake)
+FetchContent_MakeAvailable(lidar_devicecore)
+
+set(TCM232_WITH_SERIAL ON)
+set(TCM232_WITH_DEVICE ON)
+set(TCM232_WITH_QML OFF)
+if(NOT LIDAR_TCM232_SOURCE)
+    message(FATAL_ERROR "Set LIDAR_TCM232_SOURCE to the migrated TCM232Device checkout (52cff44 or later)")
+endif()
+add_subdirectory("${LIDAR_TCM232_SOURCE}" tcm232)
+
+add_executable(lidar-temperature main.cpp)
+target_link_libraries(lidar-temperature PRIVATE Lidar::Tcm232Device)

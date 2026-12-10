@@ -1,0 +1,10 @@
+{
+  "name": "lidar-temperature",
+  "private": true,
+  "scripts": {
+    "preview": "node serve.mjs --demo"
+  },
+  "dependencies": {
+    "ws": "8.23.1"
+  }
+}
