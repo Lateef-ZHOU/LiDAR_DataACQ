@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>总控 · LiDAR 数据采集</title>
+    <link rel="stylesheet" href="/style.css"><script src="/workbench.js" type="module"></script>
+</head>
+<body>
+    <header><strong>LiDAR 数据采集系统</strong><output id="connection" role="status">正在连接</output></header>
+    <main>
+        <h1>总控</h1>
+        <div class="layout">
+            <section class="panel" aria-labelledby="device-title">
+                <h2 id="device-title">设备</h2>
+                <ul id="devices" class="list"></ul>
+            </section>
+            <section class="panel" aria-labelledby="task-title">
+                <h2 id="task-title">任务</h2>
+                <ul id="tasks" class="list"></ul>
+            </section>
+        </div>
+        <section class="panel logs" aria-labelledby="log-title">
+            <h2 id="log-title">日志</h2><ol id="logs"></ol>
+            <output id="error" role="status"></output>
+        </section>
+    </main>
+</body>
+</html>

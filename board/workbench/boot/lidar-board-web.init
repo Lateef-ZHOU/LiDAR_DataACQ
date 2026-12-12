@@ -1,0 +1,126 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          lidar-board-web
+# Required-Start:    $local_fs $network
+# Default-Start:     5
+# Default-Stop:      0 6
+# Short-Description: Run the board workbench behind nginx
+### END INIT INFO
+
+PATH=/sbin:/usr/sbin:/bin:/usr/bin
+RUN=/run/lidar-board-web
+APP=/root/apps/lidar-workbench-web-gimbal-37981eb
+TEMP=/root/apps/lidar-temperature
+ASSETS=$APP/app/http
+NODE=$TEMP/node
+SERVER=$APP/app/board/workbench/serve.mjs
+LASER=$APP/lidar-laser
+LASER_SERIAL=/dev/serial/by-path/platform-xhci-hcd.0.auto-usb-0:1.4:1.0-port0
+NGINX=/root/apps/lidar-nginx/nginx
+NGINX_CONF=/root/apps/lidar-nginx/nginx.conf
+
+pid_for() {
+    [ -r "$1" ] || return 1
+    pid=$(cat "$1")
+    case "$pid" in ''|*[!0-9]*) return 1;; esac
+    [ "$(readlink "/proc/$pid/exe" 2>/dev/null)" = "$2" ] || return 1
+    if [ "$#" -eq 3 ]; then
+        tr '\000' '\n' <"/proc/$pid/cmdline" | grep -Fxq "$3" || return 1
+    fi
+    printf '%s\n' "$pid"
+}
+
+nginx_cmd() {
+    "$NGINX" -e stderr -p "$RUN/" -c "$NGINX_CONF" "$@"
+}
+
+legacy() {
+    for service in cdl5-bridge tcm232-bridge laser-bridge; do
+        if [ "$1" = stop ]; then
+            "/etc/init.d/$service" stop || return 1
+            continue
+        fi
+        for link in /etc/rc?.d/S[0-9][0-9]"$service"; do
+            [ -e "$link" ] || [ -L "$link" ] || continue
+            if [ ! -L "$link" ] || [ "$(readlink "$link")" != "../init.d/$service" ]; then
+                echo "Unexpected legacy start entry $link" >&2
+                return 1
+            fi
+            rm -f "$link" || return 1
+        done
+    done
+}
+
+stop_node() {
+    node_pid=$(pid_for "$RUN/node.pid" "$NODE" "$SERVER") || return 0
+    kill -TERM "$node_pid" || return 1
+    attempts=0
+    while pid_for "$RUN/node.pid" "$NODE" "$SERVER" >/dev/null; do
+        [ "$attempts" -lt 75 ] || return 1
+        attempts=$((attempts + 1))
+        sleep .2
+    done
+    rm -f "$RUN/node.pid"
+}
+
+start() {
+    [ -f /run/root-image-ready ] || return 1
+    # S12board-web runs after S11cdl33-service and before the old bridge entries.
+    legacy disable || return 1
+    legacy stop || return 1
+    if pid_for "$RUN/node.pid" "$NODE" "$SERVER" >/dev/null &&
+        pid_for "$RUN/nginx.pid" "$NGINX" >/dev/null; then
+        return 0
+    fi
+    [ -x "$NODE" ] && [ -f "$SERVER" ] && [ -x "$LASER" ] &&
+        [ -x "$APP/lidar-workbench" ] && [ -x "$TEMP/lidar-temperature" ] &&
+        [ -r "$ASSETS/cdl5/page.mjs" ] && [ -x "$NGINX" ] || return 1
+    nginx_cmd -t || return 1
+    # S11 completes the board's initialization before its DMA owner is released.
+    /etc/init.d/cdl33-service stop || return 1
+    if [ ! -c /dev/cdl5_ctrl ]; then
+        /sbin/insmod /root/apps/bridge/service/cdl5-ctrl.ko || return 1
+    fi
+    [ -c /dev/cdl5_ctrl ] && [ -c /dev/cdl5_dma_proxy ] || return 1
+    if ! pid_for "$RUN/node.pid" "$NODE" "$SERVER" >/dev/null; then
+        nohup env LD_LIBRARY_PATH="$APP/lib:$TEMP/lib" "$NODE" "$SERVER" \
+            --host 127.0.0.1 --task-host 192.168.1.11 --native "$APP/lidar-workbench" \
+            --assets-root "$ASSETS" --temperature-source "$TEMP/lidar-temperature" \
+            --laser-source "$LASER" --laser-serial "$LASER_SERIAL" \
+            --serial /dev/ttyUSB0 --interface eth0 </dev/null >"$RUN/workbench.log" 2>&1 &
+        node_pid=$!
+        echo "$node_pid" >"$RUN/node.pid"
+        attempts=0
+        while ! grep -qx 'http://127.0.0.1:8780/' "$RUN/workbench.log" 2>/dev/null; do
+            kill -0 "$node_pid" 2>/dev/null || return 1
+            [ "$attempts" -lt 50 ] || { stop_node; return 1; }
+            attempts=$((attempts + 1))
+            sleep .2
+        done
+    fi
+    if ! pid_for "$RUN/nginx.pid" "$NGINX" >/dev/null; then
+        nginx_cmd || { stop_node; return 1; }
+    fi
+}
+
+stop() {
+    if pid_for "$RUN/nginx.pid" "$NGINX" >/dev/null; then
+        nginx_cmd -s quit || return 1
+    fi
+    stop_node
+}
+
+case "$1" in
+    start)
+        mkdir -p "$RUN" || exit 1
+        start >>"$RUN/start.log" 2>&1
+        ;;
+    stop) stop;;
+    status)
+        echo "Workbench pid=$(pid_for "$RUN/node.pid" "$NODE" "$SERVER")"
+        echo "nginx pid=$(pid_for "$RUN/nginx.pid" "$NGINX")"
+        pid_for "$RUN/node.pid" "$NODE" "$SERVER" >/dev/null &&
+            pid_for "$RUN/nginx.pid" "$NGINX" >/dev/null
+        ;;
+    *) echo "Usage: $0 {start|stop|status}" >&2; exit 2;;
+esac

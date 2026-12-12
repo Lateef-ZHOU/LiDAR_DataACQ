@@ -1,6 +1,8 @@
-# 当前进度（2026-12-08）
+# 当前进度（2026-12-12）
 
 ## 已完成
+
+- 四个板端设备官邸和三个任务官邸已提供 HTTP 页面。UICore 提供共享界面样式，ChartCore 提供 Web 绘图，FamilyCore 提供共用任务表单。HTTP 入口可从相邻官邸源码打包，通过本地替身和实采谱离线回放验证。 [装配约定](../../modules/README.md#官邸的-qml-与-http-入口) · [维护验证](../maintenance/validation.md)
 
 - Windows x64 3.3.2 UDP-only 已正式发布，注释标签 `v3.3.2` 指向构建提交 `9d687a6`。ChartCore `d3d20ad` 将径向风热图两轴桶宽下限改为 4 个逻辑像素。远端固定依赖构建、装配和解压包 8 秒启动均通过，三份附件已核对远端 SHA256。 [Windows Release](https://github.com/Lateef-ZHOU/LiDAR_DataACQ/releases/tag/v3.3.2) · [维护验证](../maintenance/validation.md)
 

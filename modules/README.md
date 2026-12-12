@@ -1,5 +1,15 @@
 # 模块与官邸
 
+## 官邸的 QML 与 HTTP 入口
+
+设备和任务官邸各自维护 QML 模块和 `http/index.html`。HTTP 页面使用的型号控件、浏览器脚本和样式随官邸存放。设备的 `http/page.mjs` 登记本页资源和 WebSocket，把操作交给主程序注入的现有设备入口。
+
+- **UICore** 提供 HTTP 主题、设备侧栏、折叠区、按钮和工作台布局。页面使用 HTML 原生表单与 `details`。
+- **ChartCore** 提供基于 Three.js 和 ECharts 的谱面、热图、剖面、风羽和趋势图。官邸提供数据与坐标量程，ChartCore 管绘制和交互。
+- **FamilyCore** 的 `http/` 提供共用任务表单、设备选择和浏览器本地草稿。单轴、环形和蛇形官邸分别提供页面入口及波束字段数量，主程序提供可绑定的设备。
+
+QML 主程序通过原 Qt 模块装配。板端 HTTP 使用 `cmake -S board` 将选中的官邸和公共库装入同一个安装目录，Node 入口负责挂接路由、设备和任务。 [板端构建与验证](../board/workbench/README.md)
+
 2026-11-14 本地更名：TaskCore → FamilyCore，DeviceCoro.h 下移 DeviceCore。当前使用相邻源码覆盖，新的主目标为 `Lidar::FamilyCore`，覆盖变量为 `FETCHCONTENT_SOURCE_DIR_LIDAR_FAMILYCORE`。远端仓库尚未改名或推送，Git URL 与旧固定提交暂保留；以下历史发布记录不代表本轮远端已更新。
 
 2026-11-12 依赖发布：DeviceCore 固定为 `2686df4ad1da92fcc4b4bde582cbeffc46a30040`，TaskCore 固定为 `6433d81c793cee227adce7ca2e355197e4965202`，这几轮整理已推送 GitHub。主程序所需的 Algorithm 和十个设备、任务仓库配套提交也已推送；下表全部使用远端地址及完整提交号。原 `build/` 已清除自有依赖的相邻源码覆盖，18 项远端检出均与声明一致；构建与验证证据见维护操作。此前手动运动切换与收包线程耗时两项待办保持，不发新 Release。

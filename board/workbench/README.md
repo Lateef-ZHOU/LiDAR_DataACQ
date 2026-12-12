@@ -1,0 +1,66 @@
+# 板端 Web 总控
+
+总控默认端口为 `8780`。CDL5、业贤温控、铭辰转台和镭晟激光分别使用 `8769`、`8770`、`8771` 和 `8772`，从总控在浏览器新标签页打开。总控右侧常驻单轴采集、环形四轴和蛇形四轴三个任务。转台、采集卡及波束参数保存在当前浏览器，任务页「预览波束」及总控或任务页的「开始」会随请求提交当前选择与参数。板端保留任务运行状态。「结束」停止运行，任务页可继续使用。
+
+业务进程复用铭辰 `McztDevice` 和原始 `FixedTask`、`CycleTask`、`SnakeTask`。采集卡用既有 `Cdl5DmaHandle` 接入 `DAQFamily`，独占一份 DMA 资源。单卡采集和任务经同一套设备锁与取消链。完整 V5 帧及实测姿态、会话、同步位进入现有 CDSP 和 Worker/WASM 处理流程。本版任务从浏览器启动时关闭保存。
+
+转台页显示机械角和世界角。连接转台后，可手动前往转台角或世界角，以设定速度水平循环，分别执行水平和俯仰扇扫，或立即停止。方位扇扫保留起点和终点顺序。安装标定一次提交方位、高度和横滚，应用到当前业务进程共享的坐标换算。任务持有转台时，请从任务页操作。
+
+激光通过独立的 `lidar-laser` 进程直接打开板端串口，复用镭晟的 `LaserDeviceT` 和 `LaserHandle`。连接后读取种子模块标识、支持的脉宽和实时状态。控制由按钮显式下发，页面显示设备回报值。断开沿用原官邸的关光收尾。
+
+## 构建板端业务进程
+
+从主程序根目录使用 ARM64 板端工具链，Qt Core 和 libpcap 的运行库由板端运行环境提供。HandleCore、DeviceCore、Algorithm 沿用主程序固定提交。FamilyCore 使用 `29c1323`，铭辰使用 `c2ed456`，单轴、环形和蛇形任务分别用 `febd93a`、`287b970`、`0aeffa5`。CDL5 使用带 `Cdl5DmaHandle` 的 `c7e38f9`，ChartCore 仅借用 `DataArrays.h`。两个 UAPI 目录分别使用配套内核源码中的 DMA Proxy 和 `cdl5-ctrl.h`。
+
+```sh
+cmake -S board/workbench -B build/board-workbench \
+  -DCMAKE_TOOLCHAIN_FILE=/path/to/board-toolchain.cmake \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DLIDAR_FAMILYCORE_SOURCE=/path/to/FamilyCore \
+  -DLIDAR_MCZT_SOURCE=/path/to/McztDevice \
+  -DLIDAR_CDL5_SOURCE=/path/to/cdl5Device \
+  -DLIDAR_FIXEDTASK_SOURCE=/path/to/FixedTask \
+  -DLIDAR_CYCLETASK_SOURCE=/path/to/CycleTask \
+  -DLIDAR_SNAKETASK_SOURCE=/path/to/SnakeTask \
+  -DLIDAR_CHARTCORE_SOURCE=/path/to/ChartCore \
+  -DLIDAR_RAPIDJSON_SOURCE=/path/to/rapidjson \
+  -DLIDAR_DMA_PROXY_SOURCE=/path/to/DmaProxy \
+  -DLIDAR_CDL5_CTRL_SOURCE=/path/to/cdl5-ctrl
+cmake --build build/board-workbench
+```
+
+激光进程使用同一套板端 Qt Core、libserialport 和 ARM64 工具链。
+
+```sh
+cmake -S board/laser -B build/board-laser \
+  -DCMAKE_TOOLCHAIN_FILE=/path/to/board-toolchain.cmake -DCMAKE_BUILD_TYPE=Release
+cmake --build build/board-laser
+```
+
+## 启动
+
+从主程序根目录打包 HTTP 入口。默认从主程序的相邻工作目录取 UICore、ChartCore、FamilyCore 和各官邸的 `http/`。源码目录不相邻时，配置 `-DLIDAR_HTTP_MODULES_DIR=/path/to/checkouts`。
+
+```sh
+cmake -S board -B build/board-web
+cmake --install build/board-web --prefix /path/to/package/app
+npm --prefix /path/to/package/app/board/workbench ci --omit=dev
+```
+
+启动入口从同一安装目录的 `http/` 加载官邸页面和共享资源。`--assets-root` 可指定另一处已装配的 `http/`。安装包带 ChartCore 的 ECharts、Three.js 和相应许可，浏览器通过设备页同源获取。设备业务程序及其运行库按原 ARM64 构建和安装，温控串口路径沿用现场配置。
+
+```sh
+cd /path/to/package/app/board/workbench
+node serve.mjs \
+  --native /path/to/lidar-workbench \
+  --temperature-source /root/apps/lidar-temperature/lidar-temperature \
+  --serial /dev/serial/by-path/现场温控路径 --interface eth0 \
+  --laser-source /path/to/lidar-laser --laser-serial /dev/serial/by-path/现场激光路径 \
+  --host 192.168.1.11
+```
+
+默认 `--dma` 为 `/dev/cdl5_dma_proxy`，配套控制设备为 `/dev/cdl5_ctrl`。`--port` 指定总控端口，`--telemetry-port`、`--gimbal-port`、`--spectrum-port` 和 `--laser-port` 分别指定温控、转台、CDL5 和激光端口。三个任务页和总控使用同一地址和端口，页面路径分别为 `/task/fixed`、`/task/cycle`、`/task/snake`。实际运行时保留 Node 所用私有运行库路径。
+
+## 离线验证
+
+`node board/workbench/tests/lifecycle.mjs INSTALLED_PREFIX V5_FIXTURE` 从 CMake 安装目录启动 Web，用替身业务进程与一帧 V5 实采谱验证总控连接、常驻任务页、设备绑定、预览、启停、刷新后续跑及谱流。验收用的实采帧由第二个参数提供。
