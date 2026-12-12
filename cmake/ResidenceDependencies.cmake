@@ -2,16 +2,18 @@ include_guard(GLOBAL)
 include(FetchContent)
 FetchContent_Declare(lidar_cdl5device
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/cdl5Device.git
-    GIT_TAG c7e38f95d9801c58acf41659e89aded312d0f2be
+    GIT_TAG 0440843babe92f62af1b731452d57b056fe38b36
     SOURCE_SUBDIR "${LIDAR_RESIDENCE_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/cdl5Device")
 FetchContent_Declare(lidar_tcm232device
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/TCM232Device.git
-    GIT_TAG cff50047105672e2a0d77185a256ae54cb33d5e4
+    GIT_TAG 995c3f9c72787f72e9fc6db90dd94830ed72442d
+    SOURCE_SUBDIR "${LIDAR_HTTP_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/TCM232Device")
 FetchContent_Declare(lidar_rayshiningdevice
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/RayshiningDevice.git
-    GIT_TAG 5a142fa618c4a01fa694a24a840c1ac003d1e7bd
+    GIT_TAG cbb264d3440b6c7b559f39369b1e4e5cc661be51
+    SOURCE_SUBDIR "${LIDAR_HTTP_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/RayshiningDevice")
 FetchContent_Declare(lidar_sqafdevice
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/SqafDevice.git
@@ -20,7 +22,7 @@ FetchContent_Declare(lidar_sqafdevice
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/SqafDevice")
 FetchContent_Declare(lidar_mcztdevice
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/McztDevice.git
-    GIT_TAG 3ad2ac512128349b7fa0d358a9eb9df6267356a0
+    GIT_TAG e4240424b0d5d2c41cea4f6679fec167f9819d1e
     SOURCE_SUBDIR "${LIDAR_RESIDENCE_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/McztDevice")
 FetchContent_Declare(lidar_simgimbaldevice
@@ -45,16 +47,16 @@ FetchContent_Declare(lidar_simcarddevice
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/SimCardDevice")
 FetchContent_Declare(lidar_fixedtask
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/FixedTask.git
-    GIT_TAG 4fd7a780bffe7e19714c28787d7a98c3f79cdc4f
+    GIT_TAG c8b49e75e4283e4e0c405ea8aca2bd70ba584b72
     SOURCE_SUBDIR "${LIDAR_RESIDENCE_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/FixedTask")
 FetchContent_Declare(lidar_cycletask
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/CycleTask.git
-    GIT_TAG 072f67e589fb6b51ef26ac72808c4861899695ca
+    GIT_TAG 9655159b60cccf41d18fad7f492c106a309ba656
     SOURCE_SUBDIR "${LIDAR_RESIDENCE_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/CycleTask")
 FetchContent_Declare(lidar_snaketask
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/SnakeTask.git
-    GIT_TAG 6b225189412cce543b7c53f487782f88d0ba33f9
+    GIT_TAG 794a90d4097e310c8b3242dfa686eef8bd50f108
     SOURCE_SUBDIR "${LIDAR_RESIDENCE_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/SnakeTask")

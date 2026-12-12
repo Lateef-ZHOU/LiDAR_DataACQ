@@ -39,7 +39,7 @@ cmake --build build/board-laser
 
 ## 启动
 
-从主程序根目录打包 HTTP 入口。默认从主程序的相邻工作目录取 UICore、ChartCore、FamilyCore 和各官邸的 `http/`。源码目录不相邻时，配置 `-DLIDAR_HTTP_MODULES_DIR=/path/to/checkouts`。
+从主程序根目录打包 HTTP 入口。默认按主程序固定的 Git 提交获取 UICore、ChartCore、FamilyCore 和各官邸的 `http/`。联调本地源码时，配置 `-DLIDAR_HTTP_MODULES_DIR=/path/to/checkouts`。
 
 ```sh
 cmake -S board -B build/board-web
