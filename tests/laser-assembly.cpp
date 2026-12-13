@@ -6,6 +6,9 @@
 #include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <tuple>
+#include <type_traits>
+#include <utility>
 #include <QFont>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -21,6 +24,11 @@
 #include <Wind2DItem.h>
 #include <WindBarbItem.h>
 
+constexpr auto cdl5Channels = std::tuple_size_v<Cdl5Channels::element_type>;
+constexpr bool fourNativeChannels = cdl5Channels == 4;
+static_assert(cdl5Channels == 3 || fourNativeChannels);
+constexpr std::array gateWidths{6, 15, 30, 60};
+
 Cdl5Channels sampleChannels(double x)
 {
     const auto channel = [x]<class Frame>(int channelIndex) {
@@ -35,10 +43,17 @@ Cdl5Channels sampleChannels(double x)
             }
         std::shared_ptr<const Frame> shared = std::move(spectrum);
         auto radial = RadialWindCalculation::Calc(*shared);
-        return Cdl5Channel<Range>{{"probe", shared, std::move(radial.ws), std::move(radial.cnr)}, shared};
+        Cdl5Channel<Range> data;
+        data.name = "probe";
+        data.spectrum = std::move(shared);
+        data.radialWind = std::move(radial.ws);
+        data.cnr = std::move(radial.cnr);
+        return data;
     };
-    return std::make_shared<Cdl5Channels::element_type>(channel.operator()<Cdl5SixFrame>(0),
-        channel.operator()<Cdl5ThirtyFrame>(1), channel.operator()<Cdl5MixedFrame>(2));
+    return [&]<std::size_t... Slots>(std::index_sequence<Slots...>) {
+        return std::make_shared<Cdl5Channels::element_type>(channel.template operator()<
+            typename std::remove_cv_t<std::tuple_element_t<Slots, Cdl5Channels::element_type>>::Spectrum>(Slots)...);
+    }(std::make_index_sequence<cdl5Channels>{});
 }
 
 // 探针按当前源码的信号签名选择图页组，适用于发布固定版和本地热图版。
@@ -96,16 +111,16 @@ int main(int argc, char **argv)
     if constexpr (hasTimedChannels<Cdl5Device>)
         plotTitles.append(QStringLiteral("径向风热度图"));
     plotTitles.append(QStringLiteral("风廓线"));
-    const auto chartPageCount = 3 * plotTitles.size();
-    std::array<QuickChartItem *, 3> heatmaps{};
+    const int channelCount = static_cast<int>(cdl5Channels);
+    const auto chartPageCount = channelCount * plotTitles.size();
+    std::array<QuickChartItem *, cdl5Channels> heatmaps{};
     {
-        const int labels[] = {6, 15, 30};
         QQmlListReference plots(devices.at(1), "mainPages");
         if (plots.count() != chartPageCount) return 10;
-        for (int channel = 0; channel < 3; ++channel) {
-            const int step = labels[channel];
-            const bool mixed = step == 15;
-            const QString prefix = QStringLiteral("%1m·").arg(labels[channel]);
+        for (int channel = 0; channel < channelCount; ++channel) {
+            const int step = gateWidths[channel];
+            const bool mixed = !fourNativeChannels && channel == 1;
+            const QString prefix = QStringLiteral("%1m·").arg(step);
             const auto firstPage = channel * plotTitles.size();
             for (qsizetype plot = 0; plot < plotTitles.size(); ++plot)
                 if (plots.at(firstPage + plot)->property("title").toString() != prefix + plotTitles[plot]) return 10;
@@ -125,7 +140,8 @@ int main(int argc, char **argv)
                 // 混合图的视口直接使用斜距，均匀图沿用门格。查拼接缝两边。
                 const int firstGate = Cdl5MirrorM / step;
                 for (int gate : {firstGate, 238, 239, mixed ? 240 : 239, mixed ? 419 : 239}) {
-                    const auto distance = (mixed ? Cdl5MixedFrame::rowAxis.at(gate) : gate * step) - Cdl5MirrorM;
+                    const double distance = (mixed && gate >= Cdl5::Rows
+                        ? Cdl5::Rows * 15 + (gate - Cdl5::Rows) * 60 : gate * step) - Cdl5MirrorM;
                     plot->applyHover(mixed ? distance + 0.5 : gate - firstGate + 0.5);
                     if (!plot->hover() || !plot->hover()->text.contains(QStringLiteral("%1 m").arg(distance, 0, 'f', 0))
                         || !plot->hover()->text.contains("0.000")) return 17;
@@ -147,7 +163,7 @@ int main(int argc, char **argv)
     }
     const auto request = std::dynamic_pointer_cast<Cdl5Collector>(cdl5->paramsFor(1));
     if (!dynamic_cast<DAQFamily *>(cdl5) || !request || request->makeSelf()->settled()) return 12;
-    for (int channel = 0; channel < 3; ++channel) {
+    for (int channel = 0; channel < channelCount; ++channel) {
         auto *radial = cdlPage->findChild<QObject *>(QString("radialADC%1").arg(channel));
         auto *barbs = cdlPage->findChild<WindBarbChart *>(QString("barbsADC%1").arg(channel));
         if (!radial || !barbs || !qobject_cast<Wind2DItem *>(radial->property("windPlot").value<QObject *>())
@@ -158,7 +174,7 @@ int main(int argc, char **argv)
     publishSample(*cdl5, sampleFrames, sampleEnd - std::chrono::seconds(1), sampleEnd);
     if constexpr (hasTimedChannels<Cdl5Device>) {
         const double end = std::chrono::duration<double>(sampleEnd.time_since_epoch()).count();
-        constexpr std::array gateEnds{960.0, 13920.0, 6720.0};
+        constexpr std::array gateEnds{960.0, fourNativeChannels ? 3120.0 : 13920.0, 6720.0, 13920.0};
         for (std::size_t i = 0; i < heatmaps.size(); ++i) {
             const auto &heatmap = *heatmaps[i];
             if (heatmap.xAxis().lo != end - 1.0 || heatmap.xAxis().hi != end
@@ -166,20 +182,31 @@ int main(int argc, char **argv)
                 return 21;
         }
     }
-    const auto &mixed = std::get<2>(*sampleFrames);
-    auto *mixedPage = cdlPage->findChild<QObject *>(QStringLiteral("radialADC2"));
-    for (const auto *role : {"windPlot", "cnrPlot"}) {
-        auto *plot = qobject_cast<Wind2DItem *>(mixedPage->property(role).value<QObject *>());
-        const bool wind = QByteArray(role) == "windPlot";
-        for (const int gate : {239, 240, 419}) {
-            const auto distance = Cdl5MixedFrame::rowAxis.at(gate) - Cdl5MirrorM;
-            const double value = wind ? (*mixed.radialWind)[gate] : (*mixed.cnr)[gate];
-            plot->applyHover(distance);
-            if (!plot->hover() || !plot->hover()->text.contains(QStringLiteral("%1 m").arg(distance, 0, 'f', 0))
-                || !plot->hover()->text.endsWith(QString::number(value, 'f', 3))) return 19;
+    const auto hoverMatches = [&]<std::size_t Slot>() {
+        const auto &channel = std::get<Slot>(*sampleFrames);
+        using Spectrum = typename std::remove_cvref_t<decltype(channel)>::Spectrum;
+        QObject *const view = cdlPage->findChild<QObject *>(QString("radialADC%1").arg(static_cast<int>(Slot)));
+        constexpr bool mixed = !fourNativeChannels && Slot == 2;
+        const int firstGate = static_cast<int>(Cdl5MirrorM / Spectrum::rowAxis.at(1));
+        const int lastGate = static_cast<int>(Spectrum::rowAxis.count) - 1;
+        for (const auto *role : {"windPlot", "cnrPlot"}) {
+            auto *plot = qobject_cast<Wind2DItem *>(view->property(role).value<QObject *>());
+            const bool wind = QByteArray(role) == "windPlot";
+            for (int gate : {firstGate, Cdl5::Rows - 1, mixed ? Cdl5::Rows : lastGate, lastGate}) {
+                const auto distance = Spectrum::rowAxis.at(gate) - Cdl5MirrorM;
+                const double value = wind ? (*channel.radialWind)[gate] : (*channel.cnr)[gate];
+                plot->applyHover(mixed ? distance + 0.5 : gate - firstGate + 0.5);
+                if (!plot->hover() || !plot->hover()->text.contains(QStringLiteral("%1 m").arg(distance, 0, 'f', 0))
+                    || !plot->hover()->text.endsWith(QString::number(value, 'f', 3))) return false;
+            }
+            plot->clearHover();
         }
-        plot->clearHover();
-    }
+        return true;
+    };
+    const bool allHover = [&]<std::size_t... Slots>(std::index_sequence<Slots...>) {
+        return (hoverMatches.template operator()<Slots>() && ...);
+    }(std::make_index_sequence<cdl5Channels>{});
+    if (!allHover) return 19;
     Cdl5Profiles profiles;
     std::apply([](auto &...column) {
         ((column.profile = [] {
@@ -233,9 +260,10 @@ int main(int argc, char **argv)
         }
         for (const auto *state : backends)
             if (state->property("isOpen").toBool()) { app.exit(8); return; }
-        std::cout << "4 devices, 3 tasks, " << chartPageCount << " flat chart pages, mixed 15 m channel";
+        std::cout << "4 devices, 3 tasks, " << chartPageCount << " flat chart pages, "
+                  << (fourNativeChannels ? "four native channels" : "mixed 15 m channel");
         if constexpr (hasTimedChannels<Cdl5Device>)
-            std::cout << ", 3 radial wind heatmaps with shared time bounds";
+            std::cout << ", " << channelCount << " radial wind heatmaps with shared time bounds";
         std::cout << " and 8 second smoke passed\n";
         app.quit();
     });
