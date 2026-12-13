@@ -113,6 +113,10 @@ try {
     const settings = { azimuths: [25, 100, 190, 280], elevation: 37, accumSec: 1, settleSec: 2, panSpeed: 10, tiltSpeed: 10 };
     controller.send({ type: "startTask", id: cycle.id, binding, settings });
     assert.match((await controller.find(({ type }) => type === "error")).message, /连接转台和采集卡/);
+    const capture = peer(spectrum, "/control");
+    await capture.find(({ type }) => type === "state");
+    capture.send({ type: "start" });
+    assert.equal((await capture.find(({ type }) => type === "error")).message, "请在总控连接采集卡");
     const laser = peer(laserPort, "/laser");
     const off = await laser.find(({ type }) => type === "snapshot");
     assert.equal(off.state.phase, "offline");
@@ -184,6 +188,12 @@ try {
     await taskPage.find(({ task }) => task?.running);
     await gimbal.find(({ type, control }) => type === "controlState" && control.holder === "环形四轴");
     assert.equal((await sendGimbal(gimbal, "stop")).ok, false);
+    capture.send({ type: "start" });
+    assert.match((await capture.find(({ type }) => type === "error")).message, /环形四轴占用/);
+    capture.send({ type: "stop" });
+    assert.match((await capture.find(({ type }) => type === "error")).message, /请在任务页结束任务/);
+    taskPage.send({ type: "start", binding, settings });
+    assert.equal((await taskPage.find(({ type }) => type === "error")).message, "任务正在运行");
     const decoded = format.decodeSpectrum(await frames.find((message) => message instanceof ArrayBuffer));
     assert.deepEqual(decoded.header.pose, { azimuthDeg: settings.azimuths[0], elevationDeg: settings.elevation });
     assert.deepEqual(new Uint8Array(decoded.payload), expected);
@@ -202,6 +212,11 @@ try {
     const stopped = await snapshot(controller, ({ tasks }) => tasks.length === 3 &&
         tasks.some(({ id, running, blocked }) => id === cycle.id && !running && blocked === ""));
     assert.deepEqual(stopped.tasks.map(({ id, port }) => [id, port]), first.tasks.map(({ id, port }) => [id, port]));
+    capture.send({ type: "start" });
+    await capture.find(({ type, phase }) => type === "state" && phase === "capturing");
+    capture.send({ type: "stop" });
+    await capture.find(({ type, phase }) => type === "state" && phase === "idle");
+    capture.close();
     const unbound = peer(fixed.port, `${fixed.path}/updates`);
     assert(!Object.hasOwn((await unbound.find(({ task }) => task?.ready)).task, "binding"));
     unbound.close();

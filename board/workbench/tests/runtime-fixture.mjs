@@ -76,6 +76,14 @@ input.on("line", (line) => {
         send({ type: "gimbalResult", requestId, ok: !message, message, action, values });
         break;
     }
+    case "capture":
+        send({ type: "device", device: "cdl5", phase: "online", holder: "设备控制" });
+        send({ type: "captureState", phase: "capturing" });
+        break;
+    case "stopCapture":
+        send({ type: "device", device: "cdl5", phase: "online", holder: null });
+        send({ type: "captureState", phase: "idle" });
+        break;
     case "createTask":
         tasks.set(id, { kind, frames: 0 });
         send({ type: "taskCreated", id });

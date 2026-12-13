@@ -64,7 +64,17 @@ export async function workbench({ host, ports, assetsRoot = installedAssets, cre
         if (closing || devices.get("laser").phase !== "online") throw new Error("请在总控连接激光");
         laser.send(command);
     });
-    const spectrum = spectrumPage(spectrumTransport, (command) => runtime.send(command));
+    const spectrum = spectrumPage(spectrumTransport, (command) => {
+        if (closing || !runtime) throw new Error("板端业务进程不可用");
+        const { phase, holder } = devices.get("cdl5");
+        if (command.type === "capture") {
+            if (phase !== "online") throw new Error("请在总控连接采集卡");
+            if (holder) throw new Error(`采集卡已被${holder}占用`);
+        } else if (Object.values(taskNames).includes(holder)) {
+            throw new Error(`采集卡正在执行${holder}，请在任务页结束任务`);
+        }
+        runtime.send(command);
+    });
     const taskForm = readFileSync(asset("task-ui/form.html"), "utf8");
     const taskPages = Object.fromEntries([...tasks.values()].map(({ state: { id, path } }) => {
         const entry = readFileSync(asset(`${id}/index.html`), "utf8");
@@ -142,6 +152,7 @@ export async function workbench({ host, ports, assetsRoot = installedAssets, cre
             runtime.send({ type: "previewTask", id, settings: taskSettings(kind, settings) });
             return;
         }
+        if (state.running) throw new Error("任务正在运行");
         if (!selected.gimbal || !selected.cards.length) throw new Error("请在任务页选择转台和采集卡");
         const issue = deviceIssue();
         if (issue) throw new Error(issue);
