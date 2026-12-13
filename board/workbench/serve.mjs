@@ -152,7 +152,6 @@ export async function workbench({ host, ports, assetsRoot = installedAssets, cre
             runtime.send({ type: "previewTask", id, settings: taskSettings(kind, settings) });
             return;
         }
-        if (state.running) throw new Error("任务正在运行");
         if (!selected.gimbal || !selected.cards.length) throw new Error("请在任务页选择转台和采集卡");
         const issue = deviceIssue();
         if (issue) throw new Error(issue);
