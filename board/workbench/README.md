@@ -8,7 +8,7 @@
 
 一次任务启动对应一个连续会话。环形四轴每束都带同步位，蛇形四轴在往返端点带同步位，换向时共用端点束。每个浏览器独立缓存最近四束。即使中途打开页面，也从实际收到的第一束开始累计，具备连续四束和有效的实测姿态后，按同步位决定是否反演。风廓线时刻取最新一束的帧时刻。
 
-构建逐束同步版时，给下方 LIDAR_CYCLETASK_SOURCE 和 LIDAR_SNAKETASK_SOURCE 分别指定本地 44a80ef 和 fd81401 的检出目录。旧板端程序需要重新构建才能发送新版同步位。
+逐束同步由板端 `lidar-workbench` 负责。升级时要重新构建并替换这个业务程序。环形与蛇形的源码目录分别使用主程序固定的 CycleTask `9c6fff4` 和 SnakeTask `e9c338a`。
 
 转台页显示机械角和世界角。连接转台后，可手动前往转台角或世界角，以设定速度水平循环，分别执行水平和俯仰扇扫，或立即停止。方位扇扫保留起点和终点顺序。安装标定一次提交方位、高度和横滚，应用到当前业务进程共享的坐标换算。任务持有转台时，请从任务页操作。
 
@@ -16,7 +16,7 @@
 
 ## 构建板端业务进程
 
-从主程序根目录使用 ARM64 板端工具链，Qt Core 和 libpcap 的运行库由板端运行环境提供。HandleCore、DeviceCore、Algorithm 沿用主程序固定提交。FamilyCore 使用 `29c1323`，铭辰使用 `c2ed456`，单轴任务使用 `febd93a`。CDL5 使用带 `Cdl5DmaHandle` 的 `c7e38f9`，ChartCore 仅借用 `DataArrays.h`。两个 UAPI 目录分别使用配套内核源码中的 DMA Proxy 和 `cdl5-ctrl.h`。
+从主程序根目录使用 ARM64 板端工具链，Qt Core 和 libpcap 的运行库由板端运行环境提供。HandleCore、DeviceCore、Algorithm 沿用主程序固定提交。下面的 FamilyCore、铭辰、CDL5、三个任务和 ChartCore 源码目录可直接使用 `cmake -S board -B build/board-http` 拉取的 `build/board-http/_deps/lidar_模块名-src`。两个 UAPI 目录分别使用配套内核源码中的 DMA Proxy 和 `cdl5-ctrl.h`。
 
 ```sh
 cmake -S board/workbench -B build/board-workbench \

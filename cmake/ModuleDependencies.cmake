@@ -12,7 +12,7 @@ FetchContent_Declare(lidar_devicecore
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules/DeviceCore")
 FetchContent_Declare(lidar_familycore
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/TaskCore.git
-    GIT_TAG d2b698d25b7da6612a32283e5702994ba6786ed8
+    GIT_TAG e1cbf0586ca7d66c0cf84ae71865157199aafdbd
     SOURCE_SUBDIR "${LIDAR_HTTP_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules/FamilyCore")
 FetchContent_Declare(lidar_uicore
@@ -22,6 +22,6 @@ FetchContent_Declare(lidar_uicore
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules/UICore")
 FetchContent_Declare(lidar_chartcore
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/ChartCore.git
-    GIT_TAG 45ab541fc822bf17331e0fe4a69dff6cc8e3c7a2
+    GIT_TAG bb67344ec32016c3d606f8aab79c1cf884b30d21
     SOURCE_SUBDIR "${LIDAR_HTTP_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules/ChartCore")
