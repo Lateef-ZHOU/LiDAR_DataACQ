@@ -2150,7 +2150,7 @@ void acquisitionTaskContext()
 }
 
 // 经过真实虚拟云台、TaskBase、双卡等待器和 onConsume；每束由测试决定何时交付。
-// 使用真实驻留时间，保证 sessionDir 的秒级时间戳能观察到端点切换。
+// 真实驻留跨越多个整秒，以便检测中途意外换会话。
 template<class Task>
 void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syncs)
 {
@@ -2216,8 +2216,7 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
     require(latest.startedAt.has_value(), "running task lacks a start time");
     require(latest.sinceText().toStdString() == std::format("{:%F %T}", localSecond(*latest.startedAt)),
             "displayed task start time differs");
-    std::string session = std::format("{:%Y%m%d_%H%M%S}", localSecond(*latest.startedAt));
-    std::string nextSessionMin, nextSessionMax;
+    const std::string session = std::format("{:%Y%m%d_%H%M%S}", localSecond(*latest.startedAt));
     for (std::size_t i = 0; i < expected.size(); ++i)
     {
         const int count = static_cast<int>(i) + 1;
@@ -2234,23 +2233,13 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
                 && QDir(*frameA->runtime.saveRoot).absolutePath() == originalFolder, "A lost launch snapshot context");
         require(std::ranges::max(PanTiltModel::axisDistances(gimbal.gimbalOf(*frameA->runtime.pose),
                                       PanTiltModel(expected[i], 0))) < 0.1, "wrong beam pose in consumed frame");
-        const auto &sessionA = frameA->runtime.sessionDir;
-        require(sessionA.starts_with("A_"), "A session did not retain its device tag");
-        const auto currentSession = sessionA.substr(2);
-        if (i != 0 && syncs[i - 1])
-        {
-            require(currentSession != session && currentSession >= nextSessionMin && currentSession <= nextSessionMax,
-                    "session did not change at completed endpoint");
-            session = currentSession;
-        }
-        else require(currentSession == session, "session changed before endpoint group completed");
-        nextSessionMin = std::format("{:%Y%m%d_%H%M%S}", localSecond(std::chrono::system_clock::now()));
+        require(frameA->runtime.sessionDir == "A_" + session,
+                "task changed session between beams");
         sb->allowData.release(); acquire(sb->afterData);
         require(spinUntil([&] {
             return ab->snapshot().size() == i + 1
                 && (std::is_same_v<Task, FixedTask> ? acquired.size() == i + 2 : moved.size() == i + 2);
         }), "task did not advance after whole group completed");
-        nextSessionMax = std::format("{:%Y%m%d_%H%M%S}", localSecond(std::chrono::system_clock::now()));
         const auto frameB = ab->snapshot().back();
         require(frameB->runtime.sync == syncs[i] && frameB->runtime.sessionDir == "B_" + session,
                 "cards disagree about sync or session");
@@ -2266,7 +2255,7 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
     const auto completed = expected.size();
     require(aa->snapshot().size() == completed && ab->snapshot().size() == completed, "stop consumed unfinished beam");
 
-    // 同一对象重启必须重新从 0 开始，初始 0 不同步；A 已完成但 GUI 未收报时取消/失败仍需消费。
+    // 重启从第 0 束开始，采用新会话和本任务的同步策略；已完成的 A 仍需消费。
     moved.clear(); acquired.clear(); delivered.clear();
     worldAzimuths[0] = 30.0;
     worldElevation = 0.0;
@@ -2287,8 +2276,9 @@ void taskSequence(const std::vector<int> &expected, const std::vector<bool> &syn
     require(aa->snapshot().back()->accumSec == 11 && aa->snapshot().back()->runtime.saveRoot
             && QDir(*aa->snapshot().back()->runtime.saveRoot).absolutePath() == folder.toLocalFile(),
             "restart did not adopt the new accumulation and folder snapshot");
-    require(!aa->snapshot().back()->runtime.sync && ab->snapshot().size() == completed,
-            "restart initial beam synced or unfinished B was consumed");
+    const auto &restarted = aa->snapshot().back()->runtime;
+    require(restarted.sync == syncs.front() && restarted.sessionDir != "A_" + session
+            && ab->snapshot().size() == completed, "unexpected restart context or unfinished B was consumed");
     require(a.holder() == std::nullopt && b.holder() == std::nullopt && gimbal.holder() == std::nullopt, "failure left device locks held");
     qInfo("PASS: task type %s, %zu beams, sync/session boundaries, lock rejection, cancel and restart",
           task.metaObject()->className(), completed);
@@ -2612,7 +2602,7 @@ int main(int argc, char **argv)
     {
         taskSequence<FixedTask>( {0, 0, 0, 0}, {false, false, false, false});
         taskSequence<CycleTask>( {0, 1, 2, 3, 0, 1, 2, 3, 0},
-                     {false, false, false, true, false, false, false, true, false});
+                     {true, true, true, true, true, true, true, true, true});
         taskSequence<SnakeTask>( {0, 1, 2, 3, 2, 1, 0, 1, 2, 3, 2, 1, 0, 1},
                      {false, false, false, true, false, false, true, false, false, true, false, false, true, false});
         return 0;

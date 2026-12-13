@@ -26,10 +26,12 @@ for (let slot = 0; slot < channels; ++slot) {
 function frame(index, overrides = {}) {
     return Buffer.from(format.encodeSpectrum({
         sessionId, frameSeq: BigInt(index), frameTimeMs: BigInt(start + index * 1000), accumSec: 1,
-        pose: { azimuthDeg: 90 * index, elevationDeg: 30 }, sync: index === 3, ...overrides,
+        pose: { azimuthDeg: 90 * (index % 4), elevationDeg: 30 }, sync: true, ...overrides,
     }, new Uint8Array(spectrum.buffer)));
 }
-const originals = Array.from({ length: 4 }, (_, i) => frame(i));
+// 从第三束接入，连续四束横跨两圈。
+const firstSeq = 6;
+const originals = Array.from({ length: 4 }, (_, i) => frame(firstSeq + i));
 
 async function simulatedSource(frames, action) {
     const server = new WebSocketServer({ host: "127.0.0.1", port: 0, path: "/spectra" });
@@ -53,13 +55,14 @@ async function simulatedSource(frames, action) {
 await simulatedSource([originals[0], originals[2]], async (url) => {
     await assert.rejects(receiveCycle(url, format), /帧序/);
 });
-await simulatedSource([originals[0], frame(1, { sessionId: Buffer.alloc(16, 1) })], async (url) => {
+await simulatedSource([originals[0], frame(firstSeq + 1, { sessionId: Buffer.alloc(16, 1) })], async (url) => {
     await assert.rejects(receiveCycle(url, format), /同一会话/);
 });
-await simulatedSource([...originals.slice(0, 3), frame(3, { sync: false })], async (url) => {
-    await assert.rejects(receiveCycle(url, format), /第四束/);
-});
-console.log("帧序跳号、混入不同会话、第四束缺 sync 均被拒绝");
+for (let i = 0; i < originals.length; ++i) {
+    const invalid = originals.with(i, frame(firstSeq + i, { sync: false }));
+    await simulatedSource(invalid, (url) => assert.rejects(receiveCycle(url, format), /sync/));
+}
+console.log("帧序跳号、混入不同会话、任一束缺 sync 均被拒绝");
 const directory = await simulatedSource(originals, (url) => captureCycle(url, format));
 const saved = await readRecording(directory, format);
 assert.deepEqual(saved.map(({bytes}) => bytes), originals);
@@ -106,8 +109,9 @@ try {
     await page.waitForFunction(() => testFrames.length >= 4 || globalThis.testWorkerError, undefined, { timeout: 18000 });
     const reported = await page.evaluate(() => ({ frames:testFrames, profiles:testProfiles, error:globalThis.testWorkerError }));
     assert.equal(reported.error,undefined);
-    assert.deepEqual(reported.frames, [0,1,2,3].map((seq) => ({seq, hasProfile:seq===3})));
-    assert.deepEqual(reported.profiles, [{time:start+3000,values:4*240*4}]);
+    assert.deepEqual(reported.frames, originals.map((_, i) => ({ seq: firstSeq + i, hasProfile: i === 3 })));
+    const firstProfileTime = start + (firstSeq + 3) * 1000;
+    assert.deepEqual(reported.profiles, [{ time: firstProfileTime, values: channels * rows * 4 }]);
     assert.deepEqual(await page.locator("#gate-width option").allTextContents(), spacings.map((width) => width + " m"));
 
     async function column(slot) {
@@ -119,7 +123,7 @@ try {
             const {timeMs,layers} = testBarbs[id].columns[0];
             return { timeMs, layers: Array.from(layers) };
         }, id);
-        assert.equal(result.timeMs,start+3000);
+        assert.equal(result.timeMs, firstProfileTime);
         assert.equal(result.layers.length,240*4);
         assert(Math.abs(result.layers.at(-4) - spacings[slot]*239/2) < 1e-6);
         return result;
@@ -130,7 +134,55 @@ try {
     assert.equal(await page.evaluate(() => testProfiles.length),1);
     assert.deepEqual(errors,[]);
     assert.deepEqual(replay.socketErrors,[]);
-    console.log("Edge + WASM 通过，前三束不产风廓线，第四束后四路各新增一列 240 门，切换保留列与时刻");
+    console.log("四路从帧序 6 接入，收到帧序 9 才各新增一列 240 门，切换后数据和时刻一致");
+    await page.close();
+
+    // 两个页面接收同一段谱流，第二个页面在第三束才订阅。
+    async function subscriber() {
+        const client = await browser.newPage();
+        const subscribed = Promise.withResolvers();
+        await client.routeWebSocket(replay.spectrumUrl, (socket) => subscribed.resolve(socket));
+        await client.goto(replay.url);
+        await client.locator("#show-barbs").click();
+        const stream = await subscribed.promise;
+        return async (packet, seq, count) => {
+            stream.send(packet);
+            await client.waitForFunction((seq) =>
+                document.querySelector("#playback-status").textContent.endsWith("帧序 " + seq), seq, { timeout: 8000 });
+            const label = await client.locator("#barb-status").textContent();
+            if (count === 0) assert.match(label, /等待/);
+            else assert(label.startsWith(count + " 列"), label);
+        };
+    }
+    const early = await subscriber();
+    await early(frame(0), 0, 0);
+    await early(frame(1), 1, 0);
+    const late = await subscriber();
+    for (let seq = 2; seq <= 6; ++seq) {
+        const packet = frame(seq);
+        await Promise.all([early(packet, seq, Math.max(0, seq - 2)), late(packet, seq, Math.max(0, seq - 4))]);
+    }
+    console.log("同时回放七帧，首个页面得到四列，中途打开的页面得到两列");
+
+    // 跳号和任务切换会重置反演输入，已画出的列仍留在各自的时间历史中。
+    for (let seq = 8; seq <= 11; ++seq) await early(frame(seq), seq, seq === 11 ? 5 : 4);
+    const nextSession = Buffer.alloc(16, 2);
+    for (let seq = 12; seq <= 15; ++seq) {
+        await early(frame(seq, { sessionId: nextSession }), seq, seq === 15 ? 6 : 5);
+    }
+    await early(frame(16, { sessionId: nextSession, pose: null }), 16, 6);
+    for (let seq = 17; seq <= 20; ++seq) {
+        await early(frame(seq, { sessionId: nextSession }), seq, seq === 20 ? 7 : 6);
+    }
+    console.log("帧序中断、换会话和缺姿态后均等待四束有效数据");
+
+    const snake = await subscriber();
+    const order = [0, 1, 2, 3, 2, 1, 0];
+    for (const [seq, beam] of order.entries()) {
+        const sync = seq === 3 || seq === 6;
+        await snake(frame(seq, { pose: { azimuthDeg: beam * 90, elevationDeg: 30 }, sync }), seq, Math.floor(seq / 3));
+    }
+    console.log("蛇形往返七帧，在两个端点各新增一列");
 } finally {
     await browser?.close();
     await replay.close();

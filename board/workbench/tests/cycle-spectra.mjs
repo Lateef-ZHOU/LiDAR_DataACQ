@@ -18,13 +18,13 @@ export async function spectrumFormat(root) {
     return import(fromInstall(root, "http/cdl5/spectrum-frame.mjs"));
 }
 
-function checkFrame(header, first, previous, index) {
-    assert.equal(header.frameSeq, BigInt(index), "帧序应从 0 连续到 3");
-    assert.equal(header.sync, index === frameCount - 1, "只有第四束应带 sync");
+function checkFrame(header, previous, expectedSync) {
+    assert.equal(header.sync, expectedSync, "环形帧 sync 与留存规则不符");
     assert(header.pose, "缺少实测世界角");
     if (previous) {
-        assert.equal(header.sessionId, first.sessionId, "四帧必须属于同一会话");
-        assert.equal(header.accumSec, first.accumSec, "本轮累积时间发生变化");
+        assert.equal(header.sessionId, previous.sessionId, "四帧必须属于同一会话");
+        assert.equal(header.frameSeq, previous.frameSeq + 1n, "帧序必须连续");
+        assert.equal(header.accumSec, previous.accumSec, "本轮累积时间发生变化");
         assert(header.frameTimeMs > previous.frameTimeMs, "本轮帧时刻须递增");
     }
 }
@@ -53,9 +53,9 @@ export function receiveCycle(url, format, { timeoutMs = captureTimeoutMs, onRead
             if (done) return;
             try {
                 const { header } = format.decodeSpectrum(data);
-                // Arm before the task starts, and align to its first beam.
-                if (!frames.length && (header.frameSeq !== 0n || !header.pose)) return;
-                checkFrame(header, frames[0]?.header, frames.at(-1)?.header, frames.length);
+                // 允许从环形任务的任意一束开始留存，跳过订阅时尚在传输的单卡帧。
+                if (!frames.length && !header.pose) return;
+                checkFrame(header, frames.at(-1)?.header, true);
                 frames.push({ header, bytes: Buffer.from(data) });
                 if (frames.length === frameCount) finish();
             } catch (error) {
@@ -67,7 +67,9 @@ export function receiveCycle(url, format, { timeoutMs = captureTimeoutMs, onRead
 
 function manifest(frames) {
     return { format: "CDSP v1", sessionId: frames[0].header.sessionId, frames: frames.map(({ header, bytes }, index) => ({
-        file: frameName(index), frameSeq: Number(header.frameSeq), frameTimeMs: String(header.frameTimeMs),
+        file: frameName(index),
+        frameSeq: header.frameSeq <= Number.MAX_SAFE_INTEGER ? Number(header.frameSeq) : String(header.frameSeq),
+        frameTimeMs: String(header.frameTimeMs),
         accumSec: header.accumSec, pose: header.pose, sync: header.sync, bytes: bytes.length, sha256: sha256(bytes),
     })) };
 }
@@ -82,11 +84,13 @@ export async function captureCycle(url, format, options) {
 
 export async function readRecording(directory, format) {
     const stated = JSON.parse(await readFile(join(directory, "manifest.json"), "utf8"));
+    // 兼容旧留存目录的 0–3 帧，只有最后一束带同步位。
+    const legacy = stated.frames[0]?.frameSeq === 0 && stated.frames[0]?.sync === false;
     const frames = [];
     for (let index = 0; index < frameCount; ++index) {
         const bytes = await readFile(join(directory, frameName(index)));
         const { header } = format.decodeSpectrum(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length));
-        checkFrame(header, frames[0]?.header, frames.at(-1)?.header, index);
+        checkFrame(header, frames.at(-1)?.header, !legacy || index === frameCount - 1);
         frames.push({ header, bytes });
     }
     assert.deepEqual(stated, manifest(frames), "留存清单或帧 SHA256 校验失败");
@@ -138,7 +142,7 @@ async function main() {
     const [verb, root, argument] = process.argv.slice(2);
     if (root && verb === "capture") {
         const directory = await captureCycle(argument ?? defaultStream, await spectrumFormat(root), {
-            onReady: () => console.log("已订阅 /spectra，等待帧序 0–3"),
+            onReady: () => console.log("已订阅 /spectra，等待连续四束"),
         });
         console.log(directory);
     } else if (root && verb === "replay" && argument) {

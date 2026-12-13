@@ -196,6 +196,8 @@ try {
     assert.equal((await taskPage.find(({ type }) => type === "error")).message, "任务正在运行");
     const decoded = format.decodeSpectrum(await frames.find((message) => message instanceof ArrayBuffer));
     assert.deepEqual(decoded.header.pose, { azimuthDeg: settings.azimuths[0], elevationDeg: settings.elevation });
+    assert.equal(decoded.header.sync, true);
+    assert.equal(decoded.header.frameSeq, 0n);
     assert.deepEqual(new Uint8Array(decoded.payload), expected);
 
     taskPage.close();

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { readFileSync, writeSync } from "node:fs";
 import { createInterface } from "node:readline";
 
@@ -21,11 +22,14 @@ function write(bytes) {
 
 function publish(task, id) {
     const { azimuths, elevation, accumSec } = task.settings;
-    const state = { running: true, phase: "采集中", beam: `第 1/${azimuths.length} 束`, delivered: ++task.frames };
+    const frameSeq = task.frames++;
+    const last = azimuths.length - 1;
+    const beam = task.kind === "snake" ? last - Math.abs(frameSeq % (2 * last) - last) : frameSeq % azimuths.length;
+    const sync = task.kind === "cycle" || (task.kind === "snake" && frameSeq > 0 && (beam === 0 || beam === last));
+    const state = { running: true, phase: "采集中", beam: `第 ${beam + 1}/${azimuths.length} 束`, delivered: task.frames };
     send({ type: "taskState", id, state });
-    const data = Buffer.from(JSON.stringify({ sessionId: "9d6c1e360d4743ba8914a83ca347e016",
-        frameSeq: task.frames - 1, frameTimeMs: Date.now(), accumSec,
-        pose: { azimuthDeg: azimuths[0], elevationDeg: elevation }, sync: task.frames % azimuths.length === 0 }));
+    const data = Buffer.from(JSON.stringify({ sessionId: task.sessionId, frameSeq, frameTimeMs: Date.now(), accumSec,
+        pose: { azimuthDeg: azimuths[beam], elevationDeg: elevation }, sync }));
     const size = Buffer.alloc(4);
     size.writeUInt32LE(data.length);
     write(size);
@@ -98,7 +102,7 @@ input.on("line", (line) => {
             send({ type: "taskLog", id, message: "设备或波束未准备好" });
             break;
         }
-        Object.assign(task, { settings, frames: 0 });
+        Object.assign(task, { settings, frames: 0, sessionId: randomBytes(16).toString("hex") });
         for (const device of ["gimbal", "cdl5"]) {
             send({ type: "device", device, phase: "online", holder: taskNames[task.kind], interfaceName: "fixture" });
         }
