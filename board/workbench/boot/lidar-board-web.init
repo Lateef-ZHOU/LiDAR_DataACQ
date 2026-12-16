@@ -67,10 +67,10 @@ start() {
         [ -r "$ASSETS/cdl5/page.mjs" ] && [ -x "$NGINX" ] || return 1
     nginx_cmd -t || return 1
     # S11 completes the board's initialization before its DMA owner is released.
-    [ -c /dev/cdl5_ctrl ] || [ -r "$APP/lib/modules/cdl5-ctrl.ko" ] || return 1
+    [ -c /dev/cdl5_ctrl ] || [ -r "$APP/app/lib/modules/cdl5-ctrl.ko" ] || return 1
     /etc/init.d/cdl33-service stop || return 1
     if [ ! -c /dev/cdl5_ctrl ]; then
-        /sbin/insmod "$APP/lib/modules/cdl5-ctrl.ko" || return 1
+        /sbin/insmod "$APP/app/lib/modules/cdl5-ctrl.ko" || return 1
     fi
     [ -c /dev/cdl5_ctrl ] && [ -c /dev/cdl5_dma_proxy ] || return 1
     if ! pid_for "$RUN/node.pid" "$NODE" "$SERVER" >/dev/null; then
