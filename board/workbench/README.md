@@ -61,11 +61,12 @@ npm --prefix /path/to/package/app/board/workbench ci --omit=dev
 
 ```sh
 cd /path/to/package/app/board/workbench
-node serve.mjs \
-  --native /path/to/lidar-workbench \
-  --temperature-source /root/apps/lidar-temperature/lidar-temperature \
+LD_LIBRARY_PATH=/path/to/package/lib:/path/to/package/lib/temperature \
+  /root/apps/nodejs/node serve.mjs \
+  --native /path/to/package/lidar-workbench \
+  --temperature-source /path/to/package/lidar-temperature \
   --serial /dev/serial/by-path/现场温控路径 --interface eth0 \
-  --laser-source /path/to/lidar-laser --laser-serial /dev/serial/by-path/现场激光路径 \
+  --laser-source /path/to/package/lidar-laser --laser-serial /dev/serial/by-path/现场激光路径 \
   --host 192.168.1.11
 ```
 

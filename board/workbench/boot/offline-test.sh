@@ -5,9 +5,9 @@ set -eu
 source_script=${1:-board/workbench/boot/lidar-board-web.init}
 root=$(mktemp -d)
 trap 'rm -r "$root"' EXIT
-mkdir -p "$root/app/app/board/workbench" "$root/app/app/http/cdl5" "$root/temp"     "$root/nginx" "$root/run" "$root/proc/7/fd" "$root/dev" "$root/init.d"
+mkdir -p "$root/app/app/board/workbench" "$root/app/app/http/cdl5" "$root/nodejs"     "$root/nginx" "$root/run" "$root/proc/7/fd" "$root/dev" "$root/init.d"
 touch "$root/app/app/board/workbench/serve.mjs" "$root/app/app/http/cdl5/page.mjs"     "$root/run/root-image-ready" "$root/dev/cdl5_dma_proxy"
-for exe in nginx/nginx temp/node temp/lidar-temperature app/lidar-workbench app/lidar-laser; do
+for exe in nginx/nginx nodejs/node app/lidar-temperature app/lidar-workbench app/lidar-laser; do
     printf '#!/bin/sh\nexit 0\n' > "$root/$exe"
     chmod +x "$root/$exe"
 done
@@ -24,7 +24,7 @@ chmod +x "$root/sbin/insmod"
 sed -e "s|^PATH=.*||" \
     -e "s|^RUN=.*|RUN=$root/run|" \
     -e "s|^APP=.*|APP=$root/app|" \
-    -e "s|^TEMP=.*|TEMP=$root/temp|" \
+    -e "s|^NODE=.*|NODE=$root/nodejs/node|" \
     -e "s|^NGINX=.*|NGINX=$root/nginx/nginx|" \
     -e "s|/run/root-image-ready|$root/run/root-image-ready|g" \
     -e "s|/etc/init.d/cdl33-service|$root/init.d/cdl33-service|g" \
@@ -34,22 +34,31 @@ sed -e "s|^PATH=.*||" \
     -e 's/\[ ! -c /[ ! -f /g; s/\[ -c /[ -f /g' "$source_script" > "$root/service"
 if sh "$root/service" start; then exit 1; fi
 test ! -e "$root/stopped"
+touch "$root/app/app/lib/modules/cdl5-ctrl.ko"
+mv "$root/app/lidar-temperature" "$root/temperature-before"
+if sh "$root/service" start; then exit 1; fi
+test ! -e "$root/stopped"
+mv "$root/temperature-before" "$root/app/lidar-temperature"
+rm "$root/app/app/lib/modules/cdl5-ctrl.ko"
 touch "$root/dev/cdl5_ctrl"
 ln "$root/dev/cdl5_dma_proxy" "$root/proc/7/fd/12"
 if sh "$root/service" start; then exit 1; fi
 test -s "$root/stopped"
 grep -q 'CDL5 DMA is already owned' "$root/run/start.log"
 test ! -e "$root/run/node.pid"
-printf '%s\n' 'PASS: missing module leaves initialization owner running; foreign DMA owner prevents Web launch'
+printf '%s\n' 'PASS: missing module or missing release temperature helper leaves initialization owner running; foreign DMA owner prevents Web launch'
 
 
 # Simulate a fresh boot with an unowned DMA node and an unloaded module.
 mv "$root/dev/cdl5_ctrl" "$root/ctrl-before"
 mv "$root/proc/7/fd/12" "$root/fd-before"
 touch "$root/app/app/lib/modules/cdl5-ctrl.ko"
-cat >"$root/temp/node" <<EOF
+cat >"$root/nodejs/node" <<EOF
 #!/bin/sh
 test "\$1" = "$root/app/app/board/workbench/serve.mjs" || exit 1
+test "\$LD_LIBRARY_PATH" = "$root/app/lib:$root/app/lib/temperature" || exit 1
+while [ "\$#" -gt 1 ] && [ "\$1" != --temperature-source ]; do shift; done
+test "\$#" -gt 1 && test "\$2" = "$root/app/lidar-temperature" || exit 1
 printf '%s\n' http://127.0.0.1:8780/
 sleep 0.5
 EOF

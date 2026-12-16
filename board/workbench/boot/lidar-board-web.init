@@ -10,10 +10,10 @@
 PATH=/sbin:/usr/sbin:/bin:/usr/bin
 RUN=/run/lidar-board-web
 APP=$(readlink -f /root/apps/lidar-workbench-web-current) || exit 1
-TEMP=/root/apps/lidar-temperature
 ASSETS=$APP/app/http
-NODE=$TEMP/node
+NODE=/root/apps/nodejs/node
 SERVER=$APP/app/board/workbench/serve.mjs
+TEMPERATURE=$APP/lidar-temperature
 LASER=$APP/lidar-laser
 LASER_SERIAL=/dev/serial/by-path/platform-xhci-hcd.0.auto-usb-0:1.4:1.0-port0
 NGINX=/root/apps/lidar-nginx/nginx
@@ -63,7 +63,7 @@ start() {
         return 0
     fi
     [ -x "$NODE" ] && [ -f "$SERVER" ] && [ -x "$LASER" ] &&
-        [ -x "$APP/lidar-workbench" ] && [ -x "$TEMP/lidar-temperature" ] &&
+        [ -x "$APP/lidar-workbench" ] && [ -x "$TEMPERATURE" ] &&
         [ -r "$ASSETS/cdl5/page.mjs" ] && [ -x "$NGINX" ] || return 1
     nginx_cmd -t || return 1
     # S11 completes the board's initialization before its DMA owner is released.
@@ -75,9 +75,9 @@ start() {
     [ -c /dev/cdl5_ctrl ] && [ -c /dev/cdl5_dma_proxy ] || return 1
     if ! pid_for "$RUN/node.pid" "$NODE" "$SERVER" >/dev/null; then
         dma_unowned || return 1
-        nohup env LD_LIBRARY_PATH="$APP/lib:$TEMP/lib" "$NODE" "$SERVER" \
+        nohup env LD_LIBRARY_PATH="$APP/lib:$APP/lib/temperature" "$NODE" "$SERVER" \
             --host 127.0.0.1 --task-host 192.168.1.11 --native "$APP/lidar-workbench" \
-            --assets-root "$ASSETS" --temperature-source "$TEMP/lidar-temperature" \
+            --assets-root "$ASSETS" --temperature-source "$TEMPERATURE" \
             --laser-source "$LASER" --laser-serial "$LASER_SERIAL" \
             --serial /dev/ttyUSB0 --interface eth0 </dev/null >"$RUN/workbench.log" 2>&1 &
         node_pid=$!

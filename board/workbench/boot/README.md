@@ -6,6 +6,12 @@ symlink to the release directory. Do not retarget it while the service is
 running. Keep the previous verified Web release and its checksums intact.
 The service retains the existing native Web CDL5, gimbal, temperature and laser
 paths, and nginx. It does not use old network adapters as a fallback.
+The Node executable is shared at `/root/apps/nodejs/node`; each selected
+release carries its own native `lidar-workbench`, `lidar-temperature` and
+`lidar-laser` executables at the release root. Stage their runtime libraries
+under `lib/`; the boot script also searches `lib/temperature/` for the
+temperature helper's libraries (`LD_LIBRARY_PATH="$APP/lib:$APP/lib/temperature"`).
+No files under the retired `/root/apps/lidar-temperature` directory are needed.
 
 A deployable release must include the existing, target-kernel-matched
 cdl5-ctrl.ko in app/lib/modules/ (lib/modules/ below the CMake install prefix). Pass the trusted
