@@ -47,7 +47,8 @@ install(FILES workbench/serve.mjs workbench/web.mjs workbench/runtime.mjs workbe
 install(FILES workbench/public/index.html workbench/public/workbench.js
     DESTINATION board/workbench/public)
 install(FILES workbench/boot/nginx.conf workbench/boot/README.md DESTINATION board/workbench/boot)
-install(PROGRAMS workbench/boot/lidar-board-web.init DESTINATION board/workbench/boot)
+install(PROGRAMS workbench/boot/lidar-board-web.init workbench/boot/lidar-board-storage.init
+    DESTINATION board/workbench/boot)
 
 # A deployment package can carry the existing kernel-matched CDL5 module without rebuilding it.
 set(LIDAR_CDL5_CTRL_MODULE "" CACHE FILEPATH "Kernel-matched cdl5-ctrl.ko to package")
