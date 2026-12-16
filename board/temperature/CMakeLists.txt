@@ -4,15 +4,19 @@ project(LidarTemperature LANGUAGES CXX)
 include(FetchContent)
 set(HANDLECORE_WITH_SERIAL ON)
 set(HANDLECORE_WITH_PCAP OFF)
-include(../../cmake/HandleDependency.cmake)
-include(../../cmake/ModuleDependencies.cmake)
+FetchContent_Declare(lidar_handle_core
+    GIT_REPOSITORY https://github.com/Lateef-ZHOU/HandleCore.git
+    GIT_TAG be2d310ecf48459b89529de8de3fc16351be7dea)
+FetchContent_MakeAvailable(lidar_handle_core)
+FetchContent_Declare(lidar_devicecore
+    GIT_REPOSITORY https://github.com/Lateef-ZHOU/DeviceCore.git
+    GIT_TAG 373e384ef919323288a09fc05978d9a8a969b34f
+    BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules/DeviceCore")
 FetchContent_MakeAvailable(lidar_devicecore)
 
 set(TCM232_WITH_SERIAL ON)
 set(TCM232_WITH_DEVICE ON)
 set(TCM232_WITH_QML OFF)
-include(../../cmake/LocalResidenceSources.cmake)
-lidar_default_residence_source(LIDAR_TCM232_SOURCE DEVICE TCM232Device)
 if(NOT LIDAR_TCM232_SOURCE)
     message(FATAL_ERROR "Set LIDAR_TCM232_SOURCE to the migrated TCM232Device checkout (52cff44 or later)")
 endif()

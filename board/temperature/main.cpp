@@ -1,5 +1,6 @@
 #include <Tcm232Device.h>
 
+#include <QByteArray>
 #include <QCoreApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -8,7 +9,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <unistd.h>
 
@@ -35,6 +38,43 @@ void publish(const QJsonObject &message)
     std::fwrite(json.constData(), 1, static_cast<std::size_t>(json.size()), stdout);
     std::fputc('\n', stdout);
     std::fflush(stdout);
+}
+
+void log(const QString &message)
+{
+    publish({{"type", "log"}, {"message", message}});
+}
+
+void applyCommand(Tcm232::Tcm232Device &device, const QJsonObject &request)
+{
+    const auto parameter = request.value("parameter").toString();
+    const bool adjustment = parameter == "TCADJTEMP";
+    const bool fan = parameter == "FANSTARTTEMP";
+    const bool output = parameter == "TCSW";
+    if (!adjustment && !fan && !output) {
+        log(QStringLiteral("未知温控参数"));
+        return;
+    }
+    if (!device.isOpen()) {
+        log(QStringLiteral("请在总控连接温控"));
+        return;
+    }
+    const auto module = fan ? Module::FAN1 : Module::TC1;
+    const auto command = fan ? Command::FANSTARTTEMP : adjustment ? Command::TCADJTEMP : Command::TCSW;
+    const auto action = request.value("type").toString();
+    if (action == "save" && !output && !request.contains("value")) {
+        if (!device.saveParameter(module, command)) log(QStringLiteral("温控未接受保存请求"));
+        return;
+    }
+    const auto value = request.value("value");
+    const auto number = value.toDouble();
+    if (action != "set" || !value.isDouble() || !std::isfinite(number) ||
+        (output && number != 0 && number != 1)) {
+        log(QStringLiteral("温控命令或数值无效"));
+        return;
+    }
+    if (!device.setParameter(module, command, output ? QVariant(value.toInt()) : QVariant(number)))
+        log(QStringLiteral("温控未接受设置请求"));
 }
 }
 
@@ -77,6 +117,13 @@ int main(int argc, char **argv)
     QObject::connect(&device, &Tcm232::Tcm232Device::packetReceived, &poll,
         [&](RxTime at, const Tcm232::Packet &packet) {
             if (!poll.isActive()) return;
+            if (packet.module == Module::CMD && packet.command == Command::REPLY) {
+                constexpr std::array replies{"模块或参数名错误", "执行成功", "参数名错误", "命令被禁止",
+                    "值超出范围", "未知错误", "语法错误", "校验错误", "保存成功"};
+                const auto code = packet.value.toInt();
+                if (code >= 0 && code < static_cast<int>(replies.size())) log(QString::fromUtf8(replies[code]));
+                return;
+            }
             const bool relevant = (packet.module == Module::SYSTEM && std::ranges::find(identityCommands, packet.command) != identityCommands.end())
                 || (packet.module == Module::TC1 && std::ranges::find(tcCommands, packet.command) != tcCommands.end())
                 || (packet.module == Module::FAN1 && std::ranges::find(fanCommands, packet.command) != fanCommands.end());
@@ -115,13 +162,31 @@ int main(int argc, char **argv)
                 reportState("offline");
             }
         });
-    QObject::connect(&device, &Tcm232::Tcm232Device::logMessage, &poll, [](const std::string &message) {
-        publish({{"type", "log"}, {"message", QString::fromStdString(message)}});
-    });
+    QObject::connect(&device, &Tcm232::Tcm232Device::logMessage, &poll,
+        [](const std::string &message) { log(QString::fromStdString(message)); });
 
-    // 服务关闭管道后在所属线程退出，由设备的析构链同步关闭串口。
-    QSocketNotifier stop(STDIN_FILENO, QSocketNotifier::Read);
-    QObject::connect(&stop, &QSocketNotifier::activated, &app, &QCoreApplication::quit);
+    QByteArray pending;
+    QSocketNotifier input(STDIN_FILENO, QSocketNotifier::Read);
+    QObject::connect(&input, &QSocketNotifier::activated, &app, [&] {
+        char buffer[4096];
+        const auto count = ::read(STDIN_FILENO, buffer, sizeof(buffer));
+        if (count < 0 && errno == EINTR) return;
+        if (count <= 0) {
+            app.exit(count == 0 ? 0 : 1);
+            return;
+        }
+        pending.append(buffer, count);
+        for (auto newline = pending.indexOf('\n'); newline >= 0; newline = pending.indexOf('\n')) {
+            const auto command = QJsonDocument::fromJson(pending.first(newline));
+            pending.remove(0, newline + 1);
+            if (command.isObject()) applyCommand(device, command.object());
+            else log(QStringLiteral("温控命令格式无效"));
+        }
+        if (pending.size() > 4096) {
+            log(QStringLiteral("温控命令过长"));
+            app.exit(1);
+        }
+    });
     reportState("connecting");
     if (!device.open(args[1])) return 1;
     return app.exec();

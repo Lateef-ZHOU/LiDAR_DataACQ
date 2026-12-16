@@ -13,6 +13,10 @@
 
 ## 已完成
 
+- 板端已部署环形逐束同步和蛇形往返端点同步，SD 启动归档已更新。每次运行共用一份会话，每个浏览器独立收齐连续四束后按同步位反演。本地回放和板端空闲检查通过，尚未用新版执行实机扫描。 [维护验证](../maintenance/validation.md)
+
+- 四个板端设备官邸和三个任务官邸已提供 HTTP 页面。UICore 提供共享界面样式，ChartCore 提供 Web 绘图，FamilyCore 提供共用任务表单。HTTP 入口可从相邻官邸源码打包，通过本地替身和实采谱离线回放验证。 [装配约定](../../modules/README.md#官邸的-qml-与-http-入口) · [维护验证](../maintenance/validation.md)
+
 - Windows x64 3.3.2 UDP-only 已正式发布，注释标签 `v3.3.2` 指向构建提交 `9d687a6`。ChartCore `d3d20ad` 将径向风热图两轴桶宽下限改为 4 个逻辑像素。远端固定依赖构建、装配和解压包 8 秒启动均通过，三份附件已核对远端 SHA256。 [Windows Release](https://github.com/Lateef-ZHOU/LiDAR_DataACQ/releases/tag/v3.3.2) · [维护验证](../maintenance/validation.md)
 
 - Windows x64 3.3.1 UDP-only 已正式发布，注释标签 `v3.3.1` 指向构建提交 `7c97024`。包含 CDL5 双轴热图抽稀、五种谱源和新版历史长度。13 项远端固定依赖、四设备三任务、12 个 CDL5 图页及解压包 8 秒启动通过。三份附件的远端 SHA256 都与本地一致。主程序、CDL5、BridgeCore 等相关仓库可匿名访问。 [Windows Release](https://github.com/Lateef-ZHOU/LiDAR_DataACQ/releases/tag/v3.3.1) · [维护验证](../maintenance/validation.md)

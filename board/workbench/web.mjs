@@ -1,19 +1,47 @@
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { extname } from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
 
+const mediaTypes = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".wasm": "application/wasm",
+};
+
+export function pageFiles(root, routes) {
+    return Object.fromEntries(Object.entries(routes).map(([route, name]) => [route, new URL(name, root)]));
+}
+
 export function pages(files) {
-    const assets = new Map(Object.entries(files).map(([route, [file, type]]) =>
-        [route, { body: readFileSync(file), type }]));
+    const assets = new Map(Object.entries(files).map(([route, source]) => {
+        if (typeof source === "string") return [route, { body: source, type: mediaTypes[".html"] }];
+        const type = mediaTypes[extname(source.pathname)];
+        if (!type) throw new Error(`Unsupported HTTP asset ${source.pathname}`);
+        return [route, { body: readFileSync(source), type }];
+    }));
     return createServer((request, response) => {
         const asset = assets.get(request.url?.split("?", 1)[0]);
         if (!asset || !["GET", "HEAD"].includes(request.method)) {
             response.writeHead(404).end();
             return;
         }
-        response.writeHead(200, { "Content-Type": `${asset.type}; charset=utf-8`, "Cache-Control": "no-store" });
+        response.writeHead(200, { "Content-Type": asset.type, "Cache-Control": "no-store" });
         response.end(request.method === "HEAD" ? undefined : asset.body);
     });
+}
+
+export function readoutPage(createPage, root, files, endpoint, snapshot, onCommand) {
+    const server = createPage(root, files);
+    const bus = channels(server, {
+        [endpoint]: (client) => {
+            client.send(JSON.stringify({ type: "snapshot", ...snapshot() }));
+            receive(client, onCommand);
+        },
+    });
+    return { server, publish: (message) => bus.broadcast(endpoint, message), close: bus.close };
 }
 
 export function channels(server, routes) {
