@@ -16,3 +16,11 @@
 5. 移除 S11 的采集职责前，确认内核/设备树能提供节点，证明目标 Profile 的无 S11 冷态能够用现有代理建立采集所需状态，验证首次手动/任务采集、忙/不就绪、命令失败、释放重连和回退。未授权不切换启动和不部署；本轮不重启板卡。
 
 证据入口：主仓 `board/workbench/boot/lidar-board-web.init`、`board/workbench/Cdl5RawDevice.h`；采集官邸固定提交的 `include/DmaConnection.h`、`include/AcquisitionHandle.h`；历史 PS 的 `support/ps-service/app/hardware_access.c`、`service_main.c` 和 `startup_acquisition.c`。
+
+## 2026-12-16 板端软件重启验证（用户定）
+
+在同一块板卡更新 SD 应用归档：移除 `/root/apps/cdl` 及旧 S11 采集服务入口，由独立的 `S09board-storage` 保留既有 eMMC 挂载和存储标记校验，S02 启动状态/SSH 机制和 S10 看门狗保留。S12 Web 不再调用旧 S11；未更换 Web 原生采集程序、FPGA、BOOT.BIN 或 image.ub。SD 新归档 SHA-256：`16b56c3de5ee209db5779a0e5d6eda4836430ee6f6f6e8815d1025a952b9c547`；上一组归档及校验文件仍保留。
+
+正常软件重启后核对新启动 ID，旧 cdl 与 S11 入口未恢复，Web 200、看门狗运行、数据分区挂载及两代理节点就绪。只连接 CDL5 并发一次 Web 手动 START。收到新会话首个四槽 CDSP v1 帧（921,664 字节、序号 0、积分 1 秒）即发 STOP，随后断开并检查两个代理的文件描述符都释放。未连接激光、转台或温控，未启动任务或保存原始数据。手动入口收到首帧即停，这不证明 FPGA 严格只触发一次。
+
+结论限于本板、该 Profile 和当前版本的**正常软件重启**。未进行断电上电或长时间采集；不从这次成功推断其他 Profile、内核或真正断电冷态也无需额外初始化。
