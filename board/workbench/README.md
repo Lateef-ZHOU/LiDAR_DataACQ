@@ -25,6 +25,8 @@ cmake -S board/workbench -B build/board-workbench \
 cmake --build build/board-workbench
 ```
 
+分组工作区可改用 `-DLIDAR_DEVICE_RESIDENCES_ROOT=/path/to/DeviceResidences` 和 `-DLIDAR_TASK_RESIDENCES_ROOT=/path/to/TaskResidences`，替代上例的两个设备路径和三个任务路径；其他参数不变。显式提供的逐项路径优先。详见[本机装配布局](../../docs/maintenance/assembly-layout.md)。
+
 ## 启动
 
 `--assets-root` 指向现有谱流部署的 `app` 目录，内含 `WebChartPrototype` 与带 WASM 构建产物的 `Cdl5WasmValidation`。温控复用已验证的 `lidar-temperature`，串口参数沿用现场路径。先在构建主机运行 `npm ci`，再携同 `node_modules` 部署 Web 目录。切换到总控版前先让旧 Web 实例交出监听端口和设备。启动后设备处于未连接状态，从总控按需连接。

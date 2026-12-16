@@ -1,5 +1,19 @@
 include_guard(GLOBAL)
 include(FetchContent)
+include("${CMAKE_CURRENT_LIST_DIR}/LocalResidenceSources.cmake")
+lidar_default_fetchcontent_residence(DEVICE cdl5Device)
+lidar_default_fetchcontent_residence(DEVICE TCM232Device)
+lidar_default_fetchcontent_residence(DEVICE RayshiningDevice)
+lidar_default_fetchcontent_residence(DEVICE SqafDevice)
+lidar_default_fetchcontent_residence(DEVICE McztDevice)
+lidar_default_fetchcontent_residence(DEVICE SimGimbalDevice)
+lidar_default_fetchcontent_residence(DEVICE HfnlDevice)
+lidar_default_fetchcontent_residence(DEVICE LidarQDevice)
+lidar_default_fetchcontent_residence(DEVICE SimCardDevice)
+lidar_default_fetchcontent_residence(TASK FixedTask)
+lidar_default_fetchcontent_residence(TASK CycleTask)
+lidar_default_fetchcontent_residence(TASK SnakeTask)
+
 FetchContent_Declare(lidar_cdl5device
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/cdl5Device.git
     GIT_TAG c7e38f95d9801c58acf41659e89aded312d0f2be

@@ -9,6 +9,8 @@ include(../../cmake/HandleDependency.cmake)
 include(../../cmake/ModuleDependencies.cmake)
 FetchContent_MakeAvailable(lidar_algorithm lidar_devicecore)
 
+include(../../cmake/LocalResidenceSources.cmake)
+lidar_default_residence_source(LIDAR_MCZT_SOURCE DEVICE McztDevice)
 if(NOT LIDAR_MCZT_SOURCE OR NOT LIDAR_FAMILYCORE_SOURCE)
     message(FATAL_ERROR "Set LIDAR_MCZT_SOURCE and LIDAR_FAMILYCORE_SOURCE to the matching source checkouts")
 endif()
