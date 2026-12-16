@@ -9,7 +9,7 @@
 
 PATH=/sbin:/usr/sbin:/bin:/usr/bin
 RUN=/run/lidar-board-web
-APP=/root/apps/lidar-workbench-web-gimbal-37981eb
+APP=$(readlink -f /root/apps/lidar-workbench-web-current) || exit 1
 TEMP=/root/apps/lidar-temperature
 ASSETS=$APP/app/http
 NODE=$TEMP/node
@@ -34,20 +34,13 @@ nginx_cmd() {
     "$NGINX" -e stderr -p "$RUN/" -c "$NGINX_CONF" "$@"
 }
 
-legacy() {
-    for service in cdl5-bridge tcm232-bridge laser-bridge; do
-        if [ "$1" = stop ]; then
-            "/etc/init.d/$service" stop || return 1
-            continue
+dma_unowned() {
+    for fd in /proc/[0-9]*/fd/*; do
+        # Compare device node identity to catch aliases of the configured path.
+        if [ "$fd" -ef /dev/cdl5_dma_proxy ]; then
+            echo "CDL5 DMA is already owned ($fd); refusing to start Web" >&2
+            return 1
         fi
-        for link in /etc/rc?.d/S[0-9][0-9]"$service"; do
-            [ -e "$link" ] || [ -L "$link" ] || continue
-            if [ ! -L "$link" ] || [ "$(readlink "$link")" != "../init.d/$service" ]; then
-                echo "Unexpected legacy start entry $link" >&2
-                return 1
-            fi
-            rm -f "$link" || return 1
-        done
     done
 }
 
@@ -65,9 +58,6 @@ stop_node() {
 
 start() {
     [ -f /run/root-image-ready ] || return 1
-    # S12board-web runs after S11cdl33-service and before the old bridge entries.
-    legacy disable || return 1
-    legacy stop || return 1
     if pid_for "$RUN/node.pid" "$NODE" "$SERVER" >/dev/null &&
         pid_for "$RUN/nginx.pid" "$NGINX" >/dev/null; then
         return 0
@@ -77,12 +67,14 @@ start() {
         [ -r "$ASSETS/cdl5/page.mjs" ] && [ -x "$NGINX" ] || return 1
     nginx_cmd -t || return 1
     # S11 completes the board's initialization before its DMA owner is released.
+    [ -c /dev/cdl5_ctrl ] || [ -r "$APP/lib/modules/cdl5-ctrl.ko" ] || return 1
     /etc/init.d/cdl33-service stop || return 1
     if [ ! -c /dev/cdl5_ctrl ]; then
-        /sbin/insmod /root/apps/bridge/service/cdl5-ctrl.ko || return 1
+        /sbin/insmod "$APP/lib/modules/cdl5-ctrl.ko" || return 1
     fi
     [ -c /dev/cdl5_ctrl ] && [ -c /dev/cdl5_dma_proxy ] || return 1
     if ! pid_for "$RUN/node.pid" "$NODE" "$SERVER" >/dev/null; then
+        dma_unowned || return 1
         nohup env LD_LIBRARY_PATH="$APP/lib:$TEMP/lib" "$NODE" "$SERVER" \
             --host 127.0.0.1 --task-host 192.168.1.11 --native "$APP/lidar-workbench" \
             --assets-root "$ASSETS" --temperature-source "$TEMP/lidar-temperature" \
@@ -110,7 +102,7 @@ stop() {
     stop_node
 }
 
-case "$1" in
+case "${1:-}" in
     start)
         mkdir -p "$RUN" || exit 1
         start >>"$RUN/start.log" 2>&1
