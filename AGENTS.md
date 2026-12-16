@@ -1,6 +1,6 @@
 > **HandleCore、DeviceCore 为冻结库**：修改须用户显式确认。
 
-> **当前入口：** 主仓应用仅支持板端 HTTP 总控，见 [README](README.md)。下方 Windows/QML 启动、打包、装配和冒烟信息仅供回溯。
+> **当前入口：** Linux 板端使用前台 HTTP 服务；Windows 原生托盘仅管理已配置的本机 HTTP 进程，见 [README](README.md)。下方旧 Windows/QML 资料仅供回溯。
 
 # LiDAR_DataACQ：维护入口
 

@@ -1,0 +1,20 @@
+[Unit]
+Description=LiDAR board HTTP workbench
+After=network.target
+
+[Service]
+Type=exec
+User=lidar
+Group=lidar
+WorkingDirectory=/opt/lidar/board/workbench
+EnvironmentFile=/etc/lidar/lidar-workbench.env
+ExecStartPre=/usr/bin/test -x ${LIDAR_NATIVE}
+ExecStart=/usr/bin/node /opt/lidar/board/workbench/serve.mjs --native ${LIDAR_NATIVE} --assets-root ${LIDAR_ASSETS_ROOT} --host ${LIDAR_HTTP_HOST} $LIDAR_EXTRA_ARGS
+# Give Node the signal first so it can close the native child's stdin and wait for cleanup.
+KillMode=mixed
+TimeoutStopSec=30s
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=multi-user.target

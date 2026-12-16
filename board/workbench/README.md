@@ -40,6 +40,21 @@ node serve.mjs --assets-root /root/apps/cdl5-spectrum/app \
 
 默认 `--dma` 为 `/dev/cdl5_dma_proxy`，配套控制设备为 `/dev/cdl5_ctrl`。`--port` 指定总控端口，`--telemetry-port`、`--gimbal-port` 和 `--spectrum-port` 分别指定温控、转台和 CDL5 端口。任务端口在创建时由系统分配。实际运行时保留 Node 所用私有运行库路径。
 
+## Linux 前台服务
+
+Linux 的入口是 `node serve.mjs`：它在前台运行 HTTP 服务和原生业务子进程，不启动桌面界面、Qt Quick 或 QML。原生程序仍依赖 Qt Core。启动服务不会自动连接设备；设备连接仍由现有 Web 总控发起。
+
+systemd 示例在 [packaging/linux](../../packaging/linux/)：
+
+1. 将本目录的运行文件（含 `public/` 和通过 `npm ci` 安装的 `node_modules/`）部署到 `/opt/lidar/board/workbench`，并保留相邻的 `/opt/lidar/board/temperature/public`（温控和转台页面资源）。另行部署原生业务程序与 Web/WASM 资源。在目标机准备 Node 与非特权服务账户 `lidar`，确保该账户能读取所需资源、执行程序，并仅授予实际需要的设备访问权限。如果工作目录、Node 路径或账户不同，修改服务文件的对应字段；移动工作目录时也要修改 `ExecStart` 中的脚本路径。
+2. 将 `lidar-workbench.env.example` 复制为 `/etc/lidar/lidar-workbench.env`，填写实际的原生程序和资源绝对路径。需要覆盖串口、辅助程序、网卡或端口时，用 `LIDAR_EXTRA_ARGS` 传入上述 CLI 参数。默认只监听回环地址；远程使用时请选择专用管理网地址并限制访问，不能把可控制设备的端口暴露到公网。如果采用开机时尚未配置的监听地址，请按目标机网络管理器配置网络就绪依赖。
+3. 将 `lidar-workbench.service` 安装到 `/etc/systemd/system/` 并重载 unit（`systemctl daemon-reload`）。用 `systemctl start lidar-workbench.service` 启动、`journalctl -u lidar-workbench.service` 查看日志、`systemctl stop lidar-workbench.service` 停止。确认后，可用 `systemctl enable lidar-workbench.service` 配置开机启动。
+
+systemd 监控和重启的是 Node 进程，不代表原生端或设备健康。原生子进程退出后，已有 HTTP 服务会继续运行并将相关设备标为离线，不会自动重连。
+
+停止时 systemd 先向 Node 发送 SIGTERM，由 Node 关闭原生子进程的输入并等待原生端退出；超时才强制清理服务进程组。只有 init.d 的系统可使用发行版的服务监督工具，以同一工作目录及参数直接执行前台 Node 入口，跟踪 Node PID 并对其发送 SIGTERM 后等待退出；不另写后台入口，也不直接停止原生子进程。
+
+
 ## 离线验证
 
 `node tests/lifecycle.mjs ASSETS_ROOT` 使用替身设备、任务状态和一帧 V5 实采谱。`ASSETS_ROOT` 是本机已有谱流原型目录，另需保留 `Cdl5WasmValidation/fixtures/cdl5-real-frame.bin`。该验证覆盖总控连接、任务创建与预览、独立端口、刷新后续跑、销毁及谱流内容。
