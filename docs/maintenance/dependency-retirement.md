@@ -1,15 +1,18 @@
-# UICore 与 BridgeCore 退役条件
+# UICore 保留；ChartCore 与 BridgeCore 退役条件
 
-先移除依赖并验收，再考虑删除仓库。当前不删除本地或 GitHub 仓库，不改变现场服务。本页区分源码构建、历史版本复现和板端部署。
+先解除依赖并验收，再退役本地或 GitHub 仓库。不改变现场服务，不覆盖历史标签。
 
-## UICore
+## UICore（保留）
 
-- 主仓的新 HTTP 入口和 Win32 托盘不依赖 UICore。把纯 C++ 任务和数据头与 QML/Quick 注册分开，新的无界面构建不应取回或配置 UICore。仍保留的旧界面应明确为兼容路径，不能算已解除依赖。
-- 本地源码与已发布分支要分别验证。2026-12-16 核对，GitHub 的 `LiDAR_DataACQ master` 在 `b6972cd`，旧 QML 构建仍固定 UICore；本地已退役 QML，不能据此宣布远端已脱钩。
-- 历史 Windows/QML Release 的已编译产物与源码重建是两回事。旧标签不改；针对需要保留的历史版本，以本地归档中的对应提交重建或记录恢复方式。已校验归档含历史构建用到的 `ac88c0c`、`3a855fd`、`0c72c8e`。没有做历史 Release 的完整重建。
-- 本地已拆分无界面路径：FamilyCore `7baae6c` 的任务支持不拉 UICore/Qt Quick，Release CTest 16/16；ChartCore `e01da65` 的 `CHARTCORE_WITH_QML=OFF` 只提供数据目标，CTest 1/1；TaskResidences `c20c8a6` 在 `TASKRESIDENCES_WITH_QML=OFF` 下用兼容的本地 FamilyCore/公共库覆盖，三个任务的原生测试 3/3。旧 QML 路径保留。
-- 上述构建验证使用本地依赖覆盖，不等于按现有 GitHub 固定提交从空环境重建；TaskResidences 原固定的 FamilyCore 早于无界面接口。先验证并发布兼容组合，再更新仍需发布的装配固定值。
-- 删除前验收：当前要保留的入口及任务测试在新构建目录不拉 UICore；剩余可选 QML 用途明确退役或迁移；远端用于交付的分支不再依赖已计划删除的仓库。
+- 保留 UICore 仓库。它将承载共用 Web 组件、原生 HTTP/WS 入口和 API 适配；上下行协议由 UICore 映射到现有设备和任务接口，不把传输逻辑塞进采集与任务核心。
+- 先以现有 Node.js 接口为兼容基准，保持页面路由、任务命令与回报、状态快照、谱帧和重连行为。原生入口通过同一套契约测试和板端切换验收后，才评估移除 Node.js 运行时和 Nginx；如 Nginx 还负责监听、静态资源或反代，先明确接替方。当前不选定新的 HTTP 库，也不改运行中的服务。
+- 主仓已拆出无界面构建，旧 QML 源码及历史发布用途不因这个决定被删除。GitHub 主仓保留已有 UICore 依赖，暂不更新固定提交。
+
+## ChartCore（先迁移再退役）
+
+- 发布分支和本机主线不同。2026-12-16 核对 GitHub 主仓 master 为 `b6972cd`，`board/CMakeLists.txt` 仍从 ChartCore `bb67344` 将 `http/` 安装为 `http/charts/`；总控加载其中的谱图、趋势图、风羽和依赖资源。浏览器负责绘制，不代表构建不依赖 ChartCore。
+- 把共享网页图表及第三方许可证迁入 UICore，保持已安装的 `http/charts/` 接口和 URL 不变。把采集、处理、落盘共用的风廓线数据类型移归 FamilyCore，不能用浏览器资源替代原生数据定义。
+- 退役前用无 ChartCore 的干净目录核验原生构建、打包安装、网页资产及现有 WebSocket/任务回归；核对 GitHub 交付分支和依赖固定提交，保留可恢复的旧 QML 构建来源。已备份本地全历史（包含独立工作树引用）与 GitHub 镜像，未改变仓库。
 
 ## BridgeCore
 
