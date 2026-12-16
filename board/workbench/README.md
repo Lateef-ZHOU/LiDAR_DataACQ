@@ -1,6 +1,6 @@
 # 板端 Web 总控
 
-> **Dependency cutover:** New native builds use the FamilyCore-owned `WindProfileFrame.h`. The pinned HTTP package still uses its verified FamilyCore web revision independently. For an older native FamilyCore checkout, pass `-DLIDAR_CHARTCORE_SOURCE` with an archived `include/DataArrays.h`. Web charts are installed from UICore at the same `http/charts/` path.
+> **依赖边界：** 原生入口使用新版 FamilyCore 自带的 `WindProfileFrame.h`。HTTP 打包独立使用已验证的 FamilyCore 网页提交；不上调原生版本来改变网页运行行为。历史原生版本必须使用旧数据头时，可通过 `LIDAR_CHARTCORE_SOURCE` 提供归档的对应提交。
 
 
 总控为每台设备提供独立的连接和断开按钮。总控、任务页和设备页向板端提交命令，连接、占用和执行阶段用板端回报显示。板端校验命令并返回拒绝原因。浏览器与板端失联时会提示命令未发送。任务表单初始化后可继续编辑本地草稿，运行中的任务使用启动时提交的设置。激光出光表单需要设备回报的可选脉宽。
@@ -19,7 +19,7 @@
 
 ## 构建板端业务进程
 
-从主程序根目录使用 ARM64 板端工具链，Qt Core 和 libpcap 的运行库由板端运行环境提供。HandleCore、DeviceCore、Algorithm 沿用主程序固定提交。下面的 FamilyCore、铭辰、CDL5、三个任务和 ChartCore 源码目录可直接使用 `cmake -S board -B build/board-http` 拉取的 `build/board-http/_deps/lidar_模块名-src`。两个 UAPI 目录分别使用配套内核源码中的 DMA Proxy 和 `cdl5-ctrl.h`。
+从主程序根目录使用 ARM64 板端工具链，Qt Core 和 libpcap 的运行库由板端运行环境提供。HandleCore、DeviceCore、Algorithm 沿用主程序固定提交。原生 FamilyCore 使用主仓原生固定提交（包含 `WindProfileFrame.h`）；不要把 HTTP 装配拉取的旧 FamilyCore 目录当作新版原生源码。铭辰、CDL5 和三个任务源码可使用板端 HTTP 装配拉取的相同固定版本。两个 UAPI 目录分别使用配套内核源码中的 DMA Proxy 和 `cdl5-ctrl.h`。
 
 ```sh
 cmake -S board/workbench -B build/board-workbench \
@@ -47,7 +47,9 @@ cmake --build build/board-laser
 
 ## 启动
 
-从主程序根目录打包 HTTP 入口。默认按主程序固定的 Git 提交获取 UICore、ChartCore、FamilyCore 和各官邸的 `http/`。联调本地源码时，配置 `-DLIDAR_HTTP_MODULES_DIR=/path/to/checkouts`。
+使用 [板端 Web 启动与回退](boot/README.md) 安装自启动脚本、准备匹配目标内核的模块并配置 Web 版本选择器。运行时不调用旧桥接服务。
+
+从主程序根目录打包 HTTP 入口。默认按主程序固定的 Git 提交获取 UICore、FamilyCore 和各官邸的 `http/`。联调本地源码时，配置 `-DLIDAR_HTTP_MODULES_DIR=/path/to/checkouts`。
 
 ```sh
 cmake -S board -B build/board-web
@@ -55,7 +57,7 @@ cmake --install build/board-web --prefix /path/to/package/app
 npm --prefix /path/to/package/app/board/workbench ci --omit=dev
 ```
 
-启动入口从同一安装目录的 `http/` 加载官邸页面和共享资源。`--assets-root` 可指定另一处已装配的 `http/`。安装包带 ChartCore 的 ECharts、Three.js 和相应许可，浏览器通过设备页同源获取。设备业务程序及其运行库按原 ARM64 构建和安装，温控串口路径沿用现场配置。
+启动入口从同一安装目录的 `http/` 加载官邸页面和共享资源。`--assets-root` 可指定另一处已装配的 `http/`。安装包带 UICore 提供的 ECharts、Three.js 和相应许可，浏览器通过设备页同源获取。设备业务程序及其运行库按原 ARM64 构建和安装，温控串口路径沿用现场配置。
 
 ```sh
 cd /path/to/package/app/board/workbench

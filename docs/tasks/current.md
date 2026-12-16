@@ -1,6 +1,6 @@
 # 当前进度（2026-12-12）
 
-> **主仓入口：** 桌面 QML 已退役；现行应用为板端 HTTP 总控。本次未切换板卡服务。
+> **主仓入口：** 桌面 QML 已退役；现行应用为板端 HTTP 总控。本地 master 已合入只依赖 Web 的开机入口；未切换板卡服务。
 
 ## 板端 Web 移植
 
@@ -15,7 +15,7 @@
 
 - 板端已部署环形逐束同步和蛇形往返端点同步，SD 启动归档已更新。每次运行共用一份会话，每个浏览器独立收齐连续四束后按同步位反演。本地回放和板端空闲检查通过，尚未用新版执行实机扫描。 [维护验证](../maintenance/validation.md)
 
-- 四个板端设备官邸和三个任务官邸已提供 HTTP 页面。UICore 提供共享界面样式，ChartCore 提供 Web 绘图，FamilyCore 提供共用任务表单。HTTP 入口可从相邻官邸源码打包，通过本地替身和实采谱离线回放验证。 [装配约定](../../modules/README.md#官邸的-qml-与-http-入口) · [维护验证](../maintenance/validation.md)
+- 四个板端设备官邸和三个任务官邸已提供 HTTP 页面。UICore 提供共享界面样式和 Web 绘图，FamilyCore 提供共用任务表单。HTTP 入口可从相邻官邸源码打包，通过本地替身和实采谱离线回放验证。 [装配约定](../../modules/README.md#官邸的-qml-与-http-入口) · [维护验证](../maintenance/validation.md)
 
 - Windows x64 3.3.2 UDP-only 已正式发布，注释标签 `v3.3.2` 指向构建提交 `9d687a6`。ChartCore `d3d20ad` 将径向风热图两轴桶宽下限改为 4 个逻辑像素。远端固定依赖构建、装配和解压包 8 秒启动均通过，三份附件已核对远端 SHA256。 [Windows Release](https://github.com/Lateef-ZHOU/LiDAR_DataACQ/releases/tag/v3.3.2) · [维护验证](../maintenance/validation.md)
 

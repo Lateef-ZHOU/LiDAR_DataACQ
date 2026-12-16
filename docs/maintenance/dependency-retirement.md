@@ -22,3 +22,10 @@
 - 本地与 GitHub 主仓必须区别对待：较旧的记录曾保留 `laser-bridge`；GitHub `b6972cd` 已有原生 `lidar-laser` 和对应 HTTP 页。其 `board/workbench/boot/lidar-board-web.init` 仍会在启动时停止三套旧桥接，另外还使用旧部署位置的 CDL5 内核模块；旧 CDL5 回退脚本明确重启 `cdl5-bridge`。不应把原生替代源码存在误当成可以删除现场旧启动和回退产物。
 - 替身离线通过激光 236 项应答与 49 项遥测检查，发布总控的激光替身已纳入迁移安装后的回归。不把这些结果当现场验收；须先核对板上实际版本、启动服务和 CDL5 回退，再从启动与回退链脱钩。未接触板卡，未删除 BridgeCore。
 - 双雷达试验不等激光桥接退役：两块 Linux 板各自运行上位机并负责采集，Windows 临时程序先做两路只读状态和谱流汇总，明确来源、采集时刻和过期状态。不要把命令 WebSocket 当专用只读 API，不恢复双雷达现场联调。
+
+## 2026-12-16 清理结果
+
+- 主仓本地 master 已合并 GitHub 板端实施线和去 QML 主线，并在 `909b878` 合入 Web 启动、自包含模块路径以及 Web 回退说明。替身验证缺模块保护、DMA 已占用拒启、模块装载与 Web 就绪后启动 Nginx，打包回归及 Windows 原生边界测试通过。未重启或接触现场板子。需要使用匹配目标内核的模块和一个可回退的 Web 版本，并走 [板端启动与回退验收](../../board/workbench/boot/README.md)。
+- BridgeCore 已移出活动工作区并删除 GitHub 仓库；CLI 复核为 404，旧本地仓库、GitHub 镜像、Git bundle 和原部署证据仍可恢复。现役板子的旧脚本、启动项和部署物未被修改。
+- ChartCore 主检出已移出活动工作区，3 个关联工作树已修复并核对未改。UICore 的本地 `compat/chartcore-archive`（`a791fa5`）保留原 Git 提交，不进入 UICore 默认构建；用新克隆核对了正式 Windows 历史和直接官邸使用的旧固定值。遇到未改 URL 的正式旧标签，使用该归档检出原固定提交并传给 `FETCHCONTENT_SOURCE_DIR_LIDAR_CHARTCORE`，或只对单次执行的 Git 进程重定向旧 URL。不能用当前图表版本取代旧固定提交。
+- ChartCore GitHub 仓库尚未删除。先发布 UICore 兼容归档分支、UICore 与 FamilyCore 的本次更新，以及已验证的主仓打包切换；默认仍走历史 QML 的官邸，应重定向其固定来源并验证、或明确列入归档恢复路径后，再删除远端 ChartCore。不强推，不改旧标签。

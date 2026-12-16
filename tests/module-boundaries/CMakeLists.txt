@@ -38,7 +38,7 @@ set_tests_properties(core_boundary PROPERTIES ENVIRONMENT_MODIFICATION
 # Keep old FamilyCore pins buildable until the Family-owned type is published.
 if(NOT EXISTS "${lidar_familycore_SOURCE_DIR}/include/DAQFamily/WindProfileFrame.h")
     FetchContent_Declare(lidar_chartcore_headers
-        GIT_REPOSITORY https://github.com/Lateef-ZHOU/ChartCore.git
+        GIT_REPOSITORY https://github.com/Lateef-ZHOU/UICore.git
         GIT_TAG d3d20ad35bb6167c573d9696cc6f5832ce8c87b5
         SOURCE_SUBDIR include)
     FetchContent_MakeAvailable(lidar_chartcore_headers)
