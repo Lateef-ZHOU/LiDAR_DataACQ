@@ -12,11 +12,13 @@
 
 - 发布分支和本机主线不同。2026-12-16 核对 GitHub 主仓 master 为 `b6972cd`，`board/CMakeLists.txt` 仍从 ChartCore `bb67344` 将 `http/` 安装为 `http/charts/`；总控加载其中的谱图、趋势图、风羽和依赖资源。浏览器负责绘制，不代表构建不依赖 ChartCore。
 - 把共享网页图表及第三方许可证迁入 UICore，保持已安装的 `http/charts/` 接口和 URL 不变。把采集、处理、落盘共用的风廓线数据类型移归 FamilyCore，不能用浏览器资源替代原生数据定义。
-- 退役前用无 ChartCore 的干净目录核验原生构建、打包安装、网页资产及现有 WebSocket/任务回归；核对 GitHub 交付分支和依赖固定提交，保留可恢复的旧 QML 构建来源。已备份本地全历史（包含独立工作树引用）与 GitHub 镜像，未改变仓库。
+- 本地 UICore `1ef03f9` 收入 16 个与发布 ChartCore 对应 Git blob 一致的网页文件，路径为 `http/charts/`，Node 测试 6/6。FamilyCore `c4a0b19` 收回 `WindProfileFrame`；Windows Release FamilyCore 16/16、FamilyModels 1/1、TaskResidences `0211821` 3/3，主仓逐头编译和边界测试 1/1。用更新的 FamilyCore 时，主仓的原生边界测试和板端总控 CMake 不再取 ChartCore；老依赖固定值保留兼容支路。板端验证仅为 Windows 上生成 CMake，未编译 ARM64 程序。
+- 以 GitHub `b6972cd` 的源码和实际固定的官邸源码离线试装：不提供 ChartCore 源目录，改从 UICore 装相同的 `http/charts/`，57 个安装路径及内容一致（Chart 文件的 Windows CRLF/LF 差异归一化后复核）；已通过总控的任务启停、重连和 V5 样本测试。用本地源码覆盖分别验证了两种 CMake 装配入口；这是离线试装，不是 GitHub 切换。经检验的 `chart-web-install.patch` 与退役备份一起保存，适用于含原板端安装入口的分支。
+- 退役前，先对齐本地与 GitHub 主线、发布兼容的 UICore 与 FamilyCore 固定提交，并在计划交付的分支从空目录确认不拉 ChartCore。旧 QML 标签不改，保留恢复重建渠道。已校验含独立工作树引用的本地 bundle 与 GitHub 镜像，原 ChartCore 未删除。
 
 ## BridgeCore
 
 - 当前板端 HTTP 总控在板端由原生进程管理 CDL5；温控使用独立板端入口，不需要为双雷达联合显示恢复底层桥接。2026-12-16 在本机用设备替身与留存 V5 谱帧复跑总控，设备状态、任务端口、重连和退出清理通过；不是实机或启动验收。
-- 留存部署记录表明旧 `laser-bridge` 曾在温控切换后继续运行，其启动注册未改。它的当前状态未核对；当前板端总控尚无同等的激光遥测入口。CDL5 旧部署脚本也仍把 `cdl5-bridge` 作为回退，不能丢掉板端启动配置及回退产物。
-- 若保留激光功能，先在离线用现有 RayshiningDevice 遥测/应答测试与替身数据验证只读状态入口；现场只读确认和启动切换另行授权。替代入口和回退均验收后，才能移除旧桥接启动依赖。
+- 本地与 GitHub 主仓必须区别对待：较旧的记录曾保留 `laser-bridge`；GitHub `b6972cd` 已有原生 `lidar-laser` 和对应 HTTP 页。其 `board/workbench/boot/lidar-board-web.init` 仍会在启动时停止三套旧桥接，另外还使用旧部署位置的 CDL5 内核模块；旧 CDL5 回退脚本明确重启 `cdl5-bridge`。不应把原生替代源码存在误当成可以删除现场旧启动和回退产物。
+- 替身离线通过激光 236 项应答与 49 项遥测检查，发布总控的激光替身已纳入迁移安装后的回归。不把这些结果当现场验收；须先核对板上实际版本、启动服务和 CDL5 回退，再从启动与回退链脱钩。未接触板卡，未删除 BridgeCore。
 - 双雷达试验不等激光桥接退役：两块 Linux 板各自运行上位机并负责采集，Windows 临时程序先做两路只读状态和谱流汇总，明确来源、采集时刻和过期状态。不要把命令 WebSocket 当专用只读 API，不恢复双雷达现场联调。

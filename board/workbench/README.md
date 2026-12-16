@@ -6,7 +6,7 @@
 
 ## 构建板端业务进程
 
-从主程序根目录使用 ARM64 板端工具链，Qt Core 和 libpcap 的运行库由板端运行环境提供。HandleCore、DeviceCore、Algorithm 沿用主程序固定提交。FamilyCore 使用 `29c1323`，铭辰使用 `c2ed456`，单轴、环形和蛇形任务分别用 `febd93a`、`287b970`、`0aeffa5`。CDL5 使用带 `Cdl5DmaHandle` 的 `c7e38f9`，ChartCore 仅借用 `DataArrays.h`。两个 UAPI 目录分别使用配套内核源码中的 DMA Proxy 和 `cdl5-ctrl.h`。
+从主程序根目录使用 ARM64 板端工具链，Qt Core 和 libpcap 的运行库由板端运行环境提供。HandleCore、DeviceCore、Algorithm 沿用主程序固定提交。FamilyCore 使用 `29c1323`，铭辰使用 `c2ed456`，单轴、环形和蛇形任务分别用 `febd93a`、`287b970`、`0aeffa5`。CDL5 使用带 `Cdl5DmaHandle` 的 `c7e38f9`。旧版 FamilyCore 借用 ChartCore 的 `DataArrays.h`；使用具备 `include/DAQFamily/WindProfileFrame.h` 的新版 FamilyCore 时，省略下面的 `LIDAR_CHARTCORE_SOURCE`。两个 UAPI 目录分别使用配套内核源码中的 DMA Proxy 和 `cdl5-ctrl.h`。
 
 ```sh
 cmake -S board/workbench -B build/board-workbench \
