@@ -9,9 +9,9 @@ paths, and nginx. It does not use old network adapters as a fallback.
 The Node executable is shared at `/root/apps/nodejs/node`; each selected
 release carries its own native `lidar-workbench`, `lidar-temperature` and
 `lidar-laser` executables at the release root. Stage their runtime libraries
-under `lib/`; the boot script also searches `lib/temperature/` for the
-temperature helper's libraries (`LD_LIBRARY_PATH="$APP/lib:$APP/lib/temperature"`).
-No files under the retired `/root/apps/lidar-temperature` directory are needed.
+together under the release's shared `lib/` directory
+(`LD_LIBRARY_PATH="$APP/lib"`). There is no temperature-specific library
+directory or dependency on the retired `/root/apps/lidar-temperature` directory.
 
 A deployable release must include the existing, target-kernel-matched
 cdl5-ctrl.ko in app/lib/modules/ (lib/modules/ below the CMake install prefix). Pass the trusted

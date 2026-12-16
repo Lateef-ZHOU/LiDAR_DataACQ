@@ -61,7 +61,7 @@ npm --prefix /path/to/package/app/board/workbench ci --omit=dev
 
 ```sh
 cd /path/to/package/app/board/workbench
-LD_LIBRARY_PATH=/path/to/package/lib:/path/to/package/lib/temperature \
+LD_LIBRARY_PATH=/path/to/package/lib \
   /root/apps/nodejs/node serve.mjs \
   --native /path/to/package/lidar-workbench \
   --temperature-source /path/to/package/lidar-temperature \

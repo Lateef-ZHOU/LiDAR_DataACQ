@@ -56,7 +56,7 @@ touch "$root/app/app/lib/modules/cdl5-ctrl.ko"
 cat >"$root/nodejs/node" <<EOF
 #!/bin/sh
 test "\$1" = "$root/app/app/board/workbench/serve.mjs" || exit 1
-test "\$LD_LIBRARY_PATH" = "$root/app/lib:$root/app/lib/temperature" || exit 1
+test "\$LD_LIBRARY_PATH" = "$root/app/lib" || exit 1
 while [ "\$#" -gt 1 ] && [ "\$1" != --temperature-source ]; do shift; done
 test "\$#" -gt 1 && test "\$2" = "$root/app/lidar-temperature" || exit 1
 printf '%s\n' http://127.0.0.1:8780/
