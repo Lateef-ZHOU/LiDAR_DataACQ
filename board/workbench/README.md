@@ -1,5 +1,8 @@
 # 板端 Web 总控
 
+> **Dependency cutover:** New native builds use the FamilyCore-owned `WindProfileFrame.h`. The pinned HTTP package still uses its verified FamilyCore web revision independently. For an older native FamilyCore checkout, pass `-DLIDAR_CHARTCORE_SOURCE` with an archived `include/DataArrays.h`. Web charts are installed from UICore at the same `http/charts/` path.
+
+
 总控为每台设备提供独立的连接和断开按钮。总控、任务页和设备页向板端提交命令，连接、占用和执行阶段用板端回报显示。板端校验命令并返回拒绝原因。浏览器与板端失联时会提示命令未发送。任务表单初始化后可继续编辑本地草稿，运行中的任务使用启动时提交的设置。激光出光表单需要设备回报的可选脉宽。
 
 总控默认端口为 `8780`。CDL5、业贤温控、铭辰转台和镭晟激光分别使用 `8769`、`8770`、`8771` 和 `8772`，从总控在浏览器新标签页打开。总控右侧常驻单轴采集、环形四轴和蛇形四轴三个任务。转台、采集卡及波束参数保存在当前浏览器，任务页「预览波束」及总控或任务页的「开始」会随请求提交当前选择与参数。板端保留任务运行状态。「结束」停止运行，任务页可继续使用。
@@ -28,7 +31,6 @@ cmake -S board/workbench -B build/board-workbench \
   -DLIDAR_FIXEDTASK_SOURCE=/path/to/FixedTask \
   -DLIDAR_CYCLETASK_SOURCE=/path/to/CycleTask \
   -DLIDAR_SNAKETASK_SOURCE=/path/to/SnakeTask \
-  -DLIDAR_CHARTCORE_SOURCE=/path/to/ChartCore \
   -DLIDAR_RAPIDJSON_SOURCE=/path/to/rapidjson \
   -DLIDAR_DMA_PROXY_SOURCE=/path/to/DmaProxy \
   -DLIDAR_CDL5_CTRL_SOURCE=/path/to/cdl5-ctrl

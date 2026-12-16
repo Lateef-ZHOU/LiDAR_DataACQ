@@ -44,6 +44,7 @@ install_http_module(lidar_snaketask SnakeTask snake index.html)
 
 install(FILES workbench/serve.mjs workbench/web.mjs workbench/runtime.mjs workbench/serial-connection.mjs
     workbench/package.json workbench/package-lock.json DESTINATION board/workbench)
-install(DIRECTORY workbench/public/ DESTINATION board/workbench/public)
+install(FILES workbench/public/index.html workbench/public/workbench.js
+    DESTINATION board/workbench/public)
 install(FILES workbench/boot/nginx.conf DESTINATION board/workbench/boot)
 install(PROGRAMS workbench/boot/lidar-board-web.init DESTINATION board/workbench/boot)
