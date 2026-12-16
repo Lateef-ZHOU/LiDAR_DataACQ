@@ -1,5 +1,7 @@
 > **HandleCore、DeviceCore 为冻结库**：修改须用户显式确认。
 
+> **当前入口：** 主仓应用仅支持板端 HTTP 总控，见 [README](README.md)。下方 Windows/QML 启动、打包、装配和冒烟信息仅供回溯。
+
 # LiDAR_DataACQ：维护入口
 
 本文件只放**现状快照**和**长期规则**，供新会话自动读取，须保持在 100 行以内。带日期的裁定流水与验证证据写入 [维护操作](docs/maintenance/validation.md)，用户可见的版本变化写入 CHANGELOG。当前进度和剩余事项见 [current](docs/tasks/current.md)，每阶段工作完成后更新。`docs/archive/` 下的归档文件默认不读，仅在追溯时查阅。

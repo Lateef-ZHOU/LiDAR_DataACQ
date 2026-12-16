@@ -11,3 +11,6 @@ docs/*.html
 docs/*.pdf
 build-release/
 build-release-*.log
+
+# Dependencies installed locally for HTTP fixture tests.
+node_modules/

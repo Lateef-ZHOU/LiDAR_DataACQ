@@ -1,5 +1,7 @@
 # Handle 独立依赖
 
+> **现行主仓只保留 HTTP 应用。** 下方关于 Windows 主程序及 QML/Quick 的说明是历史记录，不改变 HandleCore 支持的平台。
+
 2026-10-24：HandleCore 已以 MIT 许可证发布至公开仓库 [Lateef-ZHOU/HandleCore](https://github.com/Lateef-ZHOU/HandleCore)，版权署名为周涛（ZHOU TAO）。`HandleBase.h`、通用 SerialHandle/SerialPort、可选 PcapHandle/PcapProtocol/PcapInterfaces 及独立测试在该库维护；PelcoDHandle/PelcoDProtocol 归 SqafDevice；仿真 Handle、内部协议、运动模型及合成器归对应官邸。
 
 ## 主程序接入

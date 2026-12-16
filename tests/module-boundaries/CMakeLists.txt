@@ -4,9 +4,6 @@ find_package(Qt6 REQUIRED COMPONENTS Core)
 set(REPO "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 include("${REPO}/cmake/HandleDependency.cmake")
 include("${REPO}/cmake/CoreModules.cmake")
-if(TARGET Qt6::Qml OR TARGET Qt6::Quick OR TARGET Qt6::Gui)
-    message(FATAL_ERROR "Backend-only consumer unexpectedly loaded GUI/QML dependencies")
-endif()
 # One translation unit per public header catches missing direct includes without a GUI umbrella.
 file(GLOB_RECURSE headers "${lidar_algorithm_SOURCE_DIR}/include/*.h"
     "${lidar_devicecore_SOURCE_DIR}/include/*.h" "${lidar_familycore_SOURCE_DIR}/include/*.h")
@@ -38,3 +35,15 @@ enable_testing()
 add_test(NAME core_boundary COMMAND core_boundary_probe)
 set_tests_properties(core_boundary PROPERTIES ENVIRONMENT_MODIFICATION
     "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+# Only DataArrays.h is needed by the native DAQ headers; never configure ChartCore's GUI.
+FetchContent_Declare(lidar_chartcore_headers
+    GIT_REPOSITORY https://github.com/Lateef-ZHOU/ChartCore.git
+    GIT_TAG d3d20ad35bb6167c573d9696cc6f5832ce8c87b5
+    SOURCE_SUBDIR include)
+FetchContent_MakeAvailable(lidar_chartcore_headers)
+target_include_directories(core_headers PRIVATE "${lidar_chartcore_headers_SOURCE_DIR}/include")
+target_include_directories(core_boundary_probe PRIVATE "${lidar_chartcore_headers_SOURCE_DIR}/include")
+
+if(TARGET Qt6::Qml OR TARGET Qt6::Quick OR TARGET Qt6::Gui)
+    message(FATAL_ERROR "Backend-only consumer unexpectedly loaded GUI/QML dependencies")
+endif()

@@ -1,5 +1,7 @@
 # 设备生命周期与请求交付验证
 
+> **历史混合测试源。** 保留设备生命周期与任务协程用例。原构建依赖 QML 图表与页面，随桌面入口停用；复查旧测试请使用历史提交。
+
 本目录使用当前 DeviceCore / TaskCore 参数接口，覆盖连接、请求、完成交付、锁和取消。生产族模板直接继承 Device 与纯 C++ 族接口，唯一 QObject 来自 Handle；请求以参数提交，首次启动和重试都据此创建新 Collector。
 
 `probe.cpp` 的少量组合对象和流回调仅用于注入受控收包、阻塞屏障和销毁审计，不代表生产官邸仍持有独立 Core 或回调成员。`family_contracts.cpp` 检查 GMBFamily / DAQFamily 为非 QObject 的族接口，以及生产官邸的继承关系。

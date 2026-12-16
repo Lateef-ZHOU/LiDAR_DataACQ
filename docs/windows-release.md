@@ -1,5 +1,7 @@
 # Windows x64 硬件测试版 3.3.2
 
+> **历史发布说明：** 当前主仓不再构建 Windows/QML 应用。已有发布、校验值和标签不变。复查旧版请使用相应 Git 标签。
+
 适用于 Windows 10/11 x64，显卡和驱动须支持 Direct3D 11。压缩包自带 Qt 和 VC 运行库。四台设备页均通过网口通信，Windows 端无需串口运行库。
 
 1. 从 [Npcap 官网](https://npcap.com/#download) 安装 Npcap。网卡驱动和 Npcap 运行库由目标电脑提供。

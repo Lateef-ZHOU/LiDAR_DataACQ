@@ -1,5 +1,12 @@
 # 维护操作
 
+## 主仓 QML 退役
+
+- 在隔离工作树从 `bdd8771` 验证。Windows x64 Release 编译主仓无界面核心与公共头，`core_boundary` 通过（1/1）。ChartCore 只取固定版本的数据结构头文件，不执行其构建。
+- 用本次工作树运行 `node board/workbench/tests/lifecycle.mjs ASSETS_ROOT`，Node 24.22.3、ws 8.23.1。回环测试通过：替身设备连接、任务独立端口、重连状态、录制 V5 原谱及任务销毁。板端源码与基线一致。
+- 未重建 Linux ARM64 板端原生产物；未启动、连接或部署实板，也未改动正式发布或标签。保留历史混合设备测试源码；其 QML 构建入口停用。
+
+
 带日期的验证证据按时间倒序排列。2026-11-17 之前的完整原文见 [归档](../archive/validation-2026-11-19.md)。当前进度见 [current](../tasks/current.md)。
 
 ## 2026-12-10 总控环形四轴首轮实测（用户定）

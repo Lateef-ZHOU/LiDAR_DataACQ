@@ -1,5 +1,7 @@
 # 模块与官邸
 
+> **现行构建：** Qt Core 保留。下方桌面 QML 装配和插件导入信息仅供追溯。现行应用见 [板端总控](../board/workbench/README.md)。
+
 2026-11-14 本地更名：TaskCore → FamilyCore，DeviceCoro.h 下移 DeviceCore。当前使用相邻源码覆盖，新的主目标为 `Lidar::FamilyCore`，覆盖变量为 `FETCHCONTENT_SOURCE_DIR_LIDAR_FAMILYCORE`。远端仓库尚未改名或推送，Git URL 与旧固定提交暂保留；以下历史发布记录不代表本轮远端已更新。
 
 2026-11-12 依赖发布：DeviceCore 固定为 `2686df4ad1da92fcc4b4bde582cbeffc46a30040`，TaskCore 固定为 `6433d81c793cee227adce7ca2e355197e4965202`，这几轮整理已推送 GitHub。主程序所需的 Algorithm 和十个设备、任务仓库配套提交也已推送；下表全部使用远端地址及完整提交号。原 `build/` 已清除自有依赖的相邻源码覆盖，18 项远端检出均与声明一致；构建与验证证据见维护操作。此前手动运动切换与收包线程耗时两项待办保持，不发新 Release。
