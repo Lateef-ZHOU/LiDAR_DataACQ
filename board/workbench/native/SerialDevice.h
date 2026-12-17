@@ -5,6 +5,7 @@
 #include <QObject>
 #include <QProcess>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 #include <functional>
 
@@ -26,6 +27,9 @@ public:
     SerialDevice &operator=(SerialDevice &&) = delete;
 
     [[nodiscard]] bool open();
+    [[nodiscard]] bool open(const QString &serialPort);
+    [[nodiscard]] static QStringList ports();
+    [[nodiscard]] bool holdsPort(const QString &path) const { return active_ && serialPort_ == path; }
     void close();
     [[nodiscard]] bool send(const QJsonObject &command);
 
@@ -39,7 +43,8 @@ private:
 
     const QString id_;
     const QString program_;
-    const QString serialPort_;
+    const QString defaultPort_;
+    QString serialPort_;
     const Event publish_;
     QProcess process_;
     QTimer deadline_;

@@ -1,4 +1,8 @@
 #include "SerialDevice.h"
+#include <QDir>
+#if defined(__linux__)
+#include <sys/stat.h>
+#endif
 
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -18,7 +22,7 @@ constexpr int terminateGraceMs = 750;
 SerialDevice::SerialDevice(QString id, QString program, QString serialPort,
                            Event onEvent, QObject *parent)
     : QObject(parent), id_(std::move(id)), program_(std::move(program)),
-      serialPort_(std::move(serialPort)), publish_(std::move(onEvent)),
+      defaultPort_(std::move(serialPort)), publish_(std::move(onEvent)),
       process_(this), deadline_(this)
 {
     process_.setProcessChannelMode(QProcess::ForwardedErrorChannel);
@@ -68,12 +72,31 @@ SerialDevice::~SerialDevice()
     process_.waitForFinished(terminateGraceMs);
 }
 
-bool SerialDevice::open()
+QStringList SerialDevice::ports()
+{
+    QStringList result;
+#if defined(__linux__)
+    const QDir sys("/sys/class/tty");
+    const auto devices = sys.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    for (const auto &name : devices) {
+        if (!QFileInfo::exists(sys.filePath(name + "/device"))) continue;
+        const auto path = "/dev/" + name;
+        struct stat entry {};
+        if (::stat(QFile::encodeName(path).constData(), &entry) == 0 && S_ISCHR(entry.st_mode))
+            result.append(path);
+    }
+#endif
+    return result;
+}
+
+bool SerialDevice::open() { return open(defaultPort_); }
+
+bool SerialDevice::open(const QString &port)
 {
     Q_ASSERT(thread() == QThread::currentThread());
     if (active_) return !closing_;
     const QFileInfo executable(program_);
-    if (id_.isEmpty() || serialPort_.isEmpty() || !executable.isAbsolute() ||
+    if (id_.isEmpty() || port.isEmpty() || !executable.isAbsolute() ||
         !executable.isFile() || !executable.isExecutable()) {
         report(QStringLiteral("未配置串口和可执行程序的绝对路径"));
         return false;
@@ -83,6 +106,7 @@ bool SerialDevice::open()
     closing_ = false;
     termSent_ = false;
     process_.setProgram(program_);
+    serialPort_ = port;
     process_.setArguments({serialPort_});
     process_.start(QIODevice::ReadWrite);
     // FailedToStart can be emitted synchronously on some platforms.

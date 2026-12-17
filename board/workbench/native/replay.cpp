@@ -86,7 +86,9 @@ int main(int argc, char **argv)
                                   {"state", QJsonObject{{"running", false},
                                                         {"phase", "offline_fixture"}}}});
                 }
-            }, args.value(9), false, pages);
+            }, args.value(9), false, pages, {}, [](const QString &id) {
+                return QJsonArray{QJsonObject{{"id", "fixture-" + id}, {"label", "fixture " + id}}};
+            });
         model = &assembly;
         QTimer storage;
         QObject::connect(&storage, &QTimer::timeout, &app, [&] { assembly.reportStorage(); });

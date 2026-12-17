@@ -105,8 +105,14 @@ def main(exe, installed_http, public, cdl5_js, raw, metadata, reference):
                 assert ask(temp, "1", "getState")["state"]["phase"] == "offline"
                 assert ask(laser, "1", "getState")["state"]["phase"] == "offline"
                 assert ask(temp, "2", "set", {"parameter": "TCADJTEMP", "value": 27})["type"] == "error"
-                assert ask(root, "connect-t", "connect", {"device": "temperature"})["type"] == "accepted"
-                assert ask(root, "connect-l", "connect", {"device": "laser"})["type"] == "accepted"
+                assert ask(root, "connect-t", "connect", {"device": "temperature"})["type"] == "error"
+                for client, name in ((temp, "temperature"), (laser, "laser")):
+                    opts = ask(client, "list", "enumerateConnections")
+                    assert opts["phase"] == "offline" and opts["options"][0]["id"] == "fixture-" + name
+                    assert ask(client, "refresh", "enumerateConnections") == opts
+                    assert ask(client, "invalid", "connect")["type"] == "error"
+                assert ask(temp, "connect-t", "connect", {"resource": "fixture-temperature"})["type"] == "accepted"
+                assert ask(laser, "connect-l", "connect", {"resource": "fixture-laser"})["type"] == "accepted"
                 assert ask(temp, "3", "getState")["state"]["phase"] == "online"
                 assert ask(laser, "3", "getState")["state"]["phase"] == "online"
                 assert ask(temp, "4", "set", {"parameter": "TCADJTEMP", "value": 27})["type"] == "accepted"
@@ -123,8 +129,8 @@ def main(exe, installed_http, public, cdl5_js, raw, metadata, reference):
                     raise AssertionError("gimbal result leaked: " + str(unrelated.recv()))
                 except websocket.WebSocketTimeoutException:
                     pass
-                assert ask(root, "disconnect-l", "disconnect", {"device": "laser"})["type"] == "accepted"
-                assert ask(root, "disconnect-t", "disconnect", {"device": "temperature"})["type"] == "accepted"
+                assert ask(laser, "disconnect-l", "disconnect")["type"] == "accepted"
+                assert ask(temp, "disconnect-t", "disconnect")["type"] == "accepted"
                 assert ask(laser, "7", "getState")["state"]["phase"] == "offline"
             with closing(connect(total, "/control")) as root, closing(connect(cdl5, "/control")) as card, \
                  closing(connect(cdl5, "/spectra")) as spectrum:

@@ -34,11 +34,14 @@ struct DevicePorts {
 
 class Assembly {
 public:
+    using Enumerate = std::function<QJsonArray(const QString &)>;
     using Business = std::function<void(const QJsonObject &)>;
     Assembly(QString installedHttp, QString workbenchPublic, QString nativeCdl5Js,
              std::uint16_t totalPort, std::uint16_t cdl5Port, Business business,
-             QString spectrumRoot = {}, bool requireEmmc = true, DevicePorts pages = {}, QStringList unavailable = {});
-    Assembly(Lidar::UI::Assets gimbalAssets, std::uint16_t gimbalPort, Business business);
+             QString spectrumRoot = {}, bool requireEmmc = true, DevicePorts pages = {}, QStringList unavailable = {},
+             Enumerate enumerate = {});
+    Assembly(Lidar::UI::Assets gimbalAssets, std::uint16_t gimbalPort, Business business,
+             Enumerate enumerate = {});
     Assembly(const Assembly &) = delete;
     Assembly &operator=(const Assembly &) = delete;
 
@@ -51,6 +54,8 @@ private:
     QJsonObject totalCommand(const Lidar::UI::Command &command);
     QJsonObject cdl5Command(const Lidar::UI::Command &command);
     QJsonObject auxiliaryCommand(const QString &id, const Lidar::UI::Command &command);
+    QJsonObject connectionCommand(const QString &id, const QString &op, const QJsonObject &args);
+    QJsonObject connectionState(const QString &id) const;
     QJsonObject gimbalControl() const;
     QJsonObject state() const;
     QJsonObject taskState(const QString &id) const;
@@ -58,6 +63,7 @@ private:
 
     void addDevicePage(QString id, QString name, std::uint16_t port, Lidar::UI::Assets assets);
     const Business business_;
+    const Enumerate enumerate_;
     const QStringList unavailable_;
     std::map<QString, QJsonObject> devices_;
     std::map<QString, QJsonObject> tasks_;

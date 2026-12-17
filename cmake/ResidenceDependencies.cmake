@@ -41,7 +41,7 @@ FetchContent_Declare(lidar_sqafdevice
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/SqafDevice")
 FetchContent_Declare(lidar_mcztdevice
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/McztDevice.git
-    GIT_TAG be0e7208c4b7d6bce5472fbc010046efae6a6152
+    GIT_TAG 9278103d8a5aa71b1b9a9152dc92b6b5c56cd4c9
     SOURCE_SUBDIR "${LIDAR_RESIDENCE_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/McztDevice")
 FetchContent_Declare(lidar_simgimbaldevice

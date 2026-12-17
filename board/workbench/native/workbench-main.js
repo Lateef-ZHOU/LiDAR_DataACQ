@@ -87,11 +87,7 @@ function render({ devices, tasks, logs }) {
         let row = deviceRows.get(id);
         if (!row) {
             const link = path ? pageLink(port, path, "打开设备页") : null;
-            const item = entry(name, "", [
-                action("连接", { type: "connect", device: id }),
-                action("断开", { type: "disconnect", device: id }),
-                ...(link ? [link] : []),
-            ]);
+            const item = entry(name, "", link ? [link] : []);
             row = { status: item.querySelector(".subtext"), link };
             deviceRows.set(id, row);
             byId("devices").append(item);

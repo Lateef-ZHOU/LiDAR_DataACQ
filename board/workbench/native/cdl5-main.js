@@ -1,3 +1,5 @@
+import { deviceConnection } from "./device-connection.js";
+const bindDeviceConnection = deviceConnection("DMA 设备");
 import { SpectrumPlot } from "./spectrum.js";
 import { WindMesh } from "./wind-mesh.js";
 import { RadialProfile } from "./radial-profile.js";
@@ -107,6 +109,7 @@ function connectCaptureControls() {
 
     function connect() {
         socket = openSocket("/control");
+        bindDeviceConnection(socket);
         socket.addEventListener("open", () => {
             command("getState");
             command("storageStatus");

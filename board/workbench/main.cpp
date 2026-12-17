@@ -2,6 +2,10 @@
 #include "native/WorkbenchUi.h"
 #include "native/WorkbenchNetwork.h"
 #include "native/SerialDevice.h"
+#include "native/PcapConnection.h"
+#include <QFile>
+#include <QFileInfo>
+#include <sys/stat.h>
 #include "native/SpectrumMetadataQt.h"
 #include <QTimer>
 #include <thread>
@@ -33,8 +37,8 @@ qint64 millis(RxTime time)
 class WorkbenchRuntime final : public QObject
 {
 public:
-    WorkbenchRuntime(QString interfaceName, std::string dma, NativeWorkbench::Assembly &web)
-        : interface_(std::move(interfaceName)), dmaPath_(std::move(dma)), web_(web),
+    WorkbenchRuntime(std::string dma, NativeWorkbench::Assembly &web)
+        : dmaPath_(std::move(dma)), web_(web),
           cdl5_([this](const auto &frame) { publishFrame(frame); })
     {
         connect(&gimbal_, &McztDevice::connectionChanged, this, [this](Phase phase) {
@@ -100,7 +104,7 @@ private:
                 {"holder", owner(gimbal_)}, {"interfaceName", interface_}});
         notify({{"type", "device"}, {"device", "cdl5"}, {"phase", cdl5Phase_}, {"holder", owner(cdl5_)}});
         if (!cdl5_.isOpen()) {
-            notify({{"type", "captureState"}, {"phase", "fault"}, {"failure", "请在总控连接采集卡"}});
+            notify({{"type", "captureState"}, {"phase", "fault"}, {"failure", "请在设备页连接采集卡"}});
         } else if (!cdl5_.holder()) {
             notify({{"type", "captureState"}, {"phase", "idle"}});
         } else {
@@ -137,12 +141,12 @@ public:
         const auto type = request.value("type").toString();
         const auto id = request.value("id").toString();
         if (type == "connect" || type == "disconnect") {
-            changeConnection(request.value("device").toString(), type == "connect");
+            changeConnection(request.value("device").toString(), type == "connect", request.value("resource").toString());
         } else if (type == "gimbalCommand") {
             const auto message = NativeWorkbench::executeGimbalCommand(gimbal_, request.value("action").toString(), request.value("values").toObject());
             notify(NativeWorkbench::gimbalResult(request.value("requestId"), message));
         } else if (type == "capture") {
-            if (!cdl5_.isOpen()) report("请在总控连接采集卡");
+            if (!cdl5_.isOpen()) report("请在设备页连接采集卡");
             else if (cdl5_.holder()) report("采集卡已被占用");
             else cdl5_.startTest(1, false, {}, QUuid::createUuid().toString().toStdString());
         } else if (type == "stopCapture") {
@@ -167,20 +171,27 @@ private:
         notify({{"type", "gimbalMounting"}, {"mounting", NativeWorkbench::gimbalMounting(mounting)}});
     }
 
-    void changeConnection(const QString &id, bool open)
+    void changeConnection(const QString &id, bool open, const QString &resource)
     {
+        const auto failed = [&](const QString &message) {
+            notify({{"type", "connectionError"}, {"device", id}, {"message", message}});
+        };
         if (id == "gimbal") {
             if (open && gimbalPhase_ == "offline") {
-                const auto names = gimbal_.connectionParameters().value("networkInterfaceOptions").toStringList();
-                const auto index = names.indexOf(interface_);
-                if (index >= 0 && gimbal_.open(static_cast<int>(index))) gimbalPhase_ = QStringLiteral("connecting");
-                else report("转台连接请求未提交");
-            } else if (!open) gimbal_.close();
+                const auto adapter = NativeWorkbench::pcapConnection(resource);
+                if (!adapter) return failed(QStringLiteral("所选网卡已不可用，请刷新"));
+                if (!gimbal_.openNetwork(*adapter)) return failed(QStringLiteral("转台连接请求未提交"));
+                interface_ = QString::fromStdString(adapter->friendlyName);
+                gimbalPhase_ = QStringLiteral("connecting");
+            } else if (!open && !gimbal_.holder()) gimbal_.close();
         } else if (id == "cdl5") {
             if (open && cdl5Phase_ == "offline") {
-                if (cdl5_.open(Cdl5DmaHandle::parameters(dmaPath_))) cdl5Phase_ = QStringLiteral("connecting");
-                else report("采集卡连接请求未提交");
-            } else if (!open) cdl5_.close();
+                if (resource != QString::fromStdString(dmaPath_))
+                    return failed(QStringLiteral("所选 DMA 不属于此采集卡"));
+                if (!cdl5_.open(Cdl5DmaHandle::parameters(dmaPath_)))
+                    return failed(QStringLiteral("采集卡连接请求未提交"));
+                cdl5Phase_ = QStringLiteral("connecting");
+            } else if (!open && !cdl5_.holder()) cdl5_.close();
         }
         deviceState();
     }
@@ -297,16 +308,46 @@ int main(int argc, char **argv)
                     return;
                 }
                 bool accepted = true;
-                if (operation == "connect") accepted = serial->open();
+                if (operation == "connect") {
+                    const auto resource = command.value("resource").toString();
+                    const auto path = QFileInfo(resource).canonicalFilePath();
+                    auto *other = serial == temperature ? laser : temperature;
+                    if (!resource.startsWith("/dev/") || !NativeWorkbench::SerialDevice::ports().contains(path) ||
+                        (other && other->holdsPort(path))) {
+                        assembly->event({{"type", "connectionError"}, {"device", device},
+                                         {"message", QStringLiteral("串口不可用或已被另一设备占用，请刷新")}});
+                        return;
+                    }
+                    accepted = serial->open(path);
+                }
                 else if (operation == "disconnect") serial->close();
                 else {
                     auto body = command;
                     body.remove("device");
                     accepted = serial->send(body);
                 }
-                if (!accepted) assembly->event({{"type", "error"}, {"device", device},
+                if (!accepted) assembly->event({{"type", operation == "connect" ? "connectionError" : "error"}, {"device", device},
                                                 {"message", QStringLiteral("串口设备未接收命令")}});
-            }, "/data/emmc", true, pages);
+            }, "/data/emmc", true, pages, {}, [&](const QString &device) {
+                if (device == "gimbal") return NativeWorkbench::pcapConnections();
+                QJsonArray options;
+                if (device == "cdl5") {
+                    struct stat dma {}, ctrl {};
+                    if (::stat(QFile::encodeName(arguments[2]).constData(), &dma) == 0 && S_ISCHR(dma.st_mode) &&
+                        ::stat("/dev/cdl5_ctrl", &ctrl) == 0 && S_ISCHR(ctrl.st_mode))
+                        options.append(QJsonObject{{"id", arguments[2]}, {"label", arguments[2]}});
+                } else {
+                    const auto ports = NativeWorkbench::SerialDevice::ports();
+                    const auto configured = device == "temperature" ? arguments.value(12) : arguments.value(14);
+                    const auto canonical = QFileInfo(configured).canonicalFilePath();
+                    if (configured.startsWith("/dev/") && ports.contains(canonical))
+                        options.append(QJsonObject{{"id", configured}, {"label", configured}});
+                    for (const auto &port : ports)
+                        if (port != canonical)
+                            options.append(QJsonObject{{"id", port}, {"label", port}});
+                }
+                return options;
+            });
         assembly = &web;
         std::unique_ptr<NativeWorkbench::SerialDevice> temperatureOwner, laserOwner;
         if (allPages) {
@@ -316,7 +357,7 @@ int main(int argc, char **argv)
             temperature = temperatureOwner.get();
             laser = laserOwner.get();
         }
-        WorkbenchRuntime business(arguments[1], arguments[2].toStdString(), web);
+        WorkbenchRuntime business(arguments[2].toStdString(), web);
         runtime = &business;
         for (const auto *id : {"fixed", "cycle", "snake"})
             business.command({{"type", "createTask"}, {"id", id}, {"kind", id}});

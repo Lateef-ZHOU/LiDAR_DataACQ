@@ -1,3 +1,5 @@
+import { deviceConnection } from "./device-connection.js";
+const bindDeviceConnection = deviceConnection("网卡");
 import { createTrend } from "./trend.js";
 
 const byId = (id) => document.getElementById(id);
@@ -117,6 +119,7 @@ function connect() {
     const url = new URL("/control", location.href);
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     socket = new WebSocket(url);
+    bindDeviceConnection(socket);
     const initialId = "gimbal-init";
     socket.addEventListener("open", () => {
         history.length = 0;

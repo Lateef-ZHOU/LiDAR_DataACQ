@@ -108,6 +108,7 @@ Assets cdl5Assets(const QDir &http, const QString &nativeJs)
     asset(assets, "/build/cdl5.wasm", http, "cdl5/wasm/cdl5.wasm", "application/wasm");
     const QFileInfo source(nativeJs);
     asset(assets, "/main.js", source.dir(), source.fileName(), js);
+    asset(assets, "/device-connection.js", source.dir(), "device-connection.js", js);
     for (const auto *name : {"radial-profile.js", "spectrum.js", "time-plot.js", "wind-barbs.js", "wind-mesh.js",
                              "vendor/echarts.common.min.js", "vendor/three.module.js", "vendor/three.core.js",
                              "vendor/OrbitControls.js"})
@@ -127,6 +128,7 @@ Assets auxiliaryAssets(const QDir &http, const QDir &native, const QString &id)
     asset(assets, "/vendor/echarts.common.min.js", http, "charts/vendor/echarts.common.min.js", js);
     const auto script = id == "temperature" ? "/app.js" : "/" + id.toStdString() + ".js";
     asset(assets, script, native, id + "-main.js", js);
+    asset(assets, "/device-connection.js", native, "device-connection.js", js);
     asset(assets, "/" + id.toStdString() + ".css", http, prefix + id + ".css", css);
     return assets;
 }
@@ -175,8 +177,8 @@ void Endpoint::spectrum(std::shared_ptr<const SpectrumPacket> packet) const { se
 
 Assembly::Assembly(QString installedHttp, QString workbenchPublic, QString nativeCdl5Js,
                    std::uint16_t totalPort, std::uint16_t cdl5Port, Business business,
-                   QString spectrumRoot, bool requireEmmc, DevicePorts pages, QStringList unavailable)
-    : business_(std::move(business)), unavailable_(std::move(unavailable)), storage_(std::move(spectrumRoot), requireEmmc),
+                   QString spectrumRoot, bool requireEmmc, DevicePorts pages, QStringList unavailable, Enumerate enumerate)
+    : business_(std::move(business)), enumerate_(std::move(enumerate)), unavailable_(std::move(unavailable)), storage_(std::move(spectrumRoot), requireEmmc),
       totalPort_(totalPort), cdl5Port_(cdl5Port),
       total_(std::make_shared<Endpoint>(totalAssets(QDir(installedHttp), QDir(workbenchPublic), QFileInfo(nativeCdl5Js).dir()),
                                         [this](const Command &c){ return totalCommand(c); })),
@@ -201,8 +203,8 @@ Assembly::Assembly(QString installedHttp, QString workbenchPublic, QString nativ
                                       {"logs", QJsonArray{}}});
 }
 
-Assembly::Assembly(Assets gimbalAssets, std::uint16_t port, Business business)
-    : business_(std::move(business)), storage_({}, false),
+Assembly::Assembly(Assets gimbalAssets, std::uint16_t port, Business business, Enumerate enumerate)
+    : business_(std::move(business)), enumerate_(std::move(enumerate)), storage_({}, false),
       totalPort_(0), cdl5Port_(0)
 {
     addDevicePage("gimbal", QStringLiteral("铭辰转台"), port, std::move(gimbalAssets));
@@ -273,13 +275,6 @@ QJsonObject Assembly::totalCommand(const Command &command)
     if (op == "getState") return state();
     const auto id = args.value("id").toString();
     if (op == "getTask") return taskState(id);
-    if (op == "connect" || op == "disconnect") {
-        const auto device = args.value("device").toString();
-        if (unavailable_.contains(device)) return error(QStringLiteral("此装配未提供该设备后端"));
-        if (!devices_.contains(device)) return error(QStringLiteral("设备不存在"));
-        business_({{"type", op}, {"device", device}});
-        return accepted();
-    }
     if (op != "startTask" && op != "previewTask" && op != "stopTask")
         return error(QStringLiteral("无法识别总控命令"));
     if (!tasks_.contains(id) || !tasks_.at(id).value("ready").toBool())
@@ -303,9 +298,45 @@ QJsonObject Assembly::totalCommand(const Command &command)
     return accepted();
 }
 
+QJsonObject Assembly::connectionState(const QString &id) const
+{
+    const auto &device = devices_.at(id);
+    return {{"type", "connectionState"}, {"phase", device.value("phase")},
+            {"holder", device.value("holder")}};
+}
+
+QJsonObject Assembly::connectionCommand(const QString &id, const QString &op, const QJsonObject &args)
+{
+    if (unavailable_.contains(id) || !enumerate_)
+        return error(QStringLiteral("此装配未提供该设备后端"));
+    if (op == "enumerateConnections") {
+        auto reply = connectionState(id);
+        reply.insert("type", "connectionOptions");
+        reply.insert("options", enumerate_(id));
+        return reply;
+    }
+    const auto &device = devices_.at(id);
+    const auto phase = device.value("phase").toString();
+    if (op == "connect") {
+        const auto resource = args.value("resource").toString();
+        if (resource.trimmed().isEmpty() || resource.size() > 512 || resource.contains(QChar::Null))
+            return error(QStringLiteral("请选择连接资源"));
+        if (phase != "offline") return error(QStringLiteral("请先断开当前连接"));
+        business_({{"type", op}, {"device", id}, {"resource", resource}});
+    } else {
+        if (!device.value("holder").toString().isEmpty()) return error(QStringLiteral("设备正在使用，请先停止任务或采集"));
+        if (phase != "online" && phase != "connecting") return error(QStringLiteral("设备没有可断开的连接"));
+        business_({{"type", op}, {"device", id}});
+    }
+    return accepted();
+}
+
 QJsonObject Assembly::cdl5Command(const Command &command)
 {
     if (command.op == "getState") return capture_;
+    const auto op = QString::fromStdString(command.op);
+    if (op == "enumerateConnections" || op == "connect" || op == "disconnect")
+        return connectionCommand("cdl5", op, arguments(command));
     if (unavailable_.contains("cdl5")) return error(QStringLiteral("此装配未提供 CDL5 后端"));
     if (command.op == "storageStatus" || command.op == "listDirectories" || command.op == "saveDirectory"
         || command.op == "startSaving" || command.op == "stopSaving")
@@ -334,6 +365,8 @@ QJsonObject Assembly::auxiliaryCommand(const QString &id, const Command &command
 {
     const auto op = QString::fromStdString(command.op);
     const auto args = arguments(command);
+    if (op == "enumerateConnections" || op == "connect" || op == "disconnect")
+        return connectionCommand(id, op, args);
     if (id == "gimbal") {
         if (op == "getState") return gimbalControl();
         return gimbalExchange_.issue(command, args, business_);
@@ -382,6 +415,7 @@ void Assembly::event(QJsonObject message)
             if (phaseChanged) {
                 devices_.at(source).insert("phase", phase);
                 total_->event(state());
+                page.endpoint->event(connectionState(source));
             }
             if (source == "temperature") {
                 thermalReportsPending_ = !phaseChanged && phase == QJsonValue("online");
@@ -422,13 +456,21 @@ void Assembly::event(QJsonObject message)
         message.remove("type");
         message.remove("device");
         it->second = merged(std::move(it->second), message);
-        if (source == "gimbal" && gimbalPage != pages_.end()) gimbalPage->second.endpoint->event(gimbalControl());
+        if (source == "gimbal" && gimbalPage != pages_.end()) {
+            gimbalPage->second.endpoint->event(gimbalControl());
+            gimbalPage->second.endpoint->event(connectionState(source));
+        }
+        if (source == "cdl5" && cdl5_) cdl5_->event(connectionState(source));
         for (const auto &[id, task] : tasks_) total_->event(taskState(id));
     } else if (type == "captureState") {
         message.insert("type", "state");
         message.insert("available", devices_.at("cdl5").value("phase") == QJsonValue("online"));
         capture_ = std::move(message);
         if (cdl5_) cdl5_->event(capture_);
+        return;
+    } else if (type == "connectionError") {
+        if (source == "cdl5" && cdl5_) cdl5_->event(message);
+        else if (auto page = pages_.find(source); page != pages_.end()) page->second.endpoint->event(message);
         return;
     } else if (type == "log" || type == "error") {
         logs_ = appendLog(logs_, message.value("message"));

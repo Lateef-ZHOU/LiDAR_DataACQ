@@ -1,3 +1,5 @@
+import { deviceConnection } from "./device-connection.js";
+const bindDeviceConnection = deviceConnection("串口");
 import { clock, createTrend } from "./trend.js";
 
 const byId = (id) => document.getElementById(id);
@@ -102,6 +104,7 @@ function connect() {
     const endpoint = new URL("/control", location.href);
     endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     const current = new WebSocket(endpoint);
+    bindDeviceConnection(current);
     socket = current;
     current.addEventListener("open", () => {
         if (socket !== current) return;

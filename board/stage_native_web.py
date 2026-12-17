@@ -9,7 +9,7 @@ import tarfile
 MODULES = {
  "UICore":("UICore","53477f2a73e4cc3d44d32194a12c8c6fc3f537d9","http"),
  "FamilyCore":("FamilyCore","e1cbf0586ca7d66c0cf84ae71865157199aafdbd","http"),
- "McztDevice":("DeviceResidences/McztDevice","be0e7208c4b7d6bce5472fbc010046efae6a6152","http"),
+ "McztDevice":("DeviceResidences/McztDevice","9278103d8a5aa71b1b9a9152dc92b6b5c56cd4c9","http"),
  "TCM232Device":("DeviceResidences/TCM232Device","1832e427a044012ec9e0f65c6a21108f790a61f4","http"),
  "RayshiningDevice":("DeviceResidences/RayshiningDevice","93d12a6766252a5648decf303d76a822e1b47595","http"),
  "cdl5Device":("DeviceResidences/cdl5Device","fd78935748f4376708d7a181783bb4eee2f0e6f1","http"),
