@@ -1,3 +1,4 @@
+import { comboBox } from "./combo-box.js";
 import { deviceConnection } from "./device-connection.js";
 const bindDeviceConnection = deviceConnection("串口");
 import { createTrend } from "./trend.js";
@@ -25,6 +26,9 @@ for (const { series } of graphs)
 const plots = graphs.map(createTrend);
 
 const widthSelect = byId("width");
+const widths = comboBox(widthSelect);
+const frequency = byId("frequency");
+comboBox(frequency).setOptions(Array.from(frequency.options, option => ({ id: option.value, label: option.text })));
 const powerInput = byId("power");
 let socket;
 let history = [];
@@ -61,14 +65,7 @@ function state(event) {
     readout("link", labels[phase]);
     readout("port", event.port);
     const options = event.widths ?? [];
-    if (options.length !== widthSelect.options.length || options.some(({ index, ns }, i) => {
-        const option = widthSelect.options[i];
-        return option.value !== String(index) || option.text !== String(ns);
-    })) {
-        const previous = widthSelect.value;
-        widthSelect.replaceChildren(...options.map(({ index, ns }) => new Option(String(ns), String(index))));
-        if (options.some(({ index }) => String(index) === previous)) widthSelect.value = previous;
-    }
+    widths.setOptions(options.map(({ index, ns }) => ({ id: index, label: ns })));
     setControls(phase === "online" && socket?.readyState === WebSocket.OPEN);
     const { model, serial, emission, internal, widthIndex, frequencyKhz, powerPercent, alarms } = event.reports ?? {};
     readout("model", model);

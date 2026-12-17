@@ -1,5 +1,6 @@
 import { deviceConnection } from "./device-connection.js";
-const bindDeviceConnection = deviceConnection("DMA 设备");
+import { comboBox } from "./combo-box.js";
+const bindDeviceConnection = deviceConnection();
 import { SpectrumPlot } from "./spectrum.js";
 import { WindMesh } from "./wind-mesh.js";
 import { RadialProfile } from "./radial-profile.js";
@@ -178,7 +179,7 @@ function initializeStream() {
     const historyMs = 24 * 60 * 60 * 1000;
     const channels = channelSlots();
     const gateWidth = document.getElementById("gate-width");
-    gateWidth.replaceChildren(...spacings.map((spacing, slot) => new Option(`${spacing} m`, slot)));
+    comboBox(gateWidth).setOptions(spacings.map((spacing, id) => ({ id, label: `${spacing} m` })));
     document.querySelector("#capture-summary").textContent = "板端谱流 · 四路独立距离门";
     connectCaptureControls();
     const timeOptions = { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" };

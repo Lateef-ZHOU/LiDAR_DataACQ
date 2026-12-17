@@ -1,8 +1,10 @@
+import { comboBox } from "./combo-box.js";
 import { readTaskSettings, saveTaskSettings, taskSettingsKey } from "./task-settings.js";
 
 const byId = (id) => document.getElementById(id);
 const form = byId("settings");
 const gimbal = form.elements.gimbal;
+const gimbals = comboBox(gimbal);
 const cards = byId("task-cards");
 const devicePhases = { offline: "未连接", connecting: "连接中", online: "已连接", disconnecting: "断开中" };
 let socket;
@@ -11,9 +13,7 @@ let requestSequence = 0;
 
 function initialize(devices) {
     for (const { id, name, role } of devices) {
-        if (role === "gimbal") {
-            gimbal.add(new Option(name, id));
-        } else if (role === "acquisition") {
+        if (role === "acquisition") {
             const label = document.createElement("label");
             label.className = "card-choice";
             const input = document.createElement("input");
@@ -62,8 +62,7 @@ function restoreSettings() {
         return;
     }
     const { binding, settings } = stored;
-    const option = Array.from(gimbal.options).find(({ value }) => value === binding.gimbal) ?? gimbal.options[0];
-    if (option) gimbal.value = option.value;
+    gimbals.choose(binding.gimbal);
     for (const input of cards.querySelectorAll("input"))
         input.checked = binding.cards.includes(input.value);
     const { azimuths, elevation, accumSec, settleSec, panSpeed, tiltSpeed } = settings;
@@ -80,6 +79,7 @@ function deviceStatus(device) {
 }
 
 function show(task, devices) {
+    gimbals.setOptions(devices.filter(({ role }) => role === "gimbal").map(({ id, name }) => ({id, label: name})));
     if (!taskId) {
         taskId = task.id;
         initialize(devices);

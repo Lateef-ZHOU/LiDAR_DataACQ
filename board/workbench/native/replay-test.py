@@ -140,6 +140,10 @@ def main(exe, installed_http, public, cdl5_js, raw, metadata, reference):
                 task = ask(root, "2", "getTask", {"id": "cycle"})
                 assert task["task"]["ready"] and len(task["devices"]) == 2
                 assert ask(card, "1", "getState")["phase"] == "idle"
+                assert ask(card, "fixed", "enumerateConnections")["type"] == "error"
+                assert ask(card, "disconnect-fixed", "disconnect")["type"] == "accepted"
+                assert ask(card, "override-fixed", "connect", {"resource": "/dev/ttyUSB0"})["type"] == "error"
+                assert ask(card, "connect-fixed", "connect")["type"] == "accepted"
                 assert ask(card, "2", "start")["type"] == "accepted"
                 payload = spectrum.recv()
                 assert isinstance(payload, bytes)

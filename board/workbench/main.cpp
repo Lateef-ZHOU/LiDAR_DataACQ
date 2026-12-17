@@ -3,9 +3,8 @@
 #include "native/WorkbenchNetwork.h"
 #include "native/SerialDevice.h"
 #include "native/PcapConnection.h"
-#include <QFile>
+#include <QDir>
 #include <QFileInfo>
-#include <sys/stat.h>
 #include "native/SpectrumMetadataQt.h"
 #include <QTimer>
 #include <thread>
@@ -27,6 +26,32 @@
 
 namespace {
 using Phase = HandleCore::ResourcePhase;
+constexpr auto cdl5DmaDevice = "/dev/cdl5_dma_proxy";
+
+QJsonArray serialConnections(const QString &preferred)
+{
+    auto ports = NativeWorkbench::SerialDevice::ports();
+    const auto first = QFileInfo(preferred).canonicalFilePath();
+    if (ports.removeOne(first)) ports.prepend(first);
+
+    // A stable Linux alias is a transport identifier, not the label. Both
+    // pages present the same canonical tty name for each physical candidate.
+    const QDir byPath("/dev/serial/by-path");
+    std::map<QString, QString> stable;
+    for (const auto &name : byPath.entryList(QDir::Files | QDir::System, QDir::Name)) {
+        const auto alias = byPath.filePath(name);
+        const QFileInfo info(alias);
+        if (info.isSymLink() && ports.contains(info.canonicalFilePath()))
+            stable.try_emplace(info.canonicalFilePath(), alias);
+    }
+
+    QJsonArray options;
+    for (const auto &port : ports) {
+        const auto alias = stable.find(port);
+        options.append(QJsonObject{{"id", alias == stable.end() ? port : alias->second}, {"label", port}});
+    }
+    return options;
+}
 
 
 qint64 millis(RxTime time)
@@ -37,8 +62,8 @@ qint64 millis(RxTime time)
 class WorkbenchRuntime final : public QObject
 {
 public:
-    WorkbenchRuntime(std::string dma, NativeWorkbench::Assembly &web)
-        : dmaPath_(std::move(dma)), web_(web),
+    explicit WorkbenchRuntime(NativeWorkbench::Assembly &web)
+        : web_(web),
           cdl5_([this](const auto &frame) { publishFrame(frame); })
     {
         connect(&gimbal_, &McztDevice::connectionChanged, this, [this](Phase phase) {
@@ -186,9 +211,7 @@ private:
             } else if (!open && !gimbal_.holder()) gimbal_.close();
         } else if (id == "cdl5") {
             if (open && cdl5Phase_ == "offline") {
-                if (resource != QString::fromStdString(dmaPath_))
-                    return failed(QStringLiteral("所选 DMA 不属于此采集卡"));
-                if (!cdl5_.open(Cdl5DmaHandle::parameters(dmaPath_)))
+                if (!cdl5_.open(Cdl5DmaHandle::parameters(cdl5DmaDevice)))
                     return failed(QStringLiteral("采集卡连接请求未提交"));
                 cdl5Phase_ = QStringLiteral("connecting");
             } else if (!open && !cdl5_.holder()) cdl5_.close();
@@ -255,7 +278,6 @@ private:
     }
 
     QString interface_;
-    std::string dmaPath_;
     QString gimbalPhase_ = QStringLiteral("offline");
     QString cdl5Phase_ = QStringLiteral("offline");
     NativeWorkbench::Assembly &web_;
@@ -289,7 +311,7 @@ int main(int argc, char **argv)
         laserOk = laserOk && pages.laser != 0;
     }
     if ((!allPages && arguments.size() != 8) || !totalOk || !spectrumOk || !total || !spectrum ||
-        total == spectrum || !gimbalOk || !temperatureOk || !laserOk) {
+        total == spectrum || !gimbalOk || !temperatureOk || !laserOk || arguments.value(2) != cdl5DmaDevice) {
         std::fputs("Usage: lidar-workbench-native interface dma-device HTTP_ROOT PUBLIC_DIR NATIVE_CDL5_JS TOTAL_PORT CDL5_PORT [GIMBAL_PORT TEMP_PORT LASER_PORT TEMP_BIN TEMP_SERIAL LASER_BIN LASER_SERIAL]\n", stderr);
         return 2;
     }
@@ -330,23 +352,9 @@ int main(int argc, char **argv)
                                                 {"message", QStringLiteral("串口设备未接收命令")}});
             }, "/data/emmc", true, pages, {}, [&](const QString &device) {
                 if (device == "gimbal") return NativeWorkbench::pcapConnections();
-                QJsonArray options;
-                if (device == "cdl5") {
-                    struct stat dma {}, ctrl {};
-                    if (::stat(QFile::encodeName(arguments[2]).constData(), &dma) == 0 && S_ISCHR(dma.st_mode) &&
-                        ::stat("/dev/cdl5_ctrl", &ctrl) == 0 && S_ISCHR(ctrl.st_mode))
-                        options.append(QJsonObject{{"id", arguments[2]}, {"label", arguments[2]}});
-                } else {
-                    const auto ports = NativeWorkbench::SerialDevice::ports();
-                    const auto configured = device == "temperature" ? arguments.value(12) : arguments.value(14);
-                    const auto canonical = QFileInfo(configured).canonicalFilePath();
-                    if (configured.startsWith("/dev/") && ports.contains(canonical))
-                        options.append(QJsonObject{{"id", configured}, {"label", configured}});
-                    for (const auto &port : ports)
-                        if (port != canonical)
-                            options.append(QJsonObject{{"id", port}, {"label", port}});
-                }
-                return options;
+                if (device == "temperature") return serialConnections(arguments.value(12));
+                if (device == "laser") return serialConnections(arguments.value(14));
+                return QJsonArray{};
             });
         assembly = &web;
         std::unique_ptr<NativeWorkbench::SerialDevice> temperatureOwner, laserOwner;
@@ -357,7 +365,7 @@ int main(int argc, char **argv)
             temperature = temperatureOwner.get();
             laser = laserOwner.get();
         }
-        WorkbenchRuntime business(arguments[2].toStdString(), web);
+        WorkbenchRuntime business(web);
         runtime = &business;
         for (const auto *id : {"fixed", "cycle", "snake"})
             business.command({{"type", "createTask"}, {"id", id}, {"kind", id}});

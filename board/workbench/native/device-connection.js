@@ -1,5 +1,7 @@
+import { comboBox } from "./combo-box.js";
+
 // Shared by all device pages, on the page's existing control socket.
-export function deviceConnection(resourceLabel) {
+export function deviceConnection(resourceLabel = "") {
     const summary = [...document.querySelectorAll("details > summary")]
         .find(element => element.textContent.trim() === "设备连接");
     if (!summary) throw new Error("Missing device connection section");
@@ -9,51 +11,31 @@ export function deviceConnection(resourceLabel) {
     document.head.append(stylesheet);
     const form = document.createElement("form");
     form.className = "device-connection";
-    form.innerHTML = `<div class="device-connection-picker">
+    const picker = resourceLabel ? `<div class="device-connection-picker">
             <label><span></span><select></select></label>
             <button type="button" data-op="enumerateConnections">刷新</button>
-        </div>
-        <div class="device-connection-actions">
+        </div>` : "";
+    form.innerHTML = `${picker}<div class="device-connection-actions">
             <button type="submit">连接</button>
             <button type="button" data-op="disconnect">断开</button>
         </div>
         <output role="status"></output>`;
     (summary.parentElement.querySelector(".device-section-body") ?? summary.parentElement).append(form);
     const select = form.querySelector("select");
-    form.querySelector("span").textContent = resourceLabel;
+    const combo = select ? comboBox(select, { opaque: true }) : null;
+    if (select) form.querySelector("span").textContent = resourceLabel;
     const refresh = form.querySelector('[data-op="enumerateConnections"]');
     const open = form.querySelector('[type="submit"]');
     const close = form.querySelector('[data-op="disconnect"]');
     const feedback = form.querySelector("output");
-    let socket, pending, timeout, sequence = 0, choice;
-    let resources = [];
-    const selected = () => resources[select.selectedIndex - 1];
-    const syncChoice = () => {
-        choice = selected()?.id;
-        select.title = selected()?.label ?? "";
-    };
+    let socket, pending, timeout, sequence = 0;
     const controls = () => {
         const online = socket?.readyState === WebSocket.OPEN;
-        refresh.disabled = !online || !!pending;
-        // Selection is not the active connection. The device backend decides
-        // whether a connection/disconnection command is valid at the time.
-        select.disabled = select.options.length < 2;
-        open.disabled = !online || !!pending || !selected();
+        if (refresh) refresh.disabled = !online || !!pending;
+        if (select) select.disabled = !select.options.length;
+        open.disabled = !online || !!pending || (combo !== null && !combo.selected());
         close.disabled = !online || !!pending;
     };
-    function setOptions(options) {
-        // Opaque backend IDs live only in this JS model, never in option text, values or tooltips.
-        resources = options;
-        const previous = choice === undefined ? -1 : resources.findIndex(({ id }) => id === choice);
-        select.replaceChildren(new Option("请选择" + resourceLabel, ""));
-        resources.forEach(({ label }, index) => {
-            const option = new Option(label, String(index + 1));
-            option.title = label;
-            select.add(option);
-        });
-        select.selectedIndex = previous + 1;
-        syncChoice();
-    }
     function complete() {
         clearTimeout(timeout);
         pending = undefined;
@@ -65,24 +47,26 @@ export function deviceConnection(resourceLabel) {
         socket.send(JSON.stringify({ op, id: pending.id, args }));
         timeout = setTimeout(() => {
             complete();
-            feedback.textContent = "请求超时，请刷新确认设备状态";
+            feedback.textContent = "请求超时，请确认设备状态";
             controls();
         }, 5000);
         controls();
     }
-    refresh.addEventListener("click", () => send("enumerateConnections"));
-    select.addEventListener("change", () => { syncChoice(); controls(); });
+    refresh?.addEventListener("click", () => send("enumerateConnections"));
+    select?.addEventListener("change", controls);
     form.addEventListener("submit", event => {
         event.preventDefault();
-        if (!open.disabled) send("connect", { resource: selected().id });
+        if (!open.disabled) send("connect", combo ? { resource: combo.selected().id } : {});
     });
     close.addEventListener("click", () => send("disconnect"));
-    setOptions([]);
+    combo?.setOptions([]);
     controls();
     return current => {
         socket = current;
         current.addEventListener("open", () => {
-            if (socket === current) send("enumerateConnections");
+            if (socket !== current) return;
+            if (combo) send("enumerateConnections");
+            else controls();
         });
         current.addEventListener("message", ({ data }) => {
             if (socket !== current || typeof data !== "string") return;
@@ -95,12 +79,12 @@ export function deviceConnection(resourceLabel) {
                 complete();
                 const body = wire.body ?? {};
                 if (body.type === "connectionOptions") {
-                    setOptions(body.options);
+                    combo?.setOptions(body.options);
                     feedback.textContent = body.options.length ? "" : "未发现可用" + resourceLabel;
                 } else if (body.type === "accepted") {
                     if (feedback.textContent === "正在提交…") feedback.textContent = "";
                 } else {
-                    if (op === "enumerateConnections") setOptions([]);
+                    if (op === "enumerateConnections") combo?.setOptions([]);
                     feedback.textContent = body.message ?? wire.message ?? "请求未完成";
                 }
             } else return;

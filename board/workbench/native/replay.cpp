@@ -67,6 +67,9 @@ int main(int argc, char **argv)
                 if (type == "gimbalCommand") {
                     model->event({{"type", "gimbalResult"}, {"requestId", command.value("requestId")},
                                   {"ok", true}, {"message", "offline fixture"}});
+                } else if (device == "cdl5" && (type == "connect" || type == "disconnect")) {
+                    model->event({{"type", "device"}, {"device", device},
+                                  {"phase", type == "connect" ? "online" : "offline"}});
                 } else if (device == "temperature" || device == "laser") {
                     if (type == "connect" || type == "disconnect") {
                         model->event({{"type", "state"}, {"device", device},

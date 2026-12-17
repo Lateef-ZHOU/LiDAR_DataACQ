@@ -80,6 +80,7 @@ Assets totalAssets(const QDir &http, const QDir &sibling, const QDir &native)
     asset(assets, "/task.css", http, "task-ui/task.css", css);
     asset(assets, "/task-settings.js", http, "task-ui/task-settings.js", js);
     asset(assets, "/task.js", native, "task-main.js", js);
+    asset(assets, "/combo-box.js", native, "combo-box.js", js);
     const auto form = read(http, "task-ui/form.html");
     for (const auto *id : {"fixed", "cycle", "snake"}) {
         auto page = markHtml(read(http, QString::fromLatin1(id) + "/index.html"));
@@ -110,6 +111,7 @@ Assets cdl5Assets(const QDir &http, const QString &nativeJs)
     asset(assets, "/main.js", source.dir(), source.fileName(), js);
     asset(assets, "/device-connection.js", source.dir(), "device-connection.js", js);
     asset(assets, "/device-connection.css", source.dir(), "device-connection.css", css);
+    asset(assets, "/combo-box.js", source.dir(), "combo-box.js", js);
     for (const auto *name : {"radial-profile.js", "spectrum.js", "time-plot.js", "wind-barbs.js", "wind-mesh.js",
                              "vendor/echarts.common.min.js", "vendor/three.module.js", "vendor/three.core.js",
                              "vendor/OrbitControls.js"})
@@ -131,6 +133,7 @@ Assets auxiliaryAssets(const QDir &http, const QDir &native, const QString &id)
     asset(assets, script, native, id + "-main.js", js);
     asset(assets, "/device-connection.js", native, "device-connection.js", js);
     asset(assets, "/device-connection.css", native, "device-connection.css", css);
+    asset(assets, "/combo-box.js", native, "combo-box.js", js);
     asset(assets, "/" + id.toStdString() + ".css", http, prefix + id + ".css", css);
     return assets;
 }
@@ -302,7 +305,7 @@ QJsonObject Assembly::totalCommand(const Command &command)
 
 QJsonObject Assembly::connectionCommand(const QString &id, const QString &op, const QJsonObject &args)
 {
-    if (unavailable_.contains(id) || !enumerate_)
+    if (unavailable_.contains(id) || (id != "cdl5" && !enumerate_))
         return error(QStringLiteral("此装配未提供该设备后端"));
     if (op == "enumerateConnections")
         return {{"type", "connectionOptions"}, {"options", enumerate_(id)}};
@@ -310,10 +313,14 @@ QJsonObject Assembly::connectionCommand(const QString &id, const QString &op, co
     const auto phase = device.value("phase").toString();
     if (op == "connect") {
         const auto resource = args.value("resource").toString();
-        if (resource.trimmed().isEmpty() || resource.size() > 512 || resource.contains(QChar::Null))
+        if (id == "cdl5" && args.contains("resource"))
+            return error(QStringLiteral("CDL5 使用固定连接，无需指定设备"));
+        if (id != "cdl5" && (resource.trimmed().isEmpty() || resource.size() > 512 || resource.contains(QChar::Null)))
             return error(QStringLiteral("请选择连接资源"));
         if (phase != "offline") return error(QStringLiteral("请先断开当前连接"));
-        business_({{"type", op}, {"device", id}, {"resource", resource}});
+        QJsonObject request{{"type", op}, {"device", id}};
+        if (id != "cdl5") request.insert("resource", resource);
+        business_(request);
     } else {
         if (!device.value("holder").toString().isEmpty()) return error(QStringLiteral("设备正在使用，请先停止任务或采集"));
         if (phase != "online" && phase != "connecting") return error(QStringLiteral("设备没有可断开的连接"));
@@ -326,8 +333,8 @@ QJsonObject Assembly::cdl5Command(const Command &command)
 {
     if (command.op == "getState") return capture_;
     const auto op = QString::fromStdString(command.op);
-    if (op == "enumerateConnections" || op == "connect" || op == "disconnect")
-        return connectionCommand("cdl5", op, arguments(command));
+    if (op == "enumerateConnections") return error(QStringLiteral("CDL5 使用固定连接，无需枚举"));
+    if (op == "connect" || op == "disconnect") return connectionCommand("cdl5", op, arguments(command));
     if (unavailable_.contains("cdl5")) return error(QStringLiteral("此装配未提供 CDL5 后端"));
     if (command.op == "storageStatus" || command.op == "listDirectories" || command.op == "saveDirectory"
         || command.op == "startSaving" || command.op == "stopSaving")
