@@ -25,7 +25,7 @@ export function deviceConnection(resourceLabel) {
     const open = form.querySelector('[type="submit"]');
     const close = form.querySelector('[data-op="disconnect"]');
     const feedback = form.querySelector("output");
-    let socket, pending, timeout, sequence = 0, phase, holder, choice;
+    let socket, pending, timeout, sequence = 0, choice;
     let resources = [];
     const selected = () => resources[select.selectedIndex - 1];
     const syncChoice = () => {
@@ -35,9 +35,11 @@ export function deviceConnection(resourceLabel) {
     const controls = () => {
         const online = socket?.readyState === WebSocket.OPEN;
         refresh.disabled = !online || !!pending;
-        select.disabled = !online || !!pending || phase !== "offline" || select.options.length < 2;
-        open.disabled = select.disabled || !selected();
-        close.disabled = !online || !!pending || !!holder || !["online", "connecting"].includes(phase);
+        // Selection is not the active connection. The device backend decides
+        // whether a connection/disconnection command is valid at the time.
+        select.disabled = select.options.length < 2;
+        open.disabled = !online || !!pending || !selected();
+        close.disabled = !online || !!pending;
     };
     function setOptions(options) {
         // Opaque backend IDs live only in this JS model, never in option text, values or tooltips.
@@ -86,16 +88,13 @@ export function deviceConnection(resourceLabel) {
             if (socket !== current || typeof data !== "string") return;
             let wire;
             try { wire = JSON.parse(data); } catch { return; }
-            if (wire?.type === "connectionState") {
-                ({ phase, holder } = wire);
-            } else if (wire?.type === "connectionError") {
+            if (wire?.type === "connectionError") {
                 feedback.textContent = wire.message;
             } else if (pending && wire?.type === "reply" && wire.id === pending.id) {
                 const { op } = pending;
                 complete();
                 const body = wire.body ?? {};
                 if (body.type === "connectionOptions") {
-                    ({ phase, holder } = body);
                     setOptions(body.options);
                     feedback.textContent = body.options.length ? "" : "未发现可用" + resourceLabel;
                 } else if (body.type === "accepted") {
@@ -110,7 +109,6 @@ export function deviceConnection(resourceLabel) {
         current.addEventListener("close", () => {
             if (socket !== current) return;
             complete();
-            phase = undefined;
             feedback.textContent = "网页连接已断开";
             controls();
         });

@@ -108,7 +108,7 @@ def main(exe, installed_http, public, cdl5_js, raw, metadata, reference):
                 assert ask(root, "connect-t", "connect", {"device": "temperature"})["type"] == "error"
                 for client, name in ((temp, "temperature"), (laser, "laser")):
                     opts = ask(client, "list", "enumerateConnections")
-                    assert opts["phase"] == "offline" and opts["options"][0]["id"] == "fixture-" + name
+                    assert set(opts) == {"type", "options"} and opts["options"][0]["id"] == "fixture-" + name
                     assert ask(client, "refresh", "enumerateConnections") == opts
                     assert ask(client, "invalid", "connect")["type"] == "error"
                 assert ask(temp, "connect-t", "connect", {"resource": "fixture-temperature"})["type"] == "accepted"

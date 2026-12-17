@@ -55,7 +55,6 @@ private:
     QJsonObject cdl5Command(const Lidar::UI::Command &command);
     QJsonObject auxiliaryCommand(const QString &id, const Lidar::UI::Command &command);
     QJsonObject connectionCommand(const QString &id, const QString &op, const QJsonObject &args);
-    QJsonObject connectionState(const QString &id) const;
     QJsonObject gimbalControl() const;
     QJsonObject state() const;
     QJsonObject taskState(const QString &id) const;

@@ -25,6 +25,6 @@ FetchContent_Declare(lidar_familycore
 
 FetchContent_Declare(lidar_uicore
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/UICore.git
-    GIT_TAG 53477f2a73e4cc3d44d32194a12c8c6fc3f537d9
+    GIT_TAG f67aa01ad13fdd3c80c226a797ba7e464275c1b4
     SOURCE_SUBDIR "${LIDAR_HTTP_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules/UICore")

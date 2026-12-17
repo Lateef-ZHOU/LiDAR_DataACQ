@@ -7,7 +7,7 @@ import subprocess
 import tarfile
 
 MODULES = {
- "UICore":("UICore","53477f2a73e4cc3d44d32194a12c8c6fc3f537d9","http"),
+ "UICore":("UICore","f67aa01ad13fdd3c80c226a797ba7e464275c1b4","http"),
  "FamilyCore":("FamilyCore","e1cbf0586ca7d66c0cf84ae71865157199aafdbd","http"),
  "McztDevice":("DeviceResidences/McztDevice","9278103d8a5aa71b1b9a9152dc92b6b5c56cd4c9","http"),
  "TCM232Device":("DeviceResidences/TCM232Device","1832e427a044012ec9e0f65c6a21108f790a61f4","http"),

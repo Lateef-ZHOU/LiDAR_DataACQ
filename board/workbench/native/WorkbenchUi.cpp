@@ -300,23 +300,12 @@ QJsonObject Assembly::totalCommand(const Command &command)
     return accepted();
 }
 
-QJsonObject Assembly::connectionState(const QString &id) const
-{
-    const auto &device = devices_.at(id);
-    return {{"type", "connectionState"}, {"phase", device.value("phase")},
-            {"holder", device.value("holder")}};
-}
-
 QJsonObject Assembly::connectionCommand(const QString &id, const QString &op, const QJsonObject &args)
 {
     if (unavailable_.contains(id) || !enumerate_)
         return error(QStringLiteral("此装配未提供该设备后端"));
-    if (op == "enumerateConnections") {
-        auto reply = connectionState(id);
-        reply.insert("type", "connectionOptions");
-        reply.insert("options", enumerate_(id));
-        return reply;
-    }
+    if (op == "enumerateConnections")
+        return {{"type", "connectionOptions"}, {"options", enumerate_(id)}};
     const auto &device = devices_.at(id);
     const auto phase = device.value("phase").toString();
     if (op == "connect") {
@@ -417,7 +406,6 @@ void Assembly::event(QJsonObject message)
             if (phaseChanged) {
                 devices_.at(source).insert("phase", phase);
                 total_->event(state());
-                page.endpoint->event(connectionState(source));
             }
             if (source == "temperature") {
                 thermalReportsPending_ = !phaseChanged && phase == QJsonValue("online");
@@ -458,11 +446,8 @@ void Assembly::event(QJsonObject message)
         message.remove("type");
         message.remove("device");
         it->second = merged(std::move(it->second), message);
-        if (source == "gimbal" && gimbalPage != pages_.end()) {
+        if (source == "gimbal" && gimbalPage != pages_.end())
             gimbalPage->second.endpoint->event(gimbalControl());
-            gimbalPage->second.endpoint->event(connectionState(source));
-        }
-        if (source == "cdl5" && cdl5_) cdl5_->event(connectionState(source));
         for (const auto &[id, task] : tasks_) total_->event(taskState(id));
     } else if (type == "captureState") {
         message.insert("type", "state");
