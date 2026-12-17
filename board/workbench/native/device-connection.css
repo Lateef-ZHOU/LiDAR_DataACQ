@@ -1,0 +1,50 @@
+.device-connection {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+}
+.device-connection-picker, .device-connection-actions {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+}
+.device-connection-picker {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+}
+.device-connection-picker label {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    color: var(--muted);
+    font-size: 12px;
+}
+.device-connection-picker select {
+    min-width: 0;
+    width: 100%;
+    color: inherit;
+    text-overflow: ellipsis;
+}
+.device-rail .device-connection-picker select { color: #e8eff7; }
+.device-rail .device-connection button, .device-rail .device-connection select {
+    min-height: 34px;
+}
+.device-rail .device-connection button { padding-inline: 10px; white-space: nowrap; }
+.device-rail .device-connection-picker button,
+.device-rail .device-connection-actions [data-op="disconnect"] {
+    color: #e8eff7;
+    background: #172538;
+    border-color: var(--line);
+}
+.device-rail .device-connection-picker button:hover:enabled,
+.device-rail .device-connection-actions [data-op="disconnect"]:hover:enabled { background: #223750; }
+.device-connection-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.device-connection output {
+    color: var(--muted);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+.device-connection output:empty { display: none; }

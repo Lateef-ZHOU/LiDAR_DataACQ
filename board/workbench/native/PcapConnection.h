@@ -14,7 +14,7 @@ inline QJsonArray pcapConnections()
     for (const auto &adapter : availableInterfaces()) {
         const auto id = QString::fromStdString(adapter.pcapDeviceName);
         const auto name = QString::fromStdString(adapter.friendlyName);
-        result.append(QJsonObject{{"id", id}, {"label", name.isEmpty() ? id : name}});
+        result.append(QJsonObject{{"id", id}, {"label", name.isEmpty() ? QStringLiteral("未命名网卡") : name}});
     }
     return result;
 }

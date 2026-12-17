@@ -33,7 +33,9 @@ function showControl({ phase = "offline", holder, interfaceName, mounting, detai
     const status = byId("link");
     status.dataset.phase = phase;
     status.textContent = labels[phase];
-    byId("interface").textContent = phase === "online" ? interfaceName ?? "—" : "—";
+    const connected = byId("interface");
+    connected.closest("div").hidden = phase !== "online";
+    connected.textContent = phase === "online" ? interfaceName || "—" : "—";
     const hint = byId("control-state");
     hint.textContent = holder ? holder + "占用中，请在任务页操作"
         : detail || (phase === "offline" ? "请连接转台" : "");

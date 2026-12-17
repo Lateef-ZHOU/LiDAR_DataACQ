@@ -3,38 +3,54 @@ export function deviceConnection(resourceLabel) {
     const summary = [...document.querySelectorAll("details > summary")]
         .find(element => element.textContent.trim() === "设备连接");
     if (!summary) throw new Error("Missing device connection section");
+    const stylesheet = document.createElement("link");
+    stylesheet.rel = "stylesheet";
+    stylesheet.href = new URL("./device-connection.css", import.meta.url).href;
+    document.head.append(stylesheet);
     const form = document.createElement("form");
     form.className = "device-connection";
-    form.innerHTML = `<label><span></span> <select aria-label=""></select></label>
-        <button type="button" data-op="enumerateConnections">刷新</button>
-        <button type="submit">连接</button>
-        <button type="button" data-op="disconnect">断开</button>
+    form.innerHTML = `<div class="device-connection-picker">
+            <label><span></span><select></select></label>
+            <button type="button" data-op="enumerateConnections">刷新</button>
+        </div>
+        <div class="device-connection-actions">
+            <button type="submit">连接</button>
+            <button type="button" data-op="disconnect">断开</button>
+        </div>
         <output role="status"></output>`;
     (summary.parentElement.querySelector(".device-section-body") ?? summary.parentElement).append(form);
     const select = form.querySelector("select");
     form.querySelector("span").textContent = resourceLabel;
-    select.setAttribute("aria-label", resourceLabel);
     const refresh = form.querySelector('[data-op="enumerateConnections"]');
     const open = form.querySelector('[type="submit"]');
     const close = form.querySelector('[data-op="disconnect"]');
     const feedback = form.querySelector("output");
-    let socket, pending, timeout, sequence = 0, phase, holder, choice = "";
+    let socket, pending, timeout, sequence = 0, phase, holder, choice;
+    let resources = [];
+    const selected = () => resources[select.selectedIndex - 1];
+    const syncChoice = () => {
+        choice = selected()?.id;
+        select.title = selected()?.label ?? "";
+    };
     const controls = () => {
         const online = socket?.readyState === WebSocket.OPEN;
         refresh.disabled = !online || !!pending;
         select.disabled = !online || !!pending || phase !== "offline" || select.options.length < 2;
-        open.disabled = select.disabled || !select.value;
+        open.disabled = select.disabled || !selected();
         close.disabled = !online || !!pending || !!holder || !["online", "connecting"].includes(phase);
     };
     function setOptions(options) {
+        // Opaque backend IDs live only in this JS model, never in option text, values or tooltips.
+        resources = options;
+        const previous = choice === undefined ? -1 : resources.findIndex(({ id }) => id === choice);
         select.replaceChildren(new Option("请选择" + resourceLabel, ""));
-        for (const { id, label } of options) {
-            const option = new Option(label, id);
-            option.title = id;
+        resources.forEach(({ label }, index) => {
+            const option = new Option(label, String(index + 1));
+            option.title = label;
             select.add(option);
-        }
-        if (options.some(({ id }) => id === choice)) select.value = choice;
-        choice = select.value;
+        });
+        select.selectedIndex = previous + 1;
+        syncChoice();
     }
     function complete() {
         clearTimeout(timeout);
@@ -53,10 +69,10 @@ export function deviceConnection(resourceLabel) {
         controls();
     }
     refresh.addEventListener("click", () => send("enumerateConnections"));
-    select.addEventListener("change", () => { choice = select.value; controls(); });
+    select.addEventListener("change", () => { syncChoice(); controls(); });
     form.addEventListener("submit", event => {
         event.preventDefault();
-        if (!open.disabled) send("connect", { resource: select.value });
+        if (!open.disabled) send("connect", { resource: selected().id });
     });
     close.addEventListener("click", () => send("disconnect"));
     setOptions([]);

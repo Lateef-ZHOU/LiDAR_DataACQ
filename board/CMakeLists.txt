@@ -63,6 +63,7 @@ install_http_module(lidar_snaketask SnakeTask snake index.html)
 install(FILES workbench/native/cdl5-main.js workbench/native/gimbal-main.js
         workbench/native/laser-main.js workbench/native/task-main.js workbench/native/temperature-main.js
         workbench/native/workbench-main.js workbench/native/device-connection.js
+        workbench/native/device-connection.css
         DESTINATION board/workbench/native)
     install(PROGRAMS workbench/boot/lidar-board-native.launch workbench/boot/lidar-board-native.init
         workbench/boot/lidar-board-storage.init DESTINATION board/workbench/boot)

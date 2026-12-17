@@ -109,6 +109,7 @@ Assets cdl5Assets(const QDir &http, const QString &nativeJs)
     const QFileInfo source(nativeJs);
     asset(assets, "/main.js", source.dir(), source.fileName(), js);
     asset(assets, "/device-connection.js", source.dir(), "device-connection.js", js);
+    asset(assets, "/device-connection.css", source.dir(), "device-connection.css", css);
     for (const auto *name : {"radial-profile.js", "spectrum.js", "time-plot.js", "wind-barbs.js", "wind-mesh.js",
                              "vendor/echarts.common.min.js", "vendor/three.module.js", "vendor/three.core.js",
                              "vendor/OrbitControls.js"})
@@ -129,6 +130,7 @@ Assets auxiliaryAssets(const QDir &http, const QDir &native, const QString &id)
     const auto script = id == "temperature" ? "/app.js" : "/" + id.toStdString() + ".js";
     asset(assets, script, native, id + "-main.js", js);
     asset(assets, "/device-connection.js", native, "device-connection.js", js);
+    asset(assets, "/device-connection.css", native, "device-connection.css", css);
     asset(assets, "/" + id.toStdString() + ".css", http, prefix + id + ".css", css);
     return assets;
 }
