@@ -5,13 +5,16 @@ const labels = { offline: "未连接", connecting: "连接中", online: "已连�
 const taskRows = new Map();
 const deviceRows = new Map();
 let socket;
+const nativeUi = document.documentElement.dataset.nativeUi === "1";
+let requestSequence = 0;
 
 function send(message) {
     if (socket?.readyState !== WebSocket.OPEN) {
         byId("error").textContent = "总控未连接，命令未发送";
         return;
     }
-    socket.send(JSON.stringify(message));
+    const { type, ...args } = message;
+    socket.send(JSON.stringify(nativeUi ? { op: type, id: String(++requestSequence), args } : message));
 }
 
 function pageAddress(port, path) {
@@ -84,11 +87,11 @@ function render({ devices, tasks, logs }) {
     for (const { id, name, phase, holder, port, path } of devices) {
         let row = deviceRows.get(id);
         if (!row) {
-            const link = pageLink(port, path, "打开设备页");
+            const link = path ? pageLink(port, path, "打开设备页") : null;
             const item = entry(name, "", [
                 action("连接", { type: "connect", device: id }),
                 action("断开", { type: "disconnect", device: id }),
-                link,
+                ...(link ? [link] : []),
             ]);
             row = { status: item.querySelector(".subtext"), link };
             deviceRows.set(id, row);
@@ -96,7 +99,7 @@ function render({ devices, tasks, logs }) {
         }
         const label = labels[phase] ?? phase;
         row.status.textContent = holder ? `${label} · ${holder}` : label;
-        row.link.href = pageAddress(port, path);
+        if (row.link && path) row.link.href = pageAddress(port, path);
     }
     renderTasks(tasks);
     byId("logs").replaceChildren(...logs.slice().reverse().map(({ time, message }) => {
@@ -111,10 +114,12 @@ function connect() {
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     socket = new WebSocket(url);
     socket.addEventListener("open", () => {
+        if (nativeUi) send({ type: "getState" });
         byId("connection").textContent = "总控已连接";
     });
     socket.addEventListener("message", ({ data }) => {
-        const event = JSON.parse(data);
+        const wire = JSON.parse(data);
+        const event = nativeUi && wire.type === "reply" ? wire.body : wire;
         if (event.type === "snapshot") render(event);
         if (event.type === "error") byId("error").textContent = event.message;
     });

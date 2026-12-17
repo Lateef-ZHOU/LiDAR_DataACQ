@@ -1,4 +1,10 @@
 #include "Cdl5RawDevice.h"
+#ifdef LIDAR_WORKBENCH_NATIVE_HTTP
+#include "native/WorkbenchUi.h"
+#include "native/SpectrumMetadataQt.h"
+#include <QTimer>
+#include <thread>
+#endif
 #include <CycleTask.h>
 #include <FixedTask.h>
 #include <McztDevice.h>
@@ -23,7 +29,8 @@
 namespace {
 using Phase = HandleCore::ResourcePhase;
 
-void notify(const QJsonObject &event)
+#ifndef LIDAR_WORKBENCH_NATIVE_HTTP
+void writeNotification(const QJsonObject &event)
 {
     const auto bytes = QJsonDocument(event).toJson(QJsonDocument::Compact);
     std::fwrite(bytes.constData(), 1, static_cast<std::size_t>(bytes.size()), stdout);
@@ -44,6 +51,8 @@ bool writeFrameBytes(const void *data, std::size_t size)
     return true;
 }
 
+#endif
+
 qint64 millis(RxTime time)
 {
     return std::chrono::duration_cast<std::chrono::milliseconds>(time.time_since_epoch()).count();
@@ -52,11 +61,18 @@ qint64 millis(RxTime time)
 class WorkbenchRuntime final : public QObject
 {
 public:
+#ifdef LIDAR_WORKBENCH_NATIVE_HTTP
+    WorkbenchRuntime(QString interfaceName, std::string dma, NativeWorkbench::Assembly &web)
+        : interface_(std::move(interfaceName)), dmaPath_(std::move(dma)), web_(web),
+          cdl5_([this](const auto &frame) { publishFrame(frame); })
+    {
+#else
     WorkbenchRuntime(QString interfaceName, std::string dma)
         : interface_(std::move(interfaceName)), dmaPath_(std::move(dma)),
           cdl5_([this](const auto &frame) { publishFrame(frame); }), stdinReady_(STDIN_FILENO, QSocketNotifier::Read)
     {
         connect(&stdinReady_, &QSocketNotifier::activated, this, &WorkbenchRuntime::readCommands);
+#endif
         connect(&gimbal_, &McztDevice::connectionChanged, this, [this](Phase phase) {
             gimbalPhase_ = connectionPhase(phase);
             deviceState();
@@ -67,8 +83,8 @@ public:
         });
         connect(&gimbal_, &McztDevice::lockChanged, this, [this] { deviceState(); });
         connect(&cdl5_, &Cdl5RawDevice::lockChanged, this, [this] { deviceState(); });
-        connect(&gimbal_, &McztDevice::logMessage, this, [](const std::string &message) { report(message); });
-        connect(&cdl5_, &Cdl5RawDevice::logMessage, this, [](const std::string &message) { report(message); });
+        connect(&gimbal_, &McztDevice::logMessage, this, [this](const std::string &message) { report(message); });
+        connect(&cdl5_, &Cdl5RawDevice::logMessage, this, [this](const std::string &message) { report(message); });
         connect(&gimbal_, &McztDevice::mountingChanged, this, &WorkbenchRuntime::publishMounting);
         connect(&gimbal_, &McztDevice::anglesReady, this,
             [this, previous = RxTime{}](RxTime time, double pan, double tilt, double azimuth, double elevation) mutable {
@@ -101,7 +117,16 @@ private:
         }
     }
 
-    static void report(const std::string &message)
+    void notify(const QJsonObject &event) const
+    {
+#ifdef LIDAR_WORKBENCH_NATIVE_HTTP
+        web_.event(event);
+#else
+        writeNotification(event);
+#endif
+    }
+
+    void report(const std::string &message) const
     {
         notify({{"type", "log"}, {"message", QString::fromStdString(message)}});
     }
@@ -135,17 +160,30 @@ private:
         const auto &world = collector.runtime.pose;
         const auto pose = world ? QJsonValue(QJsonObject{{"azimuthDeg", world->azimuth()}, {"elevationDeg", world->elevation()}})
                                 : QJsonValue(QJsonValue::Null);
-        const auto metadata = QJsonDocument(QJsonObject{{"sessionId", sessionId_}, {"frameSeq", QString::number(frameSeq_++)},
+        const QJsonObject info{{"sessionId", sessionId_}, {"frameSeq", QString::number(frameSeq_++)},
             {"frameTimeMs", millis(collector.frameTime())}, {"accumSec", collector.accumSec},
-            {"pose", pose}, {"sync", collector.runtime.sync}}).toJson(QJsonDocument::Compact);
+            {"pose", pose}, {"sync", collector.runtime.sync}};
+#ifdef LIDAR_WORKBENCH_NATIVE_HTTP
+        try {
+            const auto &frame = collector.frame();
+            const auto metadata = NativeWorkbench::spectrumMetadata(info);
+            auto packet = NativeWorkbench::encodeCdsp(std::as_bytes(std::span(frame)), metadata);
+            web_.spectrum(metadata, std::make_shared<const NativeWorkbench::SpectrumPacket>(std::move(packet)));
+        } catch (const std::exception &exception) {
+            report(exception.what());
+        }
+#else
+        const auto metadata = QJsonDocument(info).toJson(QJsonDocument::Compact);
         const auto size = qToLittleEndian(static_cast<quint32>(metadata.size()));
         if (!writeFrameBytes(&size, sizeof(size)) || !writeFrameBytes(metadata.data(), metadata.size())
             || !writeFrameBytes(collector.frame().data(), collector.frame().size())) {
             report("Web 谱流管道已关闭");
             QCoreApplication::exit(1);
         }
+#endif
     }
 
+#ifndef LIDAR_WORKBENCH_NATIVE_HTTP
     void readCommands()
     {
         char buffer[4096];
@@ -163,6 +201,9 @@ private:
         if (pending_.size() > 8192) { report("板端命令过长"); QCoreApplication::exit(1); }
     }
 
+#else
+public:
+#endif
     void command(const QJsonObject &request)
     {
         const auto type = request.value("type").toString();
@@ -193,6 +234,7 @@ private:
         } else report("板端命令或任务不存在");
     }
 
+private:
     void publishMounting(const WorldModel &mounting) const
     {
         notify({{"type", "gimbalMounting"}, {"mounting", QJsonObject{
@@ -286,10 +328,10 @@ private:
             notify({{"type", "taskCreateFailed"}, {"id", id}, {"message", "任务创建失败"}});
             return;
         }
-        connect(task.get(), &TaskBase::logMessage, this, [id](const std::string &message) {
+        connect(task.get(), &TaskBase::logMessage, this, [this, id](const std::string &message) {
             notify({{"type", "taskLog"}, {"id", id}, {"message", QString::fromStdString(message)}});
         });
-        connect(task.get(), &TaskBase::runChanged, this, [id](const TaskRunState &state) {
+        connect(task.get(), &TaskBase::runChanged, this, [this, id](const TaskRunState &state) {
             notify({{"type", "taskState"}, {"id", id}, {"state", QJsonObject{
                 {"phase", state.phaseText()}, {"running", state.running()}, {"beam", state.beamText()},
                 {"delivered", state.deliveredText()}, {"scope", state.scopeText}}}});
@@ -338,13 +380,19 @@ private:
     std::string dmaPath_;
     QString gimbalPhase_ = QStringLiteral("offline");
     QString cdl5Phase_ = QStringLiteral("offline");
+#ifdef LIDAR_WORKBENCH_NATIVE_HTTP
+    NativeWorkbench::Assembly &web_;
+#else
     QByteArray pending_;
+#endif
     std::string sessionDir_;
     QString sessionId_;
     quint64 frameSeq_ = 0;
     McztDevice gimbal_{nullptr};
     Cdl5RawDevice cdl5_;
+#ifndef LIDAR_WORKBENCH_NATIVE_HTTP
     QSocketNotifier stdinReady_;
+#endif
     std::map<QString, std::unique_ptr<TaskBase>> tasks_;
 };
 
@@ -355,6 +403,38 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     const auto arguments = app.arguments();
+#ifdef LIDAR_WORKBENCH_NATIVE_HTTP
+    bool totalOk = false, spectrumOk = false;
+    const auto total = arguments.value(6).toUShort(&totalOk);
+    const auto spectrum = arguments.value(7).toUShort(&spectrumOk);
+    if (arguments.size() != 8 || !totalOk || !spectrumOk || !total || !spectrum || total == spectrum) {
+        std::fputs("Usage: lidar-workbench-native interface dma-device HTTP_ROOT PUBLIC_DIR NATIVE_CDL5_JS TOTAL_PORT CDL5_PORT\n", stderr);
+        return 2;
+    }
+    try {
+        WorkbenchRuntime *runtime = nullptr;
+        NativeWorkbench::Assembly web(arguments[3], arguments[4], arguments[5], total, spectrum,
+            [&runtime](const QJsonObject &command) { runtime->command(command); }, "/data/emmc");
+        WorkbenchRuntime business(arguments[1], arguments[2].toStdString(), web);
+        runtime = &business;
+        for (const auto *id : {"fixed", "cycle", "snake"})
+            business.command({{"type", "createTask"}, {"id", id}, {"kind", id}});
+        QTimer storage;
+        QObject::connect(&storage, &QTimer::timeout, &app, [&] { web.reportStorage(); });
+        storage.start(1000);
+        Lidar::UI::WSCore server(web.endpoints(app));
+        std::jthread network([&](std::stop_token stop) {
+            int result = 0;
+            try { server.run(stop); }
+            catch (const std::exception &e) { std::fprintf(stderr, "%s\n", e.what()); result = 1; }
+            QMetaObject::invokeMethod(&app, [result] { QCoreApplication::exit(result); }, Qt::QueuedConnection);
+        });
+        return app.exec();
+    } catch (const std::exception &e) {
+        std::fprintf(stderr, "%s\n", e.what());
+        return 1;
+    }
+#else
     if (arguments.size() != 3) {
         std::fputs("Usage: lidar-workbench interface dma-device\n", stderr);
         return 2;
@@ -362,4 +442,5 @@ int main(int argc, char **argv)
     std::signal(SIGPIPE, SIG_IGN);
     const WorkbenchRuntime runtime(arguments[1], arguments[2].toStdString());
     return app.exec();
+#endif
 }
