@@ -63,9 +63,23 @@ function showTime() {
 }
 
 function connect() {
-    const endpoint = new URL("/temperature", location.href);
+    const native = document.documentElement.dataset.nativeUi === "1";
+    const endpoint = new URL(native ? "/control" : "/temperature", location.href);
     endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     const socket = new WebSocket(endpoint);
+    const requestId = "temperature-init";
+    const append = (sample) => {
+        history.push(sample);
+        if (history.length > 300) history.shift();
+        showTime();
+        redraw();
+    };
+    if (native) socket.addEventListener("open", () => {
+        history.length = 0;
+        showTime();
+        redraw();
+        socket.send(JSON.stringify({ op: "getState", id: requestId, args: {} }));
+    });
     socket.addEventListener("message", ({ data }) => {
         const message = JSON.parse(data);
         switch (message.type) {
@@ -80,11 +94,17 @@ function connect() {
         case "state":
             showState(message);
             break;
+        case "reply":
+            if (native && message.id === requestId && message.body?.type === "state") {
+                showState(message.body);
+            }
+            break;
+        case "round":
+            if (native && message.state) showState(message.state);
+            if (native && message.sample) append(message.sample);
+            break;
         case "sample":
-            history.push(message);
-            if (history.length > 300) history.shift();
-            showTime();
-            redraw();
+            append(message);
             break;
         case "log":
             showLog(message.message);
