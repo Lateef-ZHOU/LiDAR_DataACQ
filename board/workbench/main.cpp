@@ -466,7 +466,7 @@ int main(int argc, char **argv)
         QTimer storage;
         QObject::connect(&storage, &QTimer::timeout, &app, [&] { web.reportStorage(); });
         storage.start(1000);
-        Lidar::UI::WSCore server(web.endpoints(app), NativeWorkbench::networkFromEnv());
+        Lidar::UI::WSCore server(web.endpoints(app), NativeWorkbench::networkFromEnv(total));
         std::jthread network([&](std::stop_token stop) {
             int result = 0;
             try { server.run(stop); }

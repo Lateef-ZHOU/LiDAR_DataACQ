@@ -10,7 +10,7 @@
 
 namespace NativeWorkbench {
 
-inline Lidar::UI::NetworkProfile networkFromEnv()
+inline Lidar::UI::NetworkProfile networkFromEnv(std::uint16_t totalPort)
 {
     const auto address = qgetenv("LIDAR_UI_BIND");
     const auto authority = qgetenv("LIDAR_UI_AUTHORITY");
@@ -18,10 +18,20 @@ inline Lidar::UI::NetworkProfile networkFromEnv()
     const auto key = qgetenv("LIDAR_UI_KEY");
     const auto auth = qgetenv("LIDAR_UI_OPERATORS");
     const auto preflightPeer = qgetenv("LIDAR_UI_HTTP_PREFLIGHT_PEER");
-    if (!preflightPeer.isEmpty()) {
-        if (address.isEmpty() || authority.isEmpty() || !cert.isEmpty() || !key.isEmpty() || !auth.isEmpty())
-            throw std::runtime_error("HTTP preflight requires an address, authority and peer; no credentials");
-        return {address.toStdString(), authority.toStdString(), {}, {}, {}, preflightPeer.toStdString()};
+    const auto controlPeer = qgetenv("LIDAR_UI_HTTP_CONTROL_PEER");
+    const auto redirect = qgetenv("LIDAR_UI_HTTP_REDIRECT_PORT");
+    if (!preflightPeer.isEmpty() || !controlPeer.isEmpty() || !redirect.isEmpty()) {
+        if (address.isEmpty() || authority.isEmpty() || !cert.isEmpty() || !key.isEmpty() || !auth.isEmpty() ||
+            preflightPeer.isEmpty() == controlPeer.isEmpty() || (!redirect.isEmpty() && controlPeer.isEmpty()))
+            throw std::runtime_error("trusted HTTP requires one explicit profile, address, authority and peer; no credentials");
+        bool portOk = false;
+        const auto entryPort = redirect.toUShort(&portOk);
+        if (!redirect.isEmpty() && (!portOk || !entryPort))
+            throw std::runtime_error("invalid HTTP entry redirect port");
+        const bool readOnly = controlPeer.isEmpty();
+        return {address.toStdString(), authority.toStdString(), {}, {}, {},
+                (readOnly ? preflightPeer : controlPeer).toStdString(), readOnly, entryPort,
+                entryPort == 0 ? std::uint16_t{} : totalPort};
     }
     if (address.isEmpty() && authority.isEmpty() && cert.isEmpty() && key.isEmpty() && auth.isEmpty()) return {};
 #ifndef LIDAR_UICORE_OPERATOR_AUTH

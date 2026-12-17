@@ -14,12 +14,18 @@ fi
 . "$profile"
 : "${LIDAR_APP:?}" "${LIDAR_INTERFACE:?}"
 : "${LIDAR_TEMP_SERIAL:?}" "${LIDAR_LASER_SERIAL:?}"
-: "${LIDAR_UI_BIND:?}" "${LIDAR_UI_AUTHORITY:?}" "${LIDAR_UI_CERT:?}"
-: "${LIDAR_UI_KEY:?}" "${LIDAR_UI_OPERATORS:?}"
+: "${LIDAR_UI_BIND:?}" "${LIDAR_UI_AUTHORITY:?}"
+if [ -n "${LIDAR_UI_HTTP_CONTROL_PEER:-}" ]; then
+    [ -z "${LIDAR_UI_CERT:-}${LIDAR_UI_KEY:-}${LIDAR_UI_OPERATORS:-}${LIDAR_UI_HTTP_PREFLIGHT_PEER:-}" ] ||
+        { echo "Trusted HTTP cannot be combined with TLS credentials or preflight" >&2; exit 2; }
+else
+    : "${LIDAR_UI_CERT:?}" "${LIDAR_UI_KEY:?}" "${LIDAR_UI_OPERATORS:?}"
+fi
 case "$LIDAR_APP" in /*) ;; *) exit 2;; esac
 case "$LIDAR_UI_BIND" in 127.*|0.*)
     echo "Use the explicit board LAN address for this deployment profile" >&2; exit 2;; esac
 export LIDAR_UI_BIND LIDAR_UI_AUTHORITY LIDAR_UI_CERT LIDAR_UI_KEY LIDAR_UI_OPERATORS
+export LIDAR_UI_HTTP_CONTROL_PEER LIDAR_UI_HTTP_REDIRECT_PORT
 export LD_LIBRARY_PATH="$LIDAR_APP/lib"
 [ -f /run/root-image-ready ] && [ -f /run/lidar-board-storage-ready ]
 [ -c /dev/cdl5_dma_proxy ] && [ -c /dev/cdl5_ctrl ]

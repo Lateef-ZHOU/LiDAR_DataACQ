@@ -1,0 +1,90 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          lidar-board-native
+# Required-Start:    $local_fs $network
+# Default-Start:     5
+# Default-Stop:      0 6
+# Short-Description: Native LiDAR Workbench
+### END INIT INFO
+
+set -eu
+PATH=/sbin:/usr/sbin:/bin:/usr/bin
+RUN=/run/lidar-board-native
+PROFILE=/root/config/lidar-board-native.env
+umask 077
+
+load_profile() {
+    [ -f "$PROFILE" ] && [ ! -L "$PROFILE" ] || return 1
+    case "$(stat -c '%u:%a' "$PROFILE")" in 0:600|0:400) ;; *) return 1;; esac
+    . "$PROFILE"
+    APP=$(readlink -f "${LIDAR_APP:?}") || return 1
+    EXE=$APP/lidar-workbench-native
+    LAUNCH=$APP/app/board/workbench/boot/lidar-board-native.launch
+    [ -x "$EXE" ] && [ -x "$LAUNCH" ]
+}
+
+native_pid() {
+    [ -r "$RUN/pid" ] || return 1
+    pid=$(cat "$RUN/pid")
+    case "$pid" in ''|*[!0-9]*) return 1;; esac
+    [ "$(readlink "/proc/$pid/exe" 2>/dev/null)" = "$EXE" ] || return 1
+    printf '%s\n' "$pid"
+}
+
+listeners_ready() {
+    pid=$1
+    owned=$(
+        for fd in "/proc/$pid"/fd/*; do readlink "$fd" 2>/dev/null || :; done |
+        sed -n 's/^socket:\[\([0-9][0-9]*\)\]$/\1/p' | tr '\n' ' '
+    )
+    tcp_ports=$(
+        awk -v owned=" $owned " '$4=="0A" && index(owned," "$10" ") {
+           split($2, address, ":"); print address[2]
+        }' /proc/net/tcp
+    )
+    for port in 8780 8769 8770 8771 8772 "${LIDAR_UI_HTTP_REDIRECT_PORT:-}"; do
+        [ -n "$port" ] || continue
+        printf '%s\n' "$tcp_ports" | grep -qx "$(printf '%04X' "$port")" || return 1
+    done
+}
+
+stop() {
+    pid=$(native_pid) || return 0
+    kill -TERM "$pid" || return 1
+    tries=0
+    while native_pid >/dev/null; do
+        [ "$tries" -lt 100 ] || return 1
+        tries=$((tries + 1))
+        sleep .2
+    done
+    rm -f "$RUN/pid"
+}
+
+start() {
+    [ -f /run/root-image-ready ] && [ -f /run/lidar-board-storage-ready ] || return 1
+    [ ! -e /etc/rc5.d/S11cdl33-service ] || return 1
+    if pid=$(native_pid); then listeners_ready "$pid"; return; fi
+    if [ ! -c /dev/cdl5_ctrl ]; then
+        [ -r "$APP/app/lib/modules/cdl5-ctrl.ko" ] || return 1
+        /sbin/insmod "$APP/app/lib/modules/cdl5-ctrl.ko" || return 1
+    fi
+    [ -c /dev/cdl5_ctrl ] && [ -c /dev/cdl5_dma_proxy ] || return 1
+    nohup "$LAUNCH" "$PROFILE" </dev/null >"$RUN/workbench.log" 2>&1 &
+    pid=$!
+    printf '%s\n' "$pid" >"$RUN/pid"
+    tries=0
+    until native_pid >/dev/null && listeners_ready "$pid"; do
+        kill -0 "$pid" 2>/dev/null || return 1
+        [ "$tries" -lt 60 ] || { stop; return 1; }
+        tries=$((tries + 1))
+        sleep .2
+    done
+}
+
+load_profile
+case "${1:-}" in
+    start) mkdir -p "$RUN"; start;;
+    stop) stop;;
+    status) pid=$(native_pid) && listeners_ready "$pid" && printf 'native pid=%s\n' "$pid";;
+    *) echo "Usage: $0 {start|stop|status}" >&2; exit 2;;
+esac

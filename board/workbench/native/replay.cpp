@@ -96,7 +96,7 @@ int main(int argc, char **argv)
         for (const auto *id : {"fixed", "cycle", "snake"})
             model->event({{"type", "taskCreated"}, {"id", id}});
         model->event({{"type", "captureState"}, {"phase", "idle"}});
-        Lidar::UI::WSCore network(model->endpoints(app), NativeWorkbench::networkFromEnv());
+        Lidar::UI::WSCore network(model->endpoints(app), NativeWorkbench::networkFromEnv(total));
         std::jthread thread([&](std::stop_token stop) {
             int result = 0;
             try { network.run(stop); }

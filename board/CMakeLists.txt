@@ -57,7 +57,7 @@ if(LIDAR_BOARD_NATIVE_PACKAGE)
         workbench/native/laser-main.js workbench/native/task-main.js workbench/native/temperature-main.js
         workbench/native/workbench-main.js
         DESTINATION board/workbench/native)
-    install(PROGRAMS workbench/boot/lidar-board-native.launch
+    install(PROGRAMS workbench/boot/lidar-board-native.launch workbench/boot/lidar-board-native.init
         workbench/boot/lidar-board-storage.init DESTINATION board/workbench/boot)
     install(FILES workbench/boot/lidar-board-native.env.example workbench/native/provision-operator.py
         DESTINATION board/workbench/boot)
