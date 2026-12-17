@@ -24,12 +24,18 @@ private:
     const Receive receive_;
 };
 
+struct DevicePorts {
+    std::uint16_t gimbal = 0;
+    std::uint16_t temperature = 0;
+    std::uint16_t laser = 0;
+};
+
 class Assembly {
 public:
     using Business = std::function<void(const QJsonObject &)>;
     Assembly(QString installedHttp, QString workbenchPublic, QString nativeCdl5Js,
              std::uint16_t totalPort, std::uint16_t cdl5Port, Business business,
-             QString spectrumRoot = {}, bool requireEmmc = true);
+             QString spectrumRoot = {}, bool requireEmmc = true, DevicePorts pages = {});
     Assembly(const Assembly &) = delete;
     Assembly &operator=(const Assembly &) = delete;
 
@@ -41,6 +47,8 @@ public:
 private:
     QJsonObject totalCommand(const Lidar::UI::Command &command);
     QJsonObject cdl5Command(const Lidar::UI::Command &command);
+    QJsonObject auxiliaryCommand(const QString &id, const Lidar::UI::Command &command);
+    QJsonObject gimbalControl() const;
     QJsonObject state() const;
     QJsonObject taskState(const QString &id) const;
     QString busyReason() const;
@@ -57,6 +65,20 @@ private:
     const std::uint16_t cdl5Port_;
     const std::shared_ptr<Endpoint> total_;
     const std::shared_ptr<Endpoint> cdl5_;
+    struct DevicePage {
+        std::uint16_t port;
+        std::shared_ptr<Endpoint> endpoint;
+        QJsonObject state;
+    };
+    struct PendingGimbal {
+        QString browserId;
+        Lidar::UI::ReplyToken reply;
+        qint64 deadline;
+    };
+    std::map<QString, DevicePage> pages_;
+    std::map<QString, PendingGimbal> gimbalReplies_;
+    QJsonValue mounting_{QJsonValue::Null};
+    bool thermalReportsPending_ = false;
 };
 
 } // namespace NativeWorkbench

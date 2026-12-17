@@ -1,24 +1,21 @@
-# 原生 UICore 迁移（进行中）
+# 原生 UICore 迁移与验收
 
-UICore `http/native` 提供不带 QML 的可选目标。LiDAR_DataACQ 已接入温控只读试点，以及独立的原生总控、三类任务页和 CDL5。过渡期的现役入口不变。WS 数据通道不保存业务状态或补发历史谱帧。
+可选的 `Lidar::UICoreNative` 不拉入 QML，使用 Drogon 处理 HTTP/WS。总控、三个任务页、CDL5、转台、温控和激光器共享一个原生 Web 服务，页面通过配置端口隔离，设备与任务仍由原业务线程或本机原生串口进程拥有。温控同轮合并；网络层不保存业务快照、客户端不显式订阅，断线不重发命令。
 
-## 运行及验收
+## 候选构建与配置
 
-- 主仓库 `board/workbench/native` 可以独立构建 `lidar-workbench-replay`：设 `LIDAR_UICORE_NATIVE_SOURCE=<UICore checkout>`，用目标平台的 Qt Core 和 UICore 固定的 Drogon/JsonCpp。配套安装树需要 `http/{ui,charts,task-ui,fixed,cycle,snake,cdl5}`。
-- 运行 `python board/workbench/native/replay-test.py EXE HTTP_ROOT WORKBENCH_PUBLIC NATIVE_CDL5_JS RAW_V5 METADATA_JSON OLD_CDSP`。测试用相同的真实抓包输入进行文件编码、WS 完整消息、保存文件、越界拒绝和重复帧不覆盖验收，不打开串口、转台或 DMA。
-- `lidar-workbench-native` 是正式硬件业务装配的候选目标。用现役 ARM64 SDK 配置原 `board/workbench` 并传入 UICore 路径；构建候选 target，不替换默认 target。当前定在本机回环，实例测试使用独立端口；不能直接替换现有 Nginx 转发。
-- 活跃包布置与旧入口仍由现有脚本维护；回滚依赖旧 Release。原生版在新包中上线后不保留两套架构。
+- 用现役 ARM64 SDK 配置 `board/workbench`，传入 UICore checkout 和原有装备依赖，构建 `lidar-workbench-native`；独立目录 `board/workbench/native` 可构建 `lidar-workbench-replay`（Qt Core、Drogon、JsonCpp）。
+- 默认只监听本机回环。生产板端须用 `LIDAR_UICORE_OPERATOR_AUTH=ON` 和有 TLS 的 Drogon/Trantor，显式设置绑定 IPv4、浏览器使用的证书主机名、证书/私钥和操作员验证文件；缺任意一项就拒绝启动。开发者可以用 `provision-operator.py` 以隐藏输入创建全新验证文件，旧文件不会被覆盖。板端私钥、验证文件及启动配置保持 root 独占，不能随通用包打包。
+- HTTPS GET 的 Basic 成功后，签发 30 分钟、仅同主机的 Secure/HttpOnly/SameSite Cookie；跨本应用设备端口仍有效。WSS 握手还检查同源。旧账号旋转应随进程重启，使既有会话失效。暂只有一个配置的操作员，不开放匿名局域网访问。
+- 资产打包用 `cmake -S board -B BUILD -DLIDAR_BOARD_NATIVE_PACKAGE=ON`，再安装到一个空白的候选树。它不安装 Node 入口、旧 WS 服务、过渡 Nginx 配置或旧 Web 启动文件，保留浏览器图表/WASM。将三个 ARM 二进制（总控、温控、激光）、原有运行库、板级配置及有效证书另行装配。候选启动命令 `lidar-board-native.launch /绝对路径/配置` 不操作 rc 链接，也不会抢占已被打开的 CDL5。
+- 回滚使用旧 Release，不在新版包内保留两套。未经切换验收，不删现役包或其 Node/Nginx 依赖。
 
-## 实采基准
+## 验收证据（2026-12-17）
 
-输入来自历史同次采集的 `dma.pipe` 与 `live.cdsp`，不是合成帧。V5 去掉每段 12 字节采集管道信封后共 1,843,232 字节，SHA256 `95249202f565131d29d2c306ebe318f2159d3580434e184e3150395bf18c16e3`。2026-12-17 在役 JS 只读导出再次验证了原基准包；旧版 `live.cdsp` 及原生 WS 输出均为 921,664 字节，SHA256 `151d1b40436d9589f8880a7764671c6c8e66926eb3a750e7ff0abb16ca36d182`、全字节一致。同一实采帧原谱落盘为 1,843,200 字节、四槽小端 Float64，旧版 `originalDoubles` 和原生回放存盘 SHA256 均为 `22cc68323722de1778e3e62daff1131d69d2912ce130a94db3773bf94a1b7132`。
+- Windows x64：实际 HTML、录制谱、模拟五设备命令及串口子进程通过。ARM64 现役 PetaLinux SDK：本机回放/五入口和 TLS 版均能构建；ARM64 QEMU 验证 HTTPS 挑战、跨端口 Cookie、WSS 鉴权、拒绝异源和错误密码限流。
+- 实体 .11 ARM64：在隔离端口检查五个入口、三个任务页、WASM、初始只读 WS 状态与退出，无外围设备 FD、未发出光或运动命令；现役 HTTP 8780 未中断。实采 V5 成对回放全 921,664 B 相同，SHA256 `151d1b40436d9589f8880a7764671c6c8e66926eb3a750e7ff0abb16ca36d182`。
+- 实体板 `/data/emmc` 为 MMC 上的独立 rw ext4 分区。唯一可清理测试目录保存一帧，进程退出、文件和父目录同步后重新读取与旧版 `originalDoubles` 匹配：1,843,200 B，SHA256 `22cc68323722de1778e3e62daff1131d69d2912ce130a94db3773bf94a1b7132`。无残留测试文件；没有重启，因此不是断电或重启回读验收。
 
-新版写盘在业务层 worker，不占网络或采集线程；真正板端只允许 `/data/emmc` 对应的已挂载可写 MMC 分区。停用和错误状态不会退回 RAM/SD。回放允许显式的临时测试目录，不能将回放试验记成实际 eMMC 冷启动持久化验收。
+## 正式切换门槛
 
-Windows x64 离线协议、Edge 首次打开和正常刷新，以及现役 SDK 构建的 ARM64 程序均已验证。实体板 `.11` 用独立 loopback 端口回放相同实采输入，WS 及原谱文件全字节一致，只写 `/run`。ARM64 QEMU 还验证了目录越界拒绝和重复帧不覆盖。已收回临时端口和目录，现役 8780 仍返回 200。
-
-## 未过上线门槛
-
-- 实体板原生总控和 CDL5 只读 smoke 通过；不代表现场转台、雷达、eMMC 实际任务写入和重启回读已经验收。
-- 温控双向、转台设备页、激光设备页，及 Local/LAN 访问、TLS/用户与授权仍需等价迁移或明确从该装配移除。不能把目前只监听回环的独立总控当作正式对外入口。
-- 新入口完整验收之后，再在同一轮删旧 Node、旧 WS 适配和过渡 Nginx 的启动脚本与部署产物。验收前不删活动包，也不需要触碰本地旧 Release。
+还需生产证书信任分发与实际 LAN 入口验收、设备联动安全窗口（尤其转台/激光的实际动作及任务联动），以及独立验证正式引导和回滚。Windows Replay/浏览器通过不等同于 Windows 实际采集部署。当前现役默认仍用旧链，验证完成后再一次切换并移除旧 Node、旧 WS 与过渡 Nginx。

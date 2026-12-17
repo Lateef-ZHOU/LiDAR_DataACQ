@@ -1,5 +1,5 @@
 """Run the actual native pages and socket routes with an already recorded V5/CDSP pair."""
-from contextlib import closing
+from contextlib import closing, ExitStack
 from hashlib import sha256
 import http.client
 import json
@@ -55,10 +55,11 @@ def main(exe, installed_http, public, cdl5_js, raw, metadata, reference):
     assert sha256(capture).hexdigest() == recorded["v5_sha256"]
     assert sha256(want).hexdigest() == recorded["cdsp_sha256"]
     os.environ.setdefault("NO_PROXY", "127.0.0.1")
-    with socket.socket() as a, socket.socket() as b:
-        for listener in (a, b):
+    with ExitStack() as held:
+        listeners = [held.enter_context(socket.socket()) for _ in range(5)]
+        for listener in listeners:
             listener.bind(("127.0.0.1", 0))
-        total, cdl5 = a.getsockname()[1], b.getsockname()[1]
+        total, cdl5, gimbal, thermal, optics = [listener.getsockname()[1] for listener in listeners]
     with tempfile.TemporaryDirectory(dir=Path(exe).parent) as tmp:
         encoded = Path(tmp, "from-file.cdsp")
         subprocess.run([exe, "--encode", raw, metadata, str(encoded)], check=True)
@@ -68,7 +69,8 @@ def main(exe, installed_http, public, cdl5_js, raw, metadata, reference):
         child = storage / "受控目录"
         child.mkdir()
         proc = subprocess.Popen([exe, "--replay", installed_http, public, cdl5_js,
-                                 str(total), str(cdl5), raw, metadata, str(storage)], cwd=tmp,
+                                 str(total), str(cdl5), raw, metadata, str(storage),
+                                 str(gimbal), str(thermal), str(optics)], cwd=tmp,
                                 env={**os.environ, "TEMP": tmp, "TMP": tmp, "TMPDIR": tmp})
         try:
             for _ in range(80):
@@ -86,8 +88,44 @@ def main(exe, installed_http, public, cdl5_js, raw, metadata, reference):
             assert b"getTask" in get(total, "/task.js")[1]
             assert b"task-gimbal" in get(total, "/task/fixed")[1]
             assert b"getState" in get(cdl5, "/main.js")[1]
+            assert b"getState" in get(gimbal, "/gimbal.js")[1]
+            assert b"getState" in get(thermal, "/app.js")[1]
+            assert b"getState" in get(optics, "/laser.js")[1]
+            for port in (gimbal, thermal, optics):
+                assert b'data-native-ui="1"' in get(port, "/")[1]
+                assert get(port, "/trend.js")[1]
             assert get(cdl5, "/build/cdl5.wasm")[0] == "application/wasm"
             assert get(cdl5, "/build/cdl5.wasm")[1].startswith(b"\x00asm")
+            with closing(connect(total, "/control")) as root, closing(connect(gimbal, "/control")) as motion, \
+                 closing(connect(gimbal, "/control")) as unrelated, closing(connect(thermal, "/control")) as temp, \
+                 closing(connect(optics, "/control")) as laser:
+                root_state = ask(root, "all", "getState")
+                assert {d["id"] for d in root_state["devices"]} == {"cdl5", "gimbal", "temperature", "laser"}
+                assert ask(motion, "1", "getState")["type"] == "controlState"
+                assert ask(temp, "1", "getState")["state"]["phase"] == "offline"
+                assert ask(laser, "1", "getState")["state"]["phase"] == "offline"
+                assert ask(temp, "2", "set", {"parameter": "TCADJTEMP", "value": 27})["type"] == "error"
+                assert ask(root, "connect-t", "connect", {"device": "temperature"})["type"] == "accepted"
+                assert ask(root, "connect-l", "connect", {"device": "laser"})["type"] == "accepted"
+                assert ask(temp, "3", "getState")["state"]["phase"] == "online"
+                assert ask(laser, "3", "getState")["state"]["phase"] == "online"
+                assert ask(temp, "4", "set", {"parameter": "TCADJTEMP", "value": 27})["type"] == "accepted"
+                assert ask(temp, "5", "save", {"parameter": "TCADJTEMP"})["type"] == "accepted"
+                assert ask(laser, "4", "refreshWidths")["type"] == "accepted"
+                assert ask(laser, "5", "mode", {"internal": False})["type"] == "accepted"
+                assert ask(laser, "6", "emit", {"widthIndex": 0, "frequencyKhz": 7, "powerPercent": 10})["type"] == "error"
+                command_id = "0000000000000001"
+                result = ask(motion, command_id, "gimbalCommand",
+                             {"requestId": command_id, "action": "stop", "values": {}})
+                assert result["type"] == "gimbalResult" and result["requestId"] == command_id and result["ok"], result
+                unrelated.settimeout(.15)
+                try:
+                    raise AssertionError("gimbal result leaked: " + str(unrelated.recv()))
+                except websocket.WebSocketTimeoutException:
+                    pass
+                assert ask(root, "disconnect-l", "disconnect", {"device": "laser"})["type"] == "accepted"
+                assert ask(root, "disconnect-t", "disconnect", {"device": "temperature"})["type"] == "accepted"
+                assert ask(laser, "7", "getState")["state"]["phase"] == "offline"
             with closing(connect(total, "/control")) as root, closing(connect(cdl5, "/control")) as card, \
                  closing(connect(cdl5, "/spectra")) as spectrum:
                 root_state = ask(root, "1", "getState")

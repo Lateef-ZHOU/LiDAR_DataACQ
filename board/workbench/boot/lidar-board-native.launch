@@ -1,0 +1,37 @@
+#!/bin/sh
+# Native candidate launcher. Paths come from a root-owned profile, never a browser.
+set -eu
+profile=$1
+shift
+[ "$#" -eq 0 ] || exit 2
+case "$profile" in /*) ;; *) echo "Use an absolute deployment profile" >&2; exit 2;; esac
+[ -r "$profile" ] && [ ! -L "$profile" ] || exit 2
+if [ "$(id -u)" -eq 0 ]; then
+    case "$(stat -c '%u:%a' "$profile")" in 0:600|0:400) ;; *)
+        echo "Root deployment profile must be mode 600/400" >&2; exit 2;; esac
+fi
+# shellcheck source=/dev/null
+. "$profile"
+: "${LIDAR_APP:?}" "${LIDAR_INTERFACE:?}"
+: "${LIDAR_TEMP_SERIAL:?}" "${LIDAR_LASER_SERIAL:?}"
+: "${LIDAR_UI_BIND:?}" "${LIDAR_UI_AUTHORITY:?}" "${LIDAR_UI_CERT:?}"
+: "${LIDAR_UI_KEY:?}" "${LIDAR_UI_OPERATORS:?}"
+case "$LIDAR_APP" in /*) ;; *) exit 2;; esac
+case "$LIDAR_UI_BIND" in 127.*|0.*)
+    echo "Use the explicit board LAN address for this deployment profile" >&2; exit 2;; esac
+export LIDAR_UI_BIND LIDAR_UI_AUTHORITY LIDAR_UI_CERT LIDAR_UI_KEY LIDAR_UI_OPERATORS
+export LD_LIBRARY_PATH="$LIDAR_APP/lib"
+[ -f /run/root-image-ready ] && [ -f /run/lidar-board-storage-ready ]
+[ -c /dev/cdl5_dma_proxy ] && [ -c /dev/cdl5_ctrl ]
+[ ! -e /etc/rc5.d/S11cdl33-service ] || exit 1
+for fd in /proc/[0-9]*/fd/*; do
+    if [ "$fd" -ef /dev/cdl5_dma_proxy ]; then
+        echo "CDL5 already has an owner; native service not started" >&2
+        exit 1
+    fi
+done
+exec "$LIDAR_APP/lidar-workbench-native" "$LIDAR_INTERFACE" /dev/cdl5_dma_proxy \
+    "$LIDAR_APP/app/http" "$LIDAR_APP/app/board/workbench/public" \
+    "$LIDAR_APP/app/board/workbench/native/cdl5-main.js" \
+    8780 8769 8771 8770 8772 \
+    "$LIDAR_APP/lidar-temperature" "$LIDAR_TEMP_SERIAL" "$LIDAR_APP/lidar-laser" "$LIDAR_LASER_SERIAL"

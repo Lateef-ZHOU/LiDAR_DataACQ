@@ -1,6 +1,8 @@
 #include "Cdl5RawDevice.h"
 #ifdef LIDAR_WORKBENCH_NATIVE_HTTP
 #include "native/WorkbenchUi.h"
+#include "native/WorkbenchNetwork.h"
+#include "native/SerialDevice.h"
 #include "native/SpectrumMetadataQt.h"
 #include <QTimer>
 #include <thread>
@@ -407,14 +409,56 @@ int main(int argc, char **argv)
     bool totalOk = false, spectrumOk = false;
     const auto total = arguments.value(6).toUShort(&totalOk);
     const auto spectrum = arguments.value(7).toUShort(&spectrumOk);
-    if (arguments.size() != 8 || !totalOk || !spectrumOk || !total || !spectrum || total == spectrum) {
-        std::fputs("Usage: lidar-workbench-native interface dma-device HTTP_ROOT PUBLIC_DIR NATIVE_CDL5_JS TOTAL_PORT CDL5_PORT\n", stderr);
+    NativeWorkbench::DevicePorts pages;
+    bool gimbalOk = true, temperatureOk = true, laserOk = true;
+    const bool allPages = arguments.size() == 15;
+    if (allPages) {
+        pages.gimbal = arguments[8].toUShort(&gimbalOk);
+        pages.temperature = arguments[9].toUShort(&temperatureOk);
+        pages.laser = arguments[10].toUShort(&laserOk);
+        gimbalOk = gimbalOk && pages.gimbal != 0;
+        temperatureOk = temperatureOk && pages.temperature != 0;
+        laserOk = laserOk && pages.laser != 0;
+    }
+    if ((!allPages && arguments.size() != 8) || !totalOk || !spectrumOk || !total || !spectrum ||
+        total == spectrum || !gimbalOk || !temperatureOk || !laserOk) {
+        std::fputs("Usage: lidar-workbench-native interface dma-device HTTP_ROOT PUBLIC_DIR NATIVE_CDL5_JS TOTAL_PORT CDL5_PORT [GIMBAL_PORT TEMP_PORT LASER_PORT TEMP_BIN TEMP_SERIAL LASER_BIN LASER_SERIAL]\n", stderr);
         return 2;
     }
     try {
         WorkbenchRuntime *runtime = nullptr;
+        NativeWorkbench::SerialDevice *temperature = nullptr;
+        NativeWorkbench::SerialDevice *laser = nullptr;
+        NativeWorkbench::Assembly *assembly = nullptr;
         NativeWorkbench::Assembly web(arguments[3], arguments[4], arguments[5], total, spectrum,
-            [&runtime](const QJsonObject &command) { runtime->command(command); }, "/data/emmc");
+            [&](const QJsonObject &command) {
+                const auto device = command.value("device").toString();
+                const auto operation = command.value("type").toString();
+                auto *serial = device == "temperature" ? temperature : device == "laser" ? laser : nullptr;
+                if (!serial) {
+                    runtime->command(command);
+                    return;
+                }
+                bool accepted = true;
+                if (operation == "connect") accepted = serial->open();
+                else if (operation == "disconnect") serial->close();
+                else {
+                    auto body = command;
+                    body.remove("device");
+                    accepted = serial->send(body);
+                }
+                if (!accepted) assembly->event({{"type", "error"}, {"device", device},
+                                                {"message", QStringLiteral("串口设备未接收命令")}});
+            }, "/data/emmc", true, pages);
+        assembly = &web;
+        std::unique_ptr<NativeWorkbench::SerialDevice> temperatureOwner, laserOwner;
+        if (allPages) {
+            const auto onSerial = [&web](const QJsonObject &event) { web.event(event); };
+            temperatureOwner = std::make_unique<NativeWorkbench::SerialDevice>("temperature", arguments[11], arguments[12], onSerial);
+            laserOwner = std::make_unique<NativeWorkbench::SerialDevice>("laser", arguments[13], arguments[14], onSerial);
+            temperature = temperatureOwner.get();
+            laser = laserOwner.get();
+        }
         WorkbenchRuntime business(arguments[1], arguments[2].toStdString(), web);
         runtime = &business;
         for (const auto *id : {"fixed", "cycle", "snake"})
@@ -422,7 +466,7 @@ int main(int argc, char **argv)
         QTimer storage;
         QObject::connect(&storage, &QTimer::timeout, &app, [&] { web.reportStorage(); });
         storage.start(1000);
-        Lidar::UI::WSCore server(web.endpoints(app));
+        Lidar::UI::WSCore server(web.endpoints(app), NativeWorkbench::networkFromEnv());
         std::jthread network([&](std::stop_token stop) {
             int result = 0;
             try { server.run(stop); }

@@ -8,6 +8,9 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QMetaObject>
+#include <QRegularExpression>
+#include <QUuid>
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <utility>
@@ -71,7 +74,7 @@ Assets totalAssets(const QDir &http, const QDir &sibling, const QDir &native)
 {
     Assets assets;
     asset(assets, "/", sibling, "index.html", text, true);
-    asset(assets, "/workbench.js", sibling, "workbench.js", js);
+    asset(assets, "/workbench.js", native, "workbench-main.js", js);
     asset(assets, "/style.css", http, "ui/workbench.css", css);
     asset(assets, "/ui/theme.css", http, "ui/theme.css", css);
     asset(assets, "/task.css", http, "task-ui/task.css", css);
@@ -112,6 +115,30 @@ Assets cdl5Assets(const QDir &http, const QString &nativeJs)
     return assets;
 }
 
+Assets auxiliaryAssets(const QDir &http, const QDir &native, const QString &id)
+{
+    Assets assets;
+    const auto prefix = id + "/";
+    asset(assets, "/", http, prefix + "index.html", text, true);
+    asset(assets, "/style.css", http, "ui/device.css", css);
+    asset(assets, "/ui/theme.css", http, "ui/theme.css", css);
+    asset(assets, "/trend.css", http, "charts/trend.css", css);
+    asset(assets, "/trend.js", http, "charts/trend.js", js);
+    asset(assets, "/vendor/echarts.common.min.js", http, "charts/vendor/echarts.common.min.js", js);
+    const auto script = id == "temperature" ? "/app.js" : "/" + id.toStdString() + ".js";
+    asset(assets, script, native, id + "-main.js", js);
+    asset(assets, "/" + id.toStdString() + ".css", http, prefix + id + ".css", css);
+    return assets;
+}
+
+bool numberIn(const QJsonObject &args, const char *key, double lo, double hi, bool integer = false)
+{
+    const auto field = args.value(QLatin1StringView(key));
+    if (!field.isDouble()) return false;
+    const double value = field.toDouble();
+    return std::isfinite(value) && value >= lo && value <= hi && (!integer || value == std::floor(value));
+}
+
 QJsonObject merged(QJsonObject old, const QJsonObject &changes)
 {
     for (auto it = changes.constBegin(); it != changes.constEnd(); ++it) old.insert(it.key(), it.value());
@@ -148,7 +175,7 @@ void Endpoint::spectrum(std::shared_ptr<const SpectrumPacket> packet) const { se
 
 Assembly::Assembly(QString installedHttp, QString workbenchPublic, QString nativeCdl5Js,
                    std::uint16_t totalPort, std::uint16_t cdl5Port, Business business,
-                   QString spectrumRoot, bool requireEmmc)
+                   QString spectrumRoot, bool requireEmmc, DevicePorts pages)
     : business_(std::move(business)), storage_(std::move(spectrumRoot), requireEmmc),
       totalPort_(totalPort), cdl5Port_(cdl5Port),
       total_(std::make_shared<Endpoint>(totalAssets(QDir(installedHttp), QDir(workbenchPublic), QFileInfo(nativeCdl5Js).dir()),
@@ -160,6 +187,17 @@ Assembly::Assembly(QString installedHttp, QString workbenchPublic, QString nativ
                                         {"port", cdl5Port_}, {"path", "/"}, {"phase", "offline"}});
     devices_.emplace("gimbal", QJsonObject{{"id", "gimbal"}, {"name", QStringLiteral("铭辰转台")},
                                           {"phase", "offline"}});
+    const auto addPage = [&](const QString &id, const QString &name, std::uint16_t port) {
+        if (!port) return;
+        devices_[id] = QJsonObject{{"id", id}, {"name", name}, {"port", port}, {"path", "/"}, {"phase", "offline"}};
+        pages_.emplace(id, DevicePage{port, std::make_shared<Endpoint>(
+            auxiliaryAssets(QDir(installedHttp), QFileInfo(nativeCdl5Js).dir(), id),
+            [this, id](const Command &c){ return auxiliaryCommand(id, c); }),
+            {{"type", "state"}, {"phase", "offline"}, {"reports", QJsonObject{}}, {"widths", QJsonArray{}}}});
+    };
+    addPage("gimbal", QStringLiteral("铭辰转台"), pages.gimbal);
+    addPage("temperature", QStringLiteral("业贤温控"), pages.temperature);
+    addPage("laser", QStringLiteral("激光器"), pages.laser);
     for (const auto &[id, title] : std::map<QString, QString>{{"fixed", QStringLiteral("定点采集")},
              {"cycle", QStringLiteral("循环扫描")}, {"snake", QStringLiteral("蛇形扫描")}})
         tasks_.emplace(id, QJsonObject{{"id", id}, {"kind", id}, {"name", title}, {"path", "/task/" + id},
@@ -172,15 +210,18 @@ std::vector<Lidar::UI::UiEndpoint> Assembly::endpoints(QObject &owner) const
     const auto dispatch = [&owner](std::function<void()> work) {
         return QMetaObject::invokeMethod(&owner, std::move(work), Qt::QueuedConnection);
     };
-    return {{totalPort_, total_, dispatch, false}, {cdl5Port_, cdl5_, dispatch, true}};
+    std::vector<Lidar::UI::UiEndpoint> configured{{totalPort_, total_, dispatch, false},
+                                                    {cdl5Port_, cdl5_, dispatch, true}};
+    for (const auto &[id, page] : pages_) configured.push_back({page.port, page.endpoint, dispatch, false});
+    return configured;
 }
 
 QString Assembly::busyReason() const
 {
-    for (const auto &[id, device] : devices_)
-        if (device.value("phase") != QJsonValue("online")) return QStringLiteral("请先连接转台和采集卡");
-    for (const auto &[id, device] : devices_)
-        if (!device.value("holder").toString().isEmpty()) return QStringLiteral("设备正在使用");
+    for (const auto *id : {"gimbal", "cdl5"})
+        if (devices_.at(id).value("phase") != QJsonValue("online")) return QStringLiteral("请先连接转台和采集卡");
+    for (const auto *id : {"gimbal", "cdl5"})
+        if (!devices_.at(id).value("holder").toString().isEmpty()) return QStringLiteral("设备正在使用");
     return {};
 }
 
@@ -205,6 +246,7 @@ QJsonObject Assembly::taskState(const QString &id) const
     if (!tasks_.contains(id)) return error(QStringLiteral("任务不存在"));
     QJsonArray devices;
     for (const auto &[key, device] : devices_) {
+        if (key != "cdl5" && key != "gimbal") continue;
         auto binding = device;
         binding.insert("role", key == "cdl5" ? "acquisition" : "gimbal");
         devices.append(binding);
@@ -269,9 +311,115 @@ QJsonObject Assembly::cdl5Command(const Command &command)
     return accepted();
 }
 
+QJsonObject Assembly::gimbalControl() const
+{
+    auto control = devices_.at("gimbal");
+    control.insert("mounting", mounting_);
+    return {{"type", "controlState"}, {"control", control}};
+}
+
+QJsonObject Assembly::auxiliaryCommand(const QString &id, const Command &command)
+{
+    const auto op = QString::fromStdString(command.op);
+    const auto args = arguments(command);
+    if (id == "gimbal") {
+        if (op == "getState") return gimbalControl();
+        const auto req = args.value("requestId").toString();
+        const auto action = args.value("action").toString();
+        static const QRegularExpression browserId("^[0-9a-f]{16}$");
+        static const QStringList allowed{"mount", "moveMechanical", "moveWorld", "rotatePan", "scanPan", "scanTilt", "stop"};
+        if (op != "gimbalCommand" || !browserId.match(req).hasMatch() || !allowed.contains(action)
+            || !args.value("values").isObject()) return error(QStringLiteral("转台命令无效"));
+        const auto now = QDateTime::currentMSecsSinceEpoch();
+        std::erase_if(gimbalReplies_, [now](const auto &item) { return item.second.deadline <= now; });
+        if (gimbalReplies_.size() >= 32) return error(QStringLiteral("转台命令队列忙"));
+        const auto internal = QUuid::createUuid().toString(QUuid::Id128);
+        gimbalReplies_.emplace(internal, PendingGimbal{req, command.reply, now + 10000});
+        business_({{"type", "gimbalCommand"}, {"requestId", internal}, {"action", action}, {"values", args.value("values")}});
+        return accepted();
+    }
+    auto &page = pages_.at(id);
+    if (op == "getState")
+        return {{"type", "snapshot"}, {"state", page.state}, {"samples", QJsonArray{}}, {"lastLog", ""}};
+    if (page.state.value("phase") != QJsonValue("online")) return error(QStringLiteral("请先连接设备"));
+    QJsonObject payload{{"type", op}, {"device", id}};
+    if (id == "temperature") {
+        const auto parameter = args.value("parameter").toString();
+        const bool temperature = parameter == "TCADJTEMP" || parameter == "FANSTARTTEMP";
+        const auto value = args.value("value");
+        if (op == "save" && temperature && value.isUndefined()) {
+            // Persist the supplied parameter only, without an invented value.
+        } else if (op == "set" && ((temperature && value.isDouble() && std::isfinite(value.toDouble()))
+                                  || (parameter == "TCSW" && numberIn(args, "value", 0, 1, true)))) {
+            payload.insert("value", value);
+        } else return error(QStringLiteral("温控参数值无效"));
+        payload.insert("parameter", parameter);
+    } else if (op == "mode" && args.value("internal").isBool()) {
+        payload.insert("internal", args.value("internal"));
+    } else if (op == "emit" && numberIn(args, "widthIndex", 0, 5, true) &&
+               numberIn(args, "frequencyKhz", 5, 10, true) && numberIn(args, "powerPercent", 0, 100, true)) {
+        const auto frequency = args.value("frequencyKhz").toInt();
+        if (frequency != 5 && frequency != 8 && frequency != 10) return error(QStringLiteral("激光频率无效"));
+        for (const auto *key : {"widthIndex", "frequencyKhz", "powerPercent"})
+            payload.insert(QLatin1StringView(key), args.value(QLatin1StringView(key)));
+    } else if (op != "stop" && op != "refreshWidths") return error(QStringLiteral("激光参数值无效"));
+    business_(payload);
+    return accepted();
+}
+
 void Assembly::event(QJsonObject message)
 {
     const auto type = message.value("type").toString();
+    const auto source = message.value("device").toString();
+    if ((source == "temperature" || source == "laser") && pages_.contains(source)) {
+        auto &page = pages_.at(source);
+        if (type == "state") {
+            const auto phase = message.value("phase");
+            const bool phaseChanged = page.state.value("phase") != phase;
+            if (!message.contains("widths")) message.insert("widths", QJsonArray{});
+            page.state = message;
+            if (phaseChanged) {
+                devices_.at(source).insert("phase", phase);
+                total_->event(state());
+            }
+            if (source == "temperature") {
+                thermalReportsPending_ = !phaseChanged && phase == QJsonValue("online");
+                if (thermalReportsPending_) return;
+            }
+        } else if (type == "sample" && source == "temperature") {
+            QJsonObject round{{"type", "round"}, {"sample", message}};
+            if (thermalReportsPending_) round.insert("state", page.state);
+            thermalReportsPending_ = false;
+            page.endpoint->event(round);
+            return;
+        } else if (type == "log" || type == "error") {
+            logs_ = appendLog(logs_, message.value("message"));
+            total_->event(state());
+        }
+        page.endpoint->event(message);
+        return;
+    }
+    const auto gimbalPage = pages_.find("gimbal");
+    if (type == "gimbalResult") {
+        if (auto it = gimbalReplies_.find(message.value("requestId").toString()); it != gimbalReplies_.end()) {
+            auto pending = std::move(it->second);
+            gimbalReplies_.erase(it);
+            if (pending.deadline >= QDateTime::currentMSecsSinceEpoch()) {
+                message.insert("requestId", pending.browserId);
+                pending.reply.send(toWire(message));
+            }
+        }
+        return;
+    }
+    if (type == "gimbalMounting") {
+        mounting_ = message.value("mounting");
+        if (gimbalPage != pages_.end()) gimbalPage->second.endpoint->event(gimbalControl());
+        return;
+    }
+    if (type == "sample") {
+        if (gimbalPage != pages_.end()) gimbalPage->second.endpoint->event(message);
+        return;
+    }
     if (type == "device") {
         const auto it = devices_.find(message.value("device").toString());
         if (it == devices_.end()) return;
@@ -280,6 +428,7 @@ void Assembly::event(QJsonObject message)
         message.remove("type");
         message.remove("device");
         it->second = merged(std::move(it->second), message);
+        if (source == "gimbal" && gimbalPage != pages_.end()) gimbalPage->second.endpoint->event(gimbalControl());
         for (const auto &[id, task] : tasks_) total_->event(taskState(id));
     } else if (type == "captureState") {
         message.insert("type", "state");
@@ -312,6 +461,11 @@ void Assembly::spectrum(SpectrumMetadata metadata, std::shared_ptr<const Spectru
 
 void Assembly::reportStorage()
 {
+    if (thermalReportsPending_) {
+        thermalReportsPending_ = false;
+        auto &thermal = pages_.at("temperature");
+        thermal.endpoint->event({{"type", "round"}, {"state", thermal.state}});
+    }
     const auto status = storage_.status();
     if (status == previousStorage_) return;
     previousStorage_ = status;
