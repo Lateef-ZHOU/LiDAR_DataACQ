@@ -75,9 +75,11 @@ private:
         std::shared_ptr<Endpoint> endpoint;
         QJsonObject state;
     };
+    std::map<QString, DevicePage> pages_;
     GimbalExchange gimbalExchange_;
     QJsonValue mounting_{QJsonValue::Null};
     bool thermalReportsPending_ = false;
 };
 
 } // namespace NativeWorkbench
+
