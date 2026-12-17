@@ -83,7 +83,12 @@ def main(exe, installed_http, public, cdl5_js, raw, metadata, reference):
                     time.sleep(0.1)
             else:
                 raise RuntimeError("replay not listening")
-            assert b'data-native-ui="1"' in get(cdl5, "/")[1]
+            expected_icon = (Path(public) / "favicon.ico").read_bytes()
+            for port in (total, cdl5, gimbal, thermal, optics):
+                assert b"/favicon.ico?v=qml-332" in get(port, "/")[1]
+                assert get(port, "/favicon.ico?v=qml-332") == ("image/x-icon", expected_icon)
+            for name in ("fixed", "cycle", "snake"):
+                assert b"/favicon.ico?v=qml-332" in get(total, "/task/" + name)[1]
             assert b"getState" in get(total, "/workbench.js")[1]
             assert b"getTask" in get(total, "/task.js")[1]
             assert b"task-gimbal" in get(total, "/task/fixed")[1]

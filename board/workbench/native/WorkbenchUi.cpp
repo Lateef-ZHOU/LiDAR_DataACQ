@@ -55,6 +55,9 @@ std::string markHtml(std::string html)
     const auto pos = html.find("<html");
     if (pos == std::string::npos) throw std::runtime_error("missing HTML root");
     html.insert(pos + 5, " data-native-ui=\"1\"");
+    const auto head = html.find("</head>");
+    if (head == std::string::npos) throw std::runtime_error("missing HTML head");
+    html.insert(head, "<link rel=\"icon\" href=\"/favicon.ico?v=qml-332\" sizes=\"any\">\n");
     return html;
 }
 
@@ -74,6 +77,7 @@ Assets totalAssets(const QDir &http, const QDir &sibling, const QDir &native)
 {
     Assets assets;
     asset(assets, "/", sibling, "index.html", text, true);
+    asset(assets, "/favicon.ico", sibling, "favicon.ico", "image/x-icon");
     asset(assets, "/workbench.js", native, "workbench-main.js", js);
     asset(assets, "/style.css", http, "ui/workbench.css", css);
     asset(assets, "/ui/theme.css", http, "ui/theme.css", css);
@@ -93,10 +97,11 @@ Assets totalAssets(const QDir &http, const QDir &sibling, const QDir &native)
     return assets;
 }
 
-Assets cdl5Assets(const QDir &http, const QString &nativeJs)
+Assets cdl5Assets(const QDir &http, const QString &nativeJs, const QDir &publicAssets)
 {
     Assets assets;
     asset(assets, "/", http, "cdl5/index.html", text, true);
+    asset(assets, "/favicon.ico", publicAssets, "favicon.ico", "image/x-icon");
     asset(assets, "/style.css", http, "ui/device.css", css);
     asset(assets, "/ui/theme.css", http, "ui/theme.css", css);
     asset(assets, "/app.css", http, "cdl5/app.css", css);
@@ -119,11 +124,12 @@ Assets cdl5Assets(const QDir &http, const QString &nativeJs)
     return assets;
 }
 
-Assets auxiliaryAssets(const QDir &http, const QDir &native, const QString &id)
+Assets auxiliaryAssets(const QDir &http, const QDir &native, const QString &id, const QDir &publicAssets)
 {
     Assets assets;
     const auto prefix = id + "/";
     asset(assets, "/", http, prefix + "index.html", text, true);
+    asset(assets, "/favicon.ico", publicAssets, "favicon.ico", "image/x-icon");
     asset(assets, "/style.css", http, "ui/device.css", css);
     asset(assets, "/ui/theme.css", http, "ui/theme.css", css);
     asset(assets, "/trend.css", http, "charts/trend.css", css);
@@ -187,7 +193,7 @@ Assembly::Assembly(QString installedHttp, QString workbenchPublic, QString nativ
       totalPort_(totalPort), cdl5Port_(cdl5Port),
       total_(std::make_shared<Endpoint>(totalAssets(QDir(installedHttp), QDir(workbenchPublic), QFileInfo(nativeCdl5Js).dir()),
                                         [this](const Command &c){ return totalCommand(c); })),
-      cdl5_(std::make_shared<Endpoint>(cdl5Assets(QDir(installedHttp), nativeCdl5Js),
+      cdl5_(std::make_shared<Endpoint>(cdl5Assets(QDir(installedHttp), nativeCdl5Js, QDir(workbenchPublic)),
                                        [this](const Command &c){ return cdl5Command(c); }))
 {
     devices_.emplace("cdl5", QJsonObject{{"id", "cdl5"}, {"name", QStringLiteral("实测 CDL5")},
@@ -196,7 +202,7 @@ Assembly::Assembly(QString installedHttp, QString workbenchPublic, QString nativ
                                           {"phase", "offline"}});
     const auto addPage = [&](const QString &id, const QString &name, std::uint16_t port) {
         if (!port) return;
-        addDevicePage(id, name, port, auxiliaryAssets(QDir(installedHttp), QFileInfo(nativeCdl5Js).dir(), id));
+        addDevicePage(id, name, port, auxiliaryAssets(QDir(installedHttp), QFileInfo(nativeCdl5Js).dir(), id, QDir(workbenchPublic)));
     };
     addPage("gimbal", QStringLiteral("铭辰转台"), pages.gimbal);
     addPage("temperature", QStringLiteral("业贤温控"), pages.temperature);

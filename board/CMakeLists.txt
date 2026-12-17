@@ -69,7 +69,7 @@ install(FILES workbench/native/cdl5-main.js workbench/native/gimbal-main.js
         workbench/boot/lidar-board-storage.init DESTINATION board/workbench/boot)
     install(FILES workbench/boot/lidar-board-native.env.example workbench/native/provision-operator.py
         DESTINATION board/workbench/boot)
-install(FILES workbench/public/index.html
+install(FILES workbench/public/index.html workbench/public/favicon.ico
     DESTINATION board/workbench/public)
 
 # A deployment package can carry the existing kernel-matched CDL5 module without rebuilding it.
