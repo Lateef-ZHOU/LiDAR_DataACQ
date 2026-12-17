@@ -175,8 +175,8 @@ void Endpoint::spectrum(std::shared_ptr<const SpectrumPacket> packet) const { se
 
 Assembly::Assembly(QString installedHttp, QString workbenchPublic, QString nativeCdl5Js,
                    std::uint16_t totalPort, std::uint16_t cdl5Port, Business business,
-                   QString spectrumRoot, bool requireEmmc, DevicePorts pages)
-    : business_(std::move(business)), storage_(std::move(spectrumRoot), requireEmmc),
+                   QString spectrumRoot, bool requireEmmc, DevicePorts pages, QStringList unavailable)
+    : business_(std::move(business)), unavailable_(std::move(unavailable)), storage_(std::move(spectrumRoot), requireEmmc),
       totalPort_(totalPort), cdl5Port_(cdl5Port),
       total_(std::make_shared<Endpoint>(totalAssets(QDir(installedHttp), QDir(workbenchPublic), QFileInfo(nativeCdl5Js).dir()),
                                         [this](const Command &c){ return totalCommand(c); })),
@@ -189,11 +189,7 @@ Assembly::Assembly(QString installedHttp, QString workbenchPublic, QString nativ
                                           {"phase", "offline"}});
     const auto addPage = [&](const QString &id, const QString &name, std::uint16_t port) {
         if (!port) return;
-        devices_[id] = QJsonObject{{"id", id}, {"name", name}, {"port", port}, {"path", "/"}, {"phase", "offline"}};
-        pages_.emplace(id, DevicePage{port, std::make_shared<Endpoint>(
-            auxiliaryAssets(QDir(installedHttp), QFileInfo(nativeCdl5Js).dir(), id),
-            [this, id](const Command &c){ return auxiliaryCommand(id, c); }),
-            {{"type", "state"}, {"phase", "offline"}, {"reports", QJsonObject{}}, {"widths", QJsonArray{}}}});
+        addDevicePage(id, name, port, auxiliaryAssets(QDir(installedHttp), QFileInfo(nativeCdl5Js).dir(), id));
     };
     addPage("gimbal", QStringLiteral("铭辰转台"), pages.gimbal);
     addPage("temperature", QStringLiteral("业贤温控"), pages.temperature);
@@ -205,13 +201,29 @@ Assembly::Assembly(QString installedHttp, QString workbenchPublic, QString nativ
                                       {"logs", QJsonArray{}}});
 }
 
+Assembly::Assembly(Assets gimbalAssets, std::uint16_t port, Business business)
+    : business_(std::move(business)), storage_({}, false),
+      totalPort_(0), cdl5Port_(0)
+{
+    addDevicePage("gimbal", QStringLiteral("铭辰转台"), port, std::move(gimbalAssets));
+}
+
+void Assembly::addDevicePage(QString id, QString name, std::uint16_t port, Assets assets)
+{
+    devices_[id] = QJsonObject{{"id", id}, {"name", name}, {"port", port}, {"path", "/"}, {"phase", "offline"}};
+    pages_.emplace(id, DevicePage{port, std::make_shared<Endpoint>(
+        std::move(assets), [this, id](const Command &c){ return auxiliaryCommand(id, c); }),
+        {{"type", "state"}, {"phase", "offline"}, {"reports", QJsonObject{}}, {"widths", QJsonArray{}}}});
+}
+
 std::vector<Lidar::UI::UiEndpoint> Assembly::endpoints(QObject &owner) const
 {
     const auto dispatch = [&owner](std::function<void()> work) {
         return QMetaObject::invokeMethod(&owner, std::move(work), Qt::QueuedConnection);
     };
-    std::vector<Lidar::UI::UiEndpoint> configured{{totalPort_, total_, dispatch, false},
-                                                    {cdl5Port_, cdl5_, dispatch, true}};
+    std::vector<Lidar::UI::UiEndpoint> configured;
+    if (total_) configured.push_back({totalPort_, total_, dispatch, false});
+    if (cdl5_) configured.push_back({cdl5Port_, cdl5_, dispatch, true});
     for (const auto &[id, page] : pages_) configured.push_back({page.port, page.endpoint, dispatch, false});
     return configured;
 }
@@ -263,6 +275,7 @@ QJsonObject Assembly::totalCommand(const Command &command)
     if (op == "getTask") return taskState(id);
     if (op == "connect" || op == "disconnect") {
         const auto device = args.value("device").toString();
+        if (unavailable_.contains(device)) return error(QStringLiteral("此装配未提供该设备后端"));
         if (!devices_.contains(device)) return error(QStringLiteral("设备不存在"));
         business_({{"type", op}, {"device", device}});
         return accepted();
@@ -293,6 +306,7 @@ QJsonObject Assembly::totalCommand(const Command &command)
 QJsonObject Assembly::cdl5Command(const Command &command)
 {
     if (command.op == "getState") return capture_;
+    if (unavailable_.contains("cdl5")) return error(QStringLiteral("此装配未提供 CDL5 后端"));
     if (command.op == "storageStatus" || command.op == "listDirectories" || command.op == "saveDirectory"
         || command.op == "startSaving" || command.op == "stopSaving")
         return storage_.command(command.op, arguments(command));
@@ -313,9 +327,7 @@ QJsonObject Assembly::cdl5Command(const Command &command)
 
 QJsonObject Assembly::gimbalControl() const
 {
-    auto control = devices_.at("gimbal");
-    control.insert("mounting", mounting_);
-    return {{"type", "controlState"}, {"control", control}};
+    return gimbalState(devices_.at("gimbal"), mounting_);
 }
 
 QJsonObject Assembly::auxiliaryCommand(const QString &id, const Command &command)
@@ -324,23 +336,12 @@ QJsonObject Assembly::auxiliaryCommand(const QString &id, const Command &command
     const auto args = arguments(command);
     if (id == "gimbal") {
         if (op == "getState") return gimbalControl();
-        const auto req = args.value("requestId").toString();
-        const auto action = args.value("action").toString();
-        static const QRegularExpression browserId("^[0-9a-f]{16}$");
-        static const QStringList allowed{"mount", "moveMechanical", "moveWorld", "rotatePan", "scanPan", "scanTilt", "stop"};
-        if (op != "gimbalCommand" || !browserId.match(req).hasMatch() || !allowed.contains(action)
-            || !args.value("values").isObject()) return error(QStringLiteral("转台命令无效"));
-        const auto now = QDateTime::currentMSecsSinceEpoch();
-        std::erase_if(gimbalReplies_, [now](const auto &item) { return item.second.deadline <= now; });
-        if (gimbalReplies_.size() >= 32) return error(QStringLiteral("转台命令队列忙"));
-        const auto internal = QUuid::createUuid().toString(QUuid::Id128);
-        gimbalReplies_.emplace(internal, PendingGimbal{req, command.reply, now + 10000});
-        business_({{"type", "gimbalCommand"}, {"requestId", internal}, {"action", action}, {"values", args.value("values")}});
-        return accepted();
+        return gimbalExchange_.issue(command, args, business_);
     }
     auto &page = pages_.at(id);
     if (op == "getState")
         return {{"type", "snapshot"}, {"state", page.state}, {"samples", QJsonArray{}}, {"lastLog", ""}};
+    if (unavailable_.contains(id)) return error(QStringLiteral("此装配未提供该设备后端"));
     if (page.state.value("phase") != QJsonValue("online")) return error(QStringLiteral("请先连接设备"));
     QJsonObject payload{{"type", op}, {"device", id}};
     if (id == "temperature") {
@@ -401,14 +402,7 @@ void Assembly::event(QJsonObject message)
     }
     const auto gimbalPage = pages_.find("gimbal");
     if (type == "gimbalResult") {
-        if (auto it = gimbalReplies_.find(message.value("requestId").toString()); it != gimbalReplies_.end()) {
-            auto pending = std::move(it->second);
-            gimbalReplies_.erase(it);
-            if (pending.deadline >= QDateTime::currentMSecsSinceEpoch()) {
-                message.insert("requestId", pending.browserId);
-                pending.reply.send(toWire(message));
-            }
-        }
+        gimbalExchange_.finish(std::move(message));
         return;
     }
     if (type == "gimbalMounting") {
@@ -434,7 +428,7 @@ void Assembly::event(QJsonObject message)
         message.insert("type", "state");
         message.insert("available", devices_.at("cdl5").value("phase") == QJsonValue("online"));
         capture_ = std::move(message);
-        cdl5_->event(capture_);
+        if (cdl5_) cdl5_->event(capture_);
         return;
     } else if (type == "log" || type == "error") {
         logs_ = appendLog(logs_, message.value("message"));
@@ -450,13 +444,13 @@ void Assembly::event(QJsonObject message)
         task.insert("logs", appendLog(task.value("logs").toArray(), message.value("message")));
         total_->event(taskState(id));
     } else return;
-    total_->event(state());
+    if (total_) total_->event(state());
 }
 
 void Assembly::spectrum(SpectrumMetadata metadata, std::shared_ptr<const SpectrumPacket> packet)
 {
     storage_.submit(std::move(metadata), packet);
-    cdl5_->spectrum(std::move(packet));
+    if (cdl5_) cdl5_->spectrum(std::move(packet));
 }
 
 void Assembly::reportStorage()
@@ -469,6 +463,6 @@ void Assembly::reportStorage()
     const auto status = storage_.status();
     if (status == previousStorage_) return;
     previousStorage_ = status;
-    if (!status.value("unavailable").toBool()) cdl5_->event(status);
+    if (cdl5_ && !status.value("unavailable").toBool()) cdl5_->event(status);
 }
 } // namespace NativeWorkbench

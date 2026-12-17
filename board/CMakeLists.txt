@@ -2,7 +2,11 @@ cmake_minimum_required(VERSION 3.28)
 project(LidarBoardWeb LANGUAGES NONE)
 
 set(LIDAR_HTTP_MODULES_DIR "" CACHE PATH "Optional directory containing local HTTP-enabled module checkouts")
-option(LIDAR_BOARD_NATIVE_PACKAGE "Stage a native-only board web asset and launcher tree" OFF)
+# Native HTTP is the only active Web packaging path. The old selector is
+# accepted only when it requests native, so stale deployment scripts fail closed.
+if(DEFINED LIDAR_BOARD_NATIVE_PACKAGE AND NOT LIDAR_BOARD_NATIVE_PACKAGE)
+    message(FATAL_ERROR "The legacy Node package has been retired")
+endif()
 set(LIDAR_HTTP_SOURCE_SUBDIR http)
 set(LIDAR_RESIDENCE_SOURCE_SUBDIR http)
 include(../cmake/ModuleDependencies.cmake)
@@ -18,10 +22,8 @@ function(install_http_module dependency checkout name entry)
     if(NOT EXISTS "${source}${entry}")
         message(FATAL_ERROR "HTTP entry for ${checkout} is missing at ${source}${entry}")
     endif()
-    if(LIDAR_BOARD_NATIVE_PACKAGE)
-        set(native_excludes PATTERN "page.mjs" EXCLUDE PATTERN "assets.mjs" EXCLUDE
-            PATTERN "spectrum-store.mjs" EXCLUDE)
-    endif()
+    set(native_excludes PATTERN "page.mjs" EXCLUDE PATTERN "assets.mjs" EXCLUDE
+        PATTERN "spectrum-store.mjs" EXCLUDE)
     install(DIRECTORY "${source}" DESTINATION "http/${name}"
         PATTERN "README.md" EXCLUDE
         ${native_excludes}
@@ -38,11 +40,7 @@ endif()
 if(NOT EXISTS "${lidar_ui_charts}assets.mjs")
     message(FATAL_ERROR "UICore HTTP charts are missing at ${lidar_ui_charts}assets.mjs")
 endif()
-if(LIDAR_BOARD_NATIVE_PACKAGE)
-    install(DIRECTORY "${lidar_ui_charts}" DESTINATION "http/charts" PATTERN "assets.mjs" EXCLUDE)
-else()
-    install(DIRECTORY "${lidar_ui_charts}" DESTINATION "http/charts")
-endif()
+install(DIRECTORY "${lidar_ui_charts}" DESTINATION "http/charts" PATTERN "assets.mjs" EXCLUDE)
 install_http_module(lidar_familycore FamilyCore task-ui form.html)
 install_http_module(lidar_mcztdevice McztDevice gimbal page.mjs)
 install_http_module(lidar_tcm232device TCM232Device temperature page.mjs)
@@ -52,8 +50,7 @@ install_http_module(lidar_fixedtask FixedTask fixed index.html)
 install_http_module(lidar_cycletask CycleTask cycle index.html)
 install_http_module(lidar_snaketask SnakeTask snake index.html)
 
-if(LIDAR_BOARD_NATIVE_PACKAGE)
-    install(FILES workbench/native/cdl5-main.js workbench/native/gimbal-main.js
+install(FILES workbench/native/cdl5-main.js workbench/native/gimbal-main.js
         workbench/native/laser-main.js workbench/native/task-main.js workbench/native/temperature-main.js
         workbench/native/workbench-main.js
         DESTINATION board/workbench/native)
@@ -61,15 +58,6 @@ if(LIDAR_BOARD_NATIVE_PACKAGE)
         workbench/boot/lidar-board-storage.init DESTINATION board/workbench/boot)
     install(FILES workbench/boot/lidar-board-native.env.example workbench/native/provision-operator.py
         DESTINATION board/workbench/boot)
-else()
-install(FILES workbench/serve.mjs workbench/web.mjs workbench/runtime.mjs workbench/serial-connection.mjs
-    workbench/package.json workbench/package-lock.json DESTINATION board/workbench)
-
-install(FILES workbench/boot/nginx.conf workbench/boot/README.md DESTINATION board/workbench/boot)
-install(PROGRAMS workbench/boot/lidar-board-web.init workbench/boot/lidar-board-storage.init
-    DESTINATION board/workbench/boot)
-    install(FILES workbench/public/workbench.js DESTINATION board/workbench/public)
-endif()
 install(FILES workbench/public/index.html
     DESTINATION board/workbench/public)
 

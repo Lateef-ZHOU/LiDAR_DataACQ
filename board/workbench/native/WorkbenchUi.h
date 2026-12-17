@@ -1,12 +1,14 @@
 #pragma once
 
 #include "Cdsp.h"
+#include "GimbalExchange.h"
 #include "SpectrumStorage.h"
 #include <Lidar/UI/WSCore.h>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <map>
 #include <memory>
 #include <vector>
@@ -35,7 +37,8 @@ public:
     using Business = std::function<void(const QJsonObject &)>;
     Assembly(QString installedHttp, QString workbenchPublic, QString nativeCdl5Js,
              std::uint16_t totalPort, std::uint16_t cdl5Port, Business business,
-             QString spectrumRoot = {}, bool requireEmmc = true, DevicePorts pages = {});
+             QString spectrumRoot = {}, bool requireEmmc = true, DevicePorts pages = {}, QStringList unavailable = {});
+    Assembly(Lidar::UI::Assets gimbalAssets, std::uint16_t gimbalPort, Business business);
     Assembly(const Assembly &) = delete;
     Assembly &operator=(const Assembly &) = delete;
 
@@ -53,7 +56,9 @@ private:
     QJsonObject taskState(const QString &id) const;
     QString busyReason() const;
 
+    void addDevicePage(QString id, QString name, std::uint16_t port, Lidar::UI::Assets assets);
     const Business business_;
+    const QStringList unavailable_;
     std::map<QString, QJsonObject> devices_;
     std::map<QString, QJsonObject> tasks_;
     QJsonArray logs_;
@@ -70,13 +75,7 @@ private:
         std::shared_ptr<Endpoint> endpoint;
         QJsonObject state;
     };
-    struct PendingGimbal {
-        QString browserId;
-        Lidar::UI::ReplyToken reply;
-        qint64 deadline;
-    };
-    std::map<QString, DevicePage> pages_;
-    std::map<QString, PendingGimbal> gimbalReplies_;
+    GimbalExchange gimbalExchange_;
     QJsonValue mounting_{QJsonValue::Null};
     bool thermalReportsPending_ = false;
 };

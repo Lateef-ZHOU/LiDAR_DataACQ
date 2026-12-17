@@ -6,7 +6,7 @@ const drawAngles = createTrend({ plot: byId("mechanical"), unit: "°", range: [0
         field: key.dataset.angleSeries, label: key.textContent, color: key.style.getPropertyValue("--trace"), wraps: true,
     })),
 });
-const labels = { online: "已连接", offline: "未连接", connecting: "连接中", disconnecting: "断开中", disconnected: "总控连接已断开" };
+const labels = { online: "已连接", offline: "未连接", connecting: "连接中", disconnecting: "断开中", disconnected: "本地服务已断开" };
 const history = [];
 const speeds = { panSpeed: byId("pan-speed"), tiltSpeed: byId("tilt-speed") };
 const controlResult = byId("control-result");
@@ -21,7 +21,7 @@ function showSample(sample) {
     }
 }
 
-function showControl({ phase = "offline", holder, interfaceName, mounting } = {}) {
+function showControl({ phase = "offline", holder, interfaceName, mounting, detail } = {}) {
     if (mounting && ["azimuth", "elevation", "roll"].every((key) => Number.isFinite(mounting[key]))
         && Object.entries(mounting).some(([key, value]) => reportedMounting?.[key] !== value)) {
         for (const name of ["azimuth", "elevation", "roll"])
@@ -34,7 +34,7 @@ function showControl({ phase = "offline", holder, interfaceName, mounting } = {}
     byId("interface").textContent = phase === "online" ? interfaceName ?? "—" : "—";
     const hint = byId("control-state");
     hint.textContent = holder ? holder + "占用中，请在任务页操作"
-        : phase === "offline" ? "请在总控连接转台" : "";
+        : detail || (phase === "offline" ? "请连接转台" : "");
     hint.hidden = !hint.textContent;
 }
 
