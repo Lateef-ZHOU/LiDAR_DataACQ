@@ -24,14 +24,3 @@ add_subdirectory("${LIDAR_TCM232_SOURCE}" tcm232)
 
 add_executable(lidar-temperature main.cpp)
 target_link_libraries(lidar-temperature PRIVATE Lidar::Tcm232Device)
-
-# The native transport is a separate opt-in target until Web/WS parity is accepted.
-set(LIDAR_UICORE_NATIVE_SOURCE "" CACHE PATH "Local checkout of the UICore repository")
-if(LIDAR_UICORE_NATIVE_SOURCE)
-    if(NOT TARGET Lidar::UICoreNative)
-        add_subdirectory("${LIDAR_UICORE_NATIVE_SOURCE}/http/native" uicore-native)
-    endif()
-    add_executable(lidar-temperature-native main.cpp NativeTemperatureUi.h)
-    target_compile_definitions(lidar-temperature-native PRIVATE LIDAR_TEMPERATURE_NATIVE_HTTP)
-    target_link_libraries(lidar-temperature-native PRIVATE Lidar::Tcm232Device Lidar::UICoreNative)
-endif()

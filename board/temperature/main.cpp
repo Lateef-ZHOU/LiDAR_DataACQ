@@ -1,8 +1,4 @@
 #include <Tcm232Device.h>
-#ifdef LIDAR_TEMPERATURE_NATIVE_HTTP
-#include "NativeTemperatureUi.h"
-#include <thread>
-#endif
 
 #include <QByteArray>
 #include <QCoreApplication>
@@ -17,9 +13,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
-#ifndef LIDAR_TEMPERATURE_NATIVE_HTTP
 #include <unistd.h>
-#endif
 
 namespace {
 using Tcm232::Command;
@@ -84,19 +78,10 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     const auto args = app.arguments();
-#ifdef LIDAR_TEMPERATURE_NATIVE_HTTP
-    bool validPort = false;
-    const auto port = args.value(2).toUShort(&validPort);
-    if (args.size() != 4 || args[1].isEmpty() || !validPort || port == 0) {
-        std::fputs("Usage: lidar-temperature-native SERIAL_OR_--offline PORT PUBLIC_DIR\n", stderr);
-        return 2;
-    }
-#else
     if (args.size() != 2 || args[1].isEmpty()) {
         std::fputs("Usage: lidar-temperature /dev/serial/by-path/...\n", stderr);
         return 2;
     }
-#endif
 
     Tcm232::Tcm232Device device(nullptr);
     QTimer poll;
@@ -106,32 +91,10 @@ int main(int argc, char **argv)
     qint64 sampleTime = 0;
     bool retryIdentity = false;
 
-#ifdef LIDAR_TEMPERATURE_NATIVE_HTTP
-    QString phase = QStringLiteral("connecting");
-    bool reportsChanged = false;
-    const auto state = [&] {
-        return QJsonObject{{"type", "state"}, {"phase", phase}, {"port", args[1]}, {"reports", reports}};
-    };
-    std::shared_ptr<NativeTemperatureUi> residence;
-    try {
-        residence = std::make_shared<NativeTemperatureUi>(args[3], state);
-    } catch (const std::exception &e) {
-        std::fprintf(stderr, "%s\n", e.what());
-        return 2;
-    }
-    Lidar::UI::WSCore server({NativeTemperatureUi::endpoint(port, residence, app)});
-    const auto publish = [&](const QJsonObject &message) { residence->publish(message); };
-    const auto reportState = [&](const char *next) {
-        phase = QString::fromLatin1(next);
-        reportsChanged = false;
-        publish(state());
-    };
-#else
     const auto publish = writeLegacyMessage;
     const auto reportState = [&](const char *phase) {
         publish({{"type", "state"}, {"phase", phase}, {"port", args[1]}, {"reports", reports}});
     };
-#endif
     const auto log = [&](const QString &message) {
         publish({{"type", "log"}, {"message", message}});
     };
@@ -140,22 +103,10 @@ int main(int argc, char **argv)
         for (const auto command : fanCommands) device.query(Module::FAN1, command);
     };
     QObject::connect(&poll, &QTimer::timeout, &app, [&] {
-#ifdef LIDAR_TEMPERATURE_NATIVE_HTTP
-        if (reportsChanged || !sample.isEmpty()) {
-            QJsonObject round{{"type", "round"}};
-            if (reportsChanged) round.insert("state", state());
-            if (!sample.isEmpty())
-                round.insert("sample", QJsonObject{{"time", sampleTime}, {"values", sample}});
-            reportsChanged = false;
-            sample = {};
-            publish(round);
-        }
-#else
         if (!sample.isEmpty()) {
             publish({{"type", "sample"}, {"time", sampleTime}, {"values", sample}});
             sample = {};
         }
-#endif
         if (retryIdentity) {
             retryIdentity = false;
             for (const auto command : identityCommands)
@@ -181,11 +132,7 @@ int main(int argc, char **argv)
             const auto value = QJsonValue::fromVariant(packet.value);
             if (reports.value(key) != value) {
                 reports.insert(key, value);
-#ifdef LIDAR_TEMPERATURE_NATIVE_HTTP
-                reportsChanged = true;
-#else
                 reportState("online");
-#endif
             }
             switch (packet.command) {
             case Command::TCACTTEMP:
@@ -218,7 +165,6 @@ int main(int argc, char **argv)
     QObject::connect(&device, &Tcm232::Tcm232Device::logMessage, &poll,
         [&](const std::string &message) { log(QString::fromStdString(message)); });
 
-#ifndef LIDAR_TEMPERATURE_NATIVE_HTTP
     QByteArray pending;
     QSocketNotifier input(STDIN_FILENO, QSocketNotifier::Read);
     QObject::connect(&input, &QSocketNotifier::activated, &app, [&] {
@@ -241,25 +187,7 @@ int main(int argc, char **argv)
             app.exit(1);
         }
     });
-#endif
-#ifdef LIDAR_TEMPERATURE_NATIVE_HTTP
-    const bool offline = args[1] == QStringLiteral("--offline");
-    reportState(offline ? "offline" : "connecting");
-    if (!offline && !device.open(args[1])) return 1;
-    std::jthread network([&](std::stop_token stop) {
-        int exitCode = 0;
-        try {
-            server.run(stop);
-        } catch (const std::exception &e) {
-            std::fprintf(stderr, "%s\n", e.what());
-            exitCode = 1;
-        }
-        QMetaObject::invokeMethod(&app, [exitCode] { QCoreApplication::exit(exitCode); },
-                                  Qt::QueuedConnection);
-    });
-#else
     reportState("connecting");
     if (!device.open(args[1])) return 1;
-#endif
     return app.exec();
 }
