@@ -14,9 +14,14 @@ lidar_default_fetchcontent_residence(TASK FixedTask)
 lidar_default_fetchcontent_residence(TASK CycleTask)
 lidar_default_fetchcontent_residence(TASK SnakeTask)
 
+# Native production Web has later CDL5 browser assets than the driver baseline.
+set(lidar_cdl5_pin 15e80c203cebe3ca776a3063c5a8357c762c87b9)
+if(LIDAR_RESIDENCE_SOURCE_SUBDIR STREQUAL "http")
+    set(lidar_cdl5_pin fd78935748f4376708d7a181783bb4eee2f0e6f1)
+endif()
 FetchContent_Declare(lidar_cdl5device
     GIT_REPOSITORY https://github.com/Lateef-ZHOU/cdl5Device.git
-    GIT_TAG 15e80c203cebe3ca776a3063c5a8357c762c87b9
+    GIT_TAG ${lidar_cdl5_pin}
     SOURCE_SUBDIR "${LIDAR_RESIDENCE_SOURCE_SUBDIR}"
     BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/residences/cdl5Device")
 FetchContent_Declare(lidar_tcm232device
